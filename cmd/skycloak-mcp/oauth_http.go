@@ -23,9 +23,20 @@ const resourceMetadataPath = "/.well-known/oauth-protected-resource"
 
 // oauthEnabled reports whether this server can accept a Keycloak access token.
 // It needs both an issuer to verify tokens against and a dashboard to exchange
-// them at; without either, the server is API-key only.
+// them at; without either, the server is API-key only. A broker stands in for
+// the issuer when one is configured.
 func (c httpConfig) oauthEnabled() bool {
-	return c.issuer != "" && c.dashboardURL != ""
+	return (c.issuer != "" || c.brokerURL != "") && c.dashboardURL != ""
+}
+
+// authorizationServer is the one authorization server the metadata names. With
+// a broker configured it is the broker and nothing else; with none it is the
+// login realm, which keeps today's sign-in as it was.
+func (c httpConfig) authorizationServer() string {
+	if c.brokerURL != "" {
+		return strings.TrimRight(c.brokerURL, "/")
+	}
+	return c.issuer
 }
 
 // publicBaseURL is the URL clients reach this server on, which RFC 9728 calls
@@ -88,7 +99,7 @@ func protectedResourceMetadataHandler(cfg httpConfig, resourceSuffix string) htt
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		md := &oauthex.ProtectedResourceMetadata{
 			Resource:               publicBaseURL(cfg.publicURL, r) + resourceSuffix,
-			AuthorizationServers:   []string{cfg.issuer},
+			AuthorizationServers:   []string{cfg.authorizationServer()},
 			ScopesSupported:        oauth.OIDCScopes,
 			BearerMethodsSupported: []string{"header"},
 			ResourceName:           "Skycloak MCP",
@@ -134,6 +145,9 @@ type resolvedCredential struct {
 	// scopes is nil when the credential's grant is not enumerable (an API key),
 	// which registers every tool.
 	scopes tools.Scopes
+	// workspace is what the session exchange reported about the workspace the
+	// key acts on. Zero for an API key, which does not say.
+	workspace tools.Workspace
 }
 
 type resolvedCredentialKey struct{}
@@ -151,11 +165,43 @@ func resolvedCredentialFrom(ctx context.Context) (resolvedCredential, bool) {
 // would have no tools at all. Refusing says why; an empty tool list does not.
 var errNoScopes = errors.New("your Skycloak role grants no access to this workspace")
 
+// errNoSide means the broker signed the person in but their sign-in covers no
+// Managed Keycloak account, so there is nothing here to act on.
+var errNoSide = errors.New("this sign-in does not cover a Managed Keycloak account")
+
+// errBrokerNeedsPublicURL is returned when a broker is configured without the
+// address clients reach this server on.
+var errBrokerNeedsPublicURL = errors.New("SKYCLOAK_BROKER_URL requires SKYCLOAK_PUBLIC_URL")
+
+// validate refuses a configuration that would leave broker tokens without a
+// fixed audience to be checked against.
+func (c httpConfig) validate() error {
+	if c.brokerURL != "" && strings.TrimSpace(c.publicURL) == "" {
+		return errBrokerNeedsPublicURL
+	}
+	return nil
+}
+
+// resourceAudiences are the identifiers a broker token may be issued for: the
+// configured address, with and without the MCP path. They never come from the
+// request, whose Host and forwarded headers the caller controls. With no
+// configured address there are none, so every broker token is refused.
+func resourceAudiences(cfg httpConfig, _ *http.Request) []string {
+	if strings.TrimSpace(cfg.publicURL) == "" {
+		return nil
+	}
+	base := strings.TrimRight(cfg.publicURL, "/")
+	return []string{base, base + "/mcp"}
+}
+
 // oauthBridge turns a realm access token into the session key a request runs
 // on. It is nil when the server is API-key only.
 type oauthBridge struct {
 	verifier  *oauth.Verifier
 	exchanger *oauth.Exchanger
+	// broker is true when tokens come from the Platform's broker rather than
+	// the login realm, which adds the audience and sides checks.
+	broker bool
 }
 
 func newOAuthBridge(cfg httpConfig) *oauthBridge {
@@ -163,8 +209,9 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 		return nil
 	}
 	return &oauthBridge{
-		verifier:  oauth.NewVerifier(cfg.issuer, nil),
+		verifier:  oauth.NewVerifier(cfg.authorizationServer(), nil),
 		exchanger: oauth.NewExchanger(cfg.dashboardURL, nil),
+		broker:    cfg.brokerURL != "",
 	}
 }
 
@@ -195,15 +242,27 @@ func (f *oauthFailure) Unwrap() error { return f.err }
 //
 // Nothing here logs the token or the key: both are live credentials, and this
 // runs on every request.
-func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string) (resolvedCredential, error) {
+func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, audiences []string) (resolvedCredential, error) {
 	if b == nil {
 		// No authorization server configured, so a non-key bearer is not something
 		// this server can make sense of.
 		return resolvedCredential{}, &oauthFailure{stage: stageVerify, workspace: workspaceID, err: oauth.ErrInvalidToken}
 	}
-	claims, err := b.verifier.Verify(ctx, token)
+	var claims *oauth.Claims
+	var err error
+	if b.broker {
+		claims, err = b.verifier.VerifyBroker(ctx, token, audiences)
+	} else {
+		claims, err = b.verifier.Verify(ctx, token)
+	}
 	if err != nil {
 		return resolvedCredential{}, &oauthFailure{stage: stageVerify, workspace: workspaceID, err: err}
+	}
+	// The tools this server registers call the Managed Keycloak API. A sign-in
+	// that does not cover that side gets none of them and nothing is forwarded
+	// for it, whatever else the broker says it covers.
+	if b.broker && !claims.HasSide(oauth.SideManagedKeycloak) {
+		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoSide}
 	}
 	session, err := b.exchanger.Session(ctx, token, claims.Subject, workspaceID)
 	if err != nil {
@@ -212,7 +271,15 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string) (r
 	if len(session.Scopes) == 0 {
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoScopes}
 	}
-	return resolvedCredential{apiKey: session.APIKey, scopes: tools.NewScopes(session.Scopes)}, nil
+	return resolvedCredential{
+		apiKey: session.APIKey,
+		scopes: tools.NewScopes(session.Scopes),
+		workspace: tools.Workspace{
+			ID:     session.WorkspaceID,
+			Name:   session.WorkspaceName,
+			Reason: session.PickReason,
+		},
+	}, nil
 }
 
 // writeOAuthError maps a failed resolution onto a status the client can act on,
@@ -233,7 +300,7 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 		// The caller asked for something that does not parse, typically a bad
 		// ?workspace= value. Their request to fix, not their permissions.
 		status, body = http.StatusBadRequest, err.Error()
-	case errors.Is(err, errNoScopes), errors.Is(err, oauth.ErrNotPermitted):
+	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, oauth.ErrNotPermitted):
 		status, body = http.StatusForbidden, err.Error()
 	default:
 		// The exchange itself failed. That is our dependency, not the caller's
@@ -312,8 +379,8 @@ func logStartupConfig(cfg httpConfig) {
 	if publicURL == "" {
 		publicURL = "(derived per request)"
 	}
-	cfg.logf("http config: oauth=%t issuer=%s dashboard=%s public_url=%s endpoint=%s allow_writes=%t",
-		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.allowWrites)
+	cfg.logf("http config: oauth=%t issuer=%s broker=%s dashboard=%s public_url=%s endpoint=%s allow_writes=%t",
+		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.allowWrites)
 }
 
 func orNone(s string) string {

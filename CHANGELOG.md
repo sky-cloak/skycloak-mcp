@@ -6,7 +6,30 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- `--allow-writes` keys now request `clusters:password-blacklists:read` and
+  `clusters:password-blacklists:write`, and read-only keys request the read scope, so
+  password blacklist operations no longer answer 403.
+
 ### Added
+- `SKYCLOAK_BROKER_URL` makes a broker the one authorization server named by the protected-resource
+  metadata and the 401 challenge on the existing address. Its tokens are checked for issuer, audience
+  and expiry, and a sign-in whose `sides` claim does not cover Managed Keycloak is refused. Empty keeps
+  today's sign-in unchanged.
+- `skycloak_get_cluster_features` reads the Keycloak feature flags enabled on one
+  cluster and any change still rolling out (`pending` until the maintenance
+  window, or `applying`). `skycloak_set_cluster_features` replaces the cluster's
+  whole flag set and takes `apply_now` to restart Keycloak at once instead of
+  waiting for the maintenance window. Its result states that Keycloak restarts,
+  whether the change is pending or applying, and which of the enabled flags are
+  experimental. `skycloak_list_cluster_features` now also reports each flag's
+  `experimental` and `dangerous` marks and its minimum Keycloak version.
+- `skycloak_get_workspace` returns the workspace an OAuth session acts on: its name, its ID
+  and why it was picked (`requested`, `only_membership`, `owned` or
+  `oldest_membership`). The server's connect instructions now name that
+  workspace and the reason too. Both are read from the session-key response and
+  left out when it does not carry them, so older servers keep working; API-key
+  sessions do not report a workspace and are not offered the tool.
 - `skycloak_get_realm` now returns the realm's `frontend_url`, the public URL it
   serves on behind the caller's own proxy, and leaves it out when none is set.
   `skycloak_update_realm` takes `frontend_url` to set it, or an empty string to

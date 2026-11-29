@@ -147,7 +147,7 @@ func runServer(ctx context.Context, args []string) {
 		client := skycloak.New(endpoint, apiKey, apiVersion, skycloak.WithUserAgent(userAgent))
 		// Stdio holds one key whose scopes are not enumerable from here, so no
 		// filtering: nil scopes register the whole surface.
-		server := newMCPServer(client, *allowWrites, nil)
+		server := newMCPServer(client, *allowWrites, nil, tools.Workspace{})
 		// A client that has finished with us closes the pipe, which arrives as
 		// EOF. That is how a stdio session ends, not a failure, and exiting
 		// nonzero on it makes a clean introspection run look like a crash.
@@ -167,8 +167,12 @@ func runServer(ctx context.Context, args []string) {
 			issuer:       authCfg.Issuer,
 			dashboardURL: authCfg.DashboardURL,
 			publicURL:    os.Getenv("SKYCLOAK_PUBLIC_URL"),
+			brokerURL:    os.Getenv("SKYCLOAK_BROKER_URL"),
 
 			openAIChallenge: os.Getenv("OPENAI_APPS_CHALLENGE_TOKEN"),
+		}
+		if err := cfg.validate(); err != nil {
+			log.Fatalf("http config: %v", err)
 		}
 		srv := newHTTPServer(*httpAddr, newHTTPHandler(cfg))
 		ln, err := net.Listen("tcp", *httpAddr)
@@ -189,13 +193,17 @@ func runServer(ctx context.Context, args []string) {
 
 // newMCPServer builds a server for one credential. scopes may be nil, meaning
 // the credential's grant is not knowable and every tool is registered.
-func newMCPServer(api tools.API, allowWrites bool, scopes tools.Scopes) *mcp.Server {
+// ws is the workspace the session acts on, when it is known: it goes into the
+// connect instructions and behind skycloak_get_workspace.
+func newMCPServer(api tools.API, allowWrites bool, scopes tools.Scopes, ws tools.Workspace) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "skycloak-mcp", Version: version}, &mcp.ServerOptions{
 		// Declares the SEP-2640 skills extension; the skills themselves are
 		// registered by tools.Register under the session's gating.
 		Capabilities: tools.Capabilities(),
+		Instructions: ws.Instructions(),
 	})
 	tools.Register(server, api, allowWrites, scopes)
+	tools.RegisterWorkspace(server, ws)
 	return server
 }
 
@@ -209,7 +217,12 @@ type httpConfig struct {
 	// issuer and dashboardURL turn on the OAuth path: callers may present a
 	// Keycloak access token instead of a Skycloak API key. Both empty means the
 	// server is API-key only and advertises no OAuth metadata at all.
-	issuer       string
+	issuer string
+	// brokerURL, when set, replaces issuer as the one authorization server the
+	// metadata names and the issuer tokens are verified against; tokens must
+	// then be issued for this address and say which side they cover. Empty
+	// keeps the sign-in against issuer unchanged.
+	brokerURL    string
 	dashboardURL string
 	// publicURL is the externally reachable base URL of this server, used as the
 	// `resource` identifier in RFC 9728 metadata. Empty means derive it from each
@@ -251,9 +264,9 @@ func (c httpConfig) logf(format string, args ...any) {
 // without sticky sessions.
 func newHTTPHandler(cfg httpConfig) http.Handler {
 	cache := newServerCache(defaultServerCacheSize, defaultServerCacheTTL,
-		func(apiKey string, allowWrites bool, scopes tools.Scopes) *mcp.Server {
+		func(apiKey string, allowWrites bool, scopes tools.Scopes, ws tools.Workspace) *mcp.Server {
 			api := skycloak.New(cfg.endpoint, apiKey, cfg.apiVersion, skycloak.WithUserAgent(cfg.userAgent))
-			return newMCPServer(api, allowWrites, scopes)
+			return newMCPServer(api, allowWrites, scopes, ws)
 		})
 	bridge := newOAuthBridge(cfg)
 
@@ -268,7 +281,7 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 		if err != nil {
 			return nil
 		}
-		return cache.get(resolved.apiKey, httpAllowWrites(cfg.allowWrites, readonly), resolved.scopes)
+		return cache.get(resolved.apiKey, httpAllowWrites(cfg.allowWrites, readonly), resolved.scopes, resolved.workspace)
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
 
 	authed := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -298,7 +311,7 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 		// key, whatever it looks like, so an API-key-only deployment behaves
 		// exactly as it did before OAuth existed.
 		if kind == credentialToken && bridge != nil {
-			resolved, err = bridge.resolve(r.Context(), raw, workspace)
+			resolved, err = bridge.resolve(r.Context(), raw, workspace, resourceAudiences(cfg, r))
 			if err != nil {
 				writeOAuthError(w, r, cfg, err)
 				return

@@ -53,6 +53,8 @@ const (
 	ReasonNoOpenIDScope  VerifyReason = "no_openid_scope"
 	ReasonNoSubject      VerifyReason = "no_subject"
 	ReasonNoExpiry       VerifyReason = "no_expiry"
+	ReasonWrongAudience  VerifyReason = "wrong_audience"
+	ReasonNoSides        VerifyReason = "no_sides"
 	ReasonRejected       VerifyReason = "rejected"
 )
 
@@ -136,6 +138,9 @@ const discoveryTimeout = 10 * time.Second
 type Claims struct {
 	// Subject is the Keycloak user id (`sub`). It keys the session-key cache.
 	Subject string
+	// Sides is what the broker's `sides` claim says the sign-in covers. Only
+	// VerifyBroker sets it.
+	Sides []string
 }
 
 // Verifier validates realm-issued access tokens against the realm's published
@@ -200,6 +205,15 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	if claims.ExpiresAt == nil {
 		return nil, rejected(ReasonNoExpiry, "token carries no expiry")
 	}
+	if err := checkAccessGrant(claims.Type, claims.Scope); err != nil {
+		return nil, err
+	}
+	return &Claims{Subject: claims.Subject}, nil
+}
+
+// checkAccessGrant refuses a token that is not an access token or was granted
+// without openid. Realm and broker tokens share it.
+func checkAccessGrant(typ string, scope *string) error {
 	// The realm signs more than access tokens, and they share an issuer and a
 	// signing key. An ID token in particular is handed to browser front-ends and
 	// handled far more loosely, so accepting one would let anything that can read
@@ -210,8 +224,8 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	// claim is not part of the OAuth core, and refusing on its absence would put
 	// the whole sign-in at the mercy of a realm setting. Issuer, expiry and
 	// signature still bind it.
-	if claims.Type != "" && !strings.EqualFold(claims.Type, "Bearer") {
-		return nil, rejected(ReasonWrongTokenType, fmt.Sprintf("%q is not an access token", claims.Type))
+	if typ != "" && !strings.EqualFold(typ, "Bearer") {
+		return rejected(ReasonWrongTokenType, fmt.Sprintf("%q is not an access token", typ))
 	}
 	// A token granted without `openid` is one Keycloak's userinfo endpoint will
 	// refuse, so the exchange that follows cannot succeed. Refusing it here makes
@@ -223,10 +237,10 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	//
 	// Absence of the claim is allowed, for the same reason `typ` is: it is not
 	// part of the OAuth core, and no sign-in should hinge on a realm setting.
-	if claims.Scope != nil && !slices.Contains(strings.Fields(*claims.Scope), "openid") {
-		return nil, rejected(ReasonNoOpenIDScope, "token was granted without the openid scope")
+	if scope != nil && !slices.Contains(strings.Fields(*scope), "openid") {
+		return rejected(ReasonNoOpenIDScope, "token was granted without the openid scope")
 	}
-	return &Claims{Subject: claims.Subject}, nil
+	return nil
 }
 
 // parserOptions is every check the token itself must pass, independent of which
@@ -428,4 +442,66 @@ func getJSON(ctx context.Context, hc *http.Client, url string, into any) error {
 	}
 	// Cap the body: this is a network peer, and a key set is small.
 	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(into)
+}
+
+// Sides a broker token can name. They are the broker's values and the server
+// only reads them: which side a person has is decided by the broker.
+const (
+	SideManagedKeycloak = "managed_keycloak"
+	SidePlatform        = "platform"
+)
+
+// HasSide reports whether the sign-in covers the named side.
+func (c *Claims) HasSide(side string) bool { return slices.Contains(c.Sides, side) }
+
+// brokerClaims is the registered set plus the broker's `sides` claim. Sides is
+// a pointer so a token that never carried the claim is told apart from one for
+// a person who has no side.
+type brokerClaims struct {
+	jwt.RegisteredClaims
+	Sides *[]string `json:"sides"`
+	Type  string    `json:"typ"`
+	Scope *string   `json:"scope"`
+}
+
+// VerifyBroker checks an access token issued by the Platform's broker for this
+// server.
+//
+// Unlike a realm token, the audience is enforced: the broker issues the token
+// for the hosted address, so a token minted for any other resource is refused
+// even when it is correctly signed. audiences lists the resource identifiers
+// this server answers as (the bare address and its MCP path). The token must
+// also carry the `sides` claim, which the server reads and never decides: a
+// token without it did not come through the broker's rules.
+func (v *Verifier) VerifyBroker(ctx context.Context, raw string, audiences []string) (*Claims, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, rejected(ReasonEmptyToken, "empty bearer token")
+	}
+	var claims brokerClaims
+	_, err := jwt.ParseWithClaims(raw, &claims,
+		func(t *jwt.Token) (any, error) { return v.keyFor(ctx, t) },
+		parserOptions(v.issuer)...,
+	)
+	if err != nil {
+		// The token itself never appears in the message.
+		return nil, rejected(classify(err), err.Error())
+	}
+	if !slices.ContainsFunc(claims.Audience, func(a string) bool {
+		return slices.Contains(audiences, strings.TrimRight(a, "/"))
+	}) {
+		return nil, rejected(ReasonWrongAudience, "token was not issued for this server")
+	}
+	if err := checkAccessGrant(claims.Type, claims.Scope); err != nil {
+		return nil, err
+	}
+	if claims.Sides == nil {
+		return nil, rejected(ReasonNoSides, "token carries no sides claim")
+	}
+	if claims.Subject == "" {
+		return nil, rejected(ReasonNoSubject, "token carries no subject")
+	}
+	if claims.ExpiresAt == nil {
+		return nil, rejected(ReasonNoExpiry, "token carries no expiry")
+	}
+	return &Claims{Subject: claims.Subject, Sides: *claims.Sides}, nil
 }
