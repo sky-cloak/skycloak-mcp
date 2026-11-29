@@ -12,10 +12,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+      - name: Install oasdiff and yq
+        run: |
+          go install github.com/oasdiff/oasdiff@v1.11.7
+          go install github.com/mikefarah/yq/v4@v4.47.1
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Test the release scripts
         run: |
           bash scripts/release/next-version_test.sh
           bash scripts/release/resolve-spec-ref_test.sh
+          bash scripts/release/filter-spec_test.sh
+          bash scripts/release/check-breaking_test.sh
+          bash scripts/release/neutral-names_test.sh
       - name: Shellcheck the release scripts
         run: shellcheck scripts/release/*.sh
   test:
