@@ -25,11 +25,11 @@ cat >"$tmp/base.json" <<'J'
  }}
 J
 
-# check NAME WANT_EXIT WANT_TEXT NEW_SPEC_FILE
+# check NAME WANT_EXIT WANT_TEXT NEW_SPEC_FILE [OLD_SPEC_FILE]
 check() {
-  local name=$1 want_code=$2 want_text=$3 new=$4
+  local name=$1 want_code=$2 want_text=$3 new=$4 old=${5:-$tmp/base.json}
   local got code
-  got=$("$here/check-breaking.sh" "$tmp/base.json" "$new" 2>&1)
+  got=$("$here/check-breaking.sh" "$old" "$new" 2>&1)
   code=$?
   if [[ $code -ne $want_code || "$got" != *"$want_text"* ]]; then
     echo "FAIL $name: exit $code, want $want_code; output: $got"
@@ -55,7 +55,7 @@ mut '.paths["/v1/widgets"].post.requestBody = {"required":true,"content":{"appli
 check "identical specs have no breaking change" 0 "no breaking changes" "$tmp/same.json"
 check "added routes, fields and docs are not breaking" 0 "no breaking changes" "$tmp/additive.json"
 check "an optional new input is not breaking" 0 "no breaking changes" "$tmp/optional-param.json"
-check "a removed path is breaking" 3 "removed" "$tmp/removed-path.json"
+check "a removed path is breaking" 3 "/v1/gadgets" "$tmp/removed-path.json"
 check "a removed operation is breaking" 3 "POST /v1/widgets" "$tmp/removed-operation.json"
 check "a removed response field is breaking" 3 "label" "$tmp/removed-response-field.json"
 check "a new required parameter is breaking" 3 "new-required-request-parameter" "$tmp/required-param.json"
@@ -69,8 +69,7 @@ if [[ $code -eq 0 && "$got" == *"no breaking changes"* && "$got" != "no breaking
 # A new required property inside an existing body.
 jq '.paths["/v1/widgets"].post.requestBody = {"content":{"application/json":{"schema":{"type":"object","properties":{"n":{"type":"string"}}}}}}' "$tmp/base.json" >"$tmp/body-base.json"
 jq '.paths["/v1/widgets"].post.requestBody.content["application/json"].schema |= (.properties.m = {"type":"string"} | .required = ["m"])' "$tmp/body-base.json" >"$tmp/required-prop.json"
-got=$("$here/check-breaking.sh" "$tmp/body-base.json" "$tmp/required-prop.json" 2>&1); code=$?
-if [[ $code -eq 3 && "$got" == *"new-required-request-property"* ]]; then echo "ok   a new required body property is breaking"; else echo "FAIL required body property: exit $code; $got"; fail=1; fi
+check "a new required body property is breaking" 3 "new-required-request-property" "$tmp/required-prop.json" "$tmp/body-base.json"
 
 "$here/check-breaking.sh" "$tmp/base.json" >/dev/null 2>&1; code=$?
 if [[ $code -eq 2 ]]; then echo "ok   a missing argument is refused"; else { echo "FAIL missing argument: exit $code, want 2"; fail=1; }; fi

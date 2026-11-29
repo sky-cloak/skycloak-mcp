@@ -25,6 +25,7 @@ jobs:
           bash scripts/release/resolve-spec-ref_test.sh
           bash scripts/release/filter-spec_test.sh
           bash scripts/release/check-breaking_test.sh
+          bash scripts/release/neutral-names_test.sh
       - name: Shellcheck the release scripts
         run: shellcheck scripts/release/*.sh
   test:
