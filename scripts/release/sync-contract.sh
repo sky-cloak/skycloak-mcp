@@ -65,8 +65,10 @@ GH_TOKEN="$SOURCE_TOKEN" gh api "repos/$CONTRACT_SYNC_REPO/contents/$CONTRACT_SY
 
 # The last released copy: the file at the newest release tag.
 armed=true
+breaking=false
 report="No breaking changes against the last release."
-tag=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+# Plain vX.Y.Z tags only, as the release workflow reads them.
+tag=$( { git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)
 if [[ -n "$tag" ]] && git show "$tag:$dest" >"$work/released" 2>/dev/null; then
   fence='```'
   code=0
@@ -75,6 +77,7 @@ if [[ -n "$tag" ]] && git show "$tag:$dest" >"$work/released" 2>/dev/null; then
     0) ;;
     3)
       armed=false
+      breaking=true
       report=$(printf 'Breaking changes against %s:\n\n%s\n%s\n%s' "$tag" "$fence" "$(cat "$work/check.out")" "$fence")
       ;;
     *)
@@ -102,10 +105,17 @@ fi
 
 short=${sha:0:7}
 subject="chore: sync OpenAPI spec at $short"
+if [[ "$breaking" == true ]]; then
+  subject="chore!: sync OpenAPI spec at $short"
+fi
+msg=$subject
+if [[ "$breaking" == true ]]; then
+  msg=$(printf '%s\n\nBREAKING CHANGE: the synced spec removes or tightens parts of the released API.' "$subject")
+fi
 git checkout -B "$branch"
 git add -A
 git -c user.name="skycloak-releaser-bot[bot]" -c user.email="skycloak-releaser-bot[bot]@users.noreply.github.com" \
-  commit -q -m "$subject"
+  commit -q -m "$msg"
 git push -q --force origin "$branch"
 
 {
@@ -118,6 +128,10 @@ git push -q --force origin "$branch"
   else
     echo
     echo "Auto-merge is off. Merge by hand once the change is reviewed."
+    if [[ "$breaking" == true ]]; then
+      echo
+      echo "BREAKING CHANGE: the synced spec removes or tightens parts of the released API."
+    fi
   fi
 } >"$work/body.md"
 

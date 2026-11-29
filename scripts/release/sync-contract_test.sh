@@ -148,6 +148,21 @@ if [[ $code -eq 0 && "$log" == *"pr create"* && "$log" != *"--auto"* && "$log" =
   && "$(cat "$tmp/body.md")" == *"Auto-merge is off"* ]]; then
   ok "a breaking spec opens a PR with auto-merge off, the breaks listed and a maintainer assigned"
 else bad "breaking: exit $code; log: $log; body: $(cat "$tmp/body.md" 2>/dev/null)"; fi
+if [[ "$(git -C "$tmp/breaking" log -1 --format=%s chore/contract-sync)" == "chore!: sync OpenAPI spec at "* \
+  && "$(git -C "$tmp/breaking" log -1 --format=%B chore/contract-sync)" == *"BREAKING CHANGE:"* \
+  && "$log" == *"--title chore!: sync OpenAPI spec"* ]]; then
+  ok "a breaking sync is marked breaking in the commit and the PR title"
+else bad "breaking marker: $log"; fi
+
+# A pre-release tag newer than the release is not taken as the released copy.
+new_repo pre yes
+git -C "$tmp/pre" rm -q api/spec.json
+git -C "$tmp/pre" -c user.name=t -c user.email=t@example.invalid commit -q -m "drop spec"
+git -C "$tmp/pre" tag v2.0.0-rc.1
+run pre "$tmp/breaking.json"
+if [[ $code -eq 0 && "$(cat "$tmp/body.md")" == *"Breaking changes against v1.0.0"* ]]; then
+  ok "a pre-release tag is not taken as the last released copy"
+else bad "pre-release tag: exit $code; out: $out"; fi
 
 # No release yet: nothing to compare with, so auto-merge stays off.
 new_repo first no
