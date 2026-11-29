@@ -68,13 +68,14 @@ armed=true
 report="No breaking changes against the last release."
 tag=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
 if [[ -n "$tag" ]] && git show "$tag:$dest" >"$work/released" 2>/dev/null; then
+  fence='```'
   code=0
   "$here/check-breaking.sh" "$work/released" "$work/filtered.json" >"$work/check.out" 2>&1 || code=$?
   case $code in
     0) ;;
     3)
       armed=false
-      report=$(printf 'Breaking changes against %s:\n\n```\n%s\n```' "$tag" "$(cat "$work/check.out")")
+      report=$(printf 'Breaking changes against %s:\n\n%s\n%s\n%s' "$tag" "$fence" "$(cat "$work/check.out")" "$fence")
       ;;
     *)
       echo "::error::the breaking-change check could not run"

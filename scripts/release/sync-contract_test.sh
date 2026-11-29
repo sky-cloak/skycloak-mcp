@@ -11,7 +11,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 for tool in jq git oasdiff; do
-  command -v "$tool" >/dev/null 2>&1 || { echo "FAIL $tool is not installed"; exit 1; }
+command -v "$tool" >/dev/null 2>&1 || { echo "FAIL $tool is not installed"; exit 1; }
 done
 
 ok() { echo "ok   $1"; }
@@ -19,23 +19,26 @@ bad() { echo "FAIL $1"; fail=1; }
 
 # A stand-in gh: logs its arguments, answers the spec fetch from $FAKE_SPEC,
 # keeps the body of a created PR and answers with a PR address.
-gh() {
-  echo "$*" >>"$FAKE_GH_LOG"
-  case "$1" in
-    api) cat "$FAKE_SPEC" ;;
-    pr)
-      if [[ "$2" == "list" && -n "${FAKE_OPEN_PR:-}" ]]; then echo 7; fi
-      if [[ "$2" == "create" ]]; then
-        while [[ $# -gt 0 ]]; do
-          [[ "$1" == "--body-file" ]] && cp "$2" "$FAKE_GH_BODY"
-          shift
-        done
-        echo "https://example.invalid/o/r/pull/7"
-      fi ;;
-  esac
-  return 0
-}
-export -f gh
+mkdir -p "$tmp/bin"
+cat >"$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$FAKE_GH_LOG"
+case "$1" in
+  api) cat "$FAKE_SPEC" ;;
+  pr)
+    if [[ "$2" == "list" && -n "${FAKE_OPEN_PR:-}" ]]; then echo 7; fi
+    if [[ "$2" == "create" ]]; then
+      while [[ $# -gt 0 ]]; do
+        [[ "$1" == "--body-file" ]] && cp "$2" "$FAKE_GH_BODY"
+        shift
+      done
+      echo "https://example.invalid/o/r/pull/7"
+    fi ;;
+esac
+exit 0
+STUB
+chmod +x "$tmp/bin/gh"
+export PATH="$tmp/bin:$PATH"
 
 # Made-up specs with invented routes. /v1/hidden is the prefix the sync drops.
 cat >"$tmp/released.json" <<'J'
