@@ -1,0 +1,68 @@
+name: contract-sync
+
+# Syncs the API spec from the commit a notification names and opens a PR. It
+# does nothing until the CONTRACT_SYNC_ENABLED Actions variable is "true": the
+# job is skipped before any checkout or fetch. A clean sync arms auto-merge; a
+# breaking one leaves it off, lists the breaks and assigns a maintainer.
+# Triggered by repository_dispatch (contract-updated, carrying `sha`) or by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Full commit id to sync the spec from'
+        required: true
+        type: string
+  repository_dispatch:
+    types: [contract-updated]
+
+permissions:
+  contents: read
+  # Only to approve the bot's PR; the branch and PR are written by the app token.
+  pull-requests: write
+
+concurrency:
+  group: contract-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: vars.CONTRACT_SYNC_ENABLED == 'true'
+    runs-on: skycloak
+    steps:
+      # The releaser app, not GITHUB_TOKEN: a PR opened with the default token never
+      # triggers pull_request workflows, so it would have no checks to wait for.
+      - name: Mint the releaser app token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.RELEASER_APP_ID }}
+          private-key: ${{ secrets.RELEASER_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+      - name: Install oasdiff and yq
+        run: |
+          go install github.com/oasdiff/oasdiff@v1.11.7
+          go install github.com/mikefarah/yq/v4@v4.47.1
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Sync the spec
+        env:
+          CONTRACT_SYNC_ENABLED: ${{ vars.CONTRACT_SYNC_ENABLED }}
+          CONTRACT_SYNC_REPO: ${{ vars.CONTRACT_SYNC_REPO }}
+          CONTRACT_SYNC_PATH: ${{ vars.CONTRACT_SYNC_PATH }}
+          CONTRACT_DROP_PREFIX: ${{ vars.CONTRACT_DROP_PREFIX }}
+          CONTRACT_SPEC_DEST: ${{ vars.CONTRACT_SPEC_DEST }}
+          CONTRACT_REGEN_CMD: ${{ vars.CONTRACT_REGEN_CMD }}
+          CONTRACT_MAINTAINER: ${{ vars.CONTRACT_MAINTAINER || 'gmolaire' }}
+          # The read token for the spec's repository; the app token writes the branch and PR.
+          SOURCE_TOKEN: ${{ secrets.CONTRACT_SOURCE_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APPROVER_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.client_payload.sha || inputs.sha }}
+        run: scripts/release/sync-contract.sh "$SHA"

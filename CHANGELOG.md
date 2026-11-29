@@ -12,6 +12,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   password blacklist operations no longer answer 403.
 
 ### Added
+- A second spec sync, `contract-sync`, runs on its own `contract-updated` dispatch event and branch
+  and stays off until `CONTRACT_SYNC_ENABLED` is set to `true`. When on, it fetches the spec at the
+  notified commit, drops the configured path prefix, checks the result for breaking changes against
+  the copy at the latest release tag, writes it to `CONTRACT_SPEC_DEST`, runs `CONTRACT_REGEN_CMD`
+  and opens a PR. A clean change arms auto-merge; a breaking one leaves it off, lists the breaks in
+  the PR body and assigns a maintainer. The existing `spec-sync` workflow is unchanged.
 - `SKYCLOAK_BROKER_URL` makes a broker the one authorization server named by the protected-resource
   metadata and the 401 challenge on the existing address. Its tokens are checked for issuer, audience
   and expiry, and a sign-in whose `sides` claim does not cover Managed Keycloak is refused. Empty keeps
