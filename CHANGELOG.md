@@ -12,6 +12,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   password blacklist operations no longer answer 403.
 
 ### Added
+- `SKYCLOAK_BROKER_URL` makes a broker the one authorization server named by the protected-resource
+  metadata and the 401 challenge on the existing address. Its tokens are checked for issuer, audience
+  and expiry, and a sign-in whose `sides` claim does not cover Managed Keycloak is refused. Empty keeps
+  today's sign-in unchanged.
 - `skycloak_get_cluster_features` reads the Keycloak feature flags enabled on one
   cluster and any change still rolling out (`pending` until the maintenance
   window, or `applying`). `skycloak_set_cluster_features` replaces the cluster's
