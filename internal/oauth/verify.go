@@ -205,6 +205,15 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	if claims.ExpiresAt == nil {
 		return nil, rejected(ReasonNoExpiry, "token carries no expiry")
 	}
+	if err := checkAccessGrant(claims.Type, claims.Scope); err != nil {
+		return nil, err
+	}
+	return &Claims{Subject: claims.Subject}, nil
+}
+
+// checkAccessGrant refuses a token that is not an access token or was granted
+// without openid. Realm and broker tokens share it.
+func checkAccessGrant(typ string, scope *string) error {
 	// The realm signs more than access tokens, and they share an issuer and a
 	// signing key. An ID token in particular is handed to browser front-ends and
 	// handled far more loosely, so accepting one would let anything that can read
@@ -215,8 +224,8 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	// claim is not part of the OAuth core, and refusing on its absence would put
 	// the whole sign-in at the mercy of a realm setting. Issuer, expiry and
 	// signature still bind it.
-	if claims.Type != "" && !strings.EqualFold(claims.Type, "Bearer") {
-		return nil, rejected(ReasonWrongTokenType, fmt.Sprintf("%q is not an access token", claims.Type))
+	if typ != "" && !strings.EqualFold(typ, "Bearer") {
+		return rejected(ReasonWrongTokenType, fmt.Sprintf("%q is not an access token", typ))
 	}
 	// A token granted without `openid` is one Keycloak's userinfo endpoint will
 	// refuse, so the exchange that follows cannot succeed. Refusing it here makes
@@ -228,10 +237,10 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	//
 	// Absence of the claim is allowed, for the same reason `typ` is: it is not
 	// part of the OAuth core, and no sign-in should hinge on a realm setting.
-	if claims.Scope != nil && !slices.Contains(strings.Fields(*claims.Scope), "openid") {
-		return nil, rejected(ReasonNoOpenIDScope, "token was granted without the openid scope")
+	if scope != nil && !slices.Contains(strings.Fields(*scope), "openid") {
+		return rejected(ReasonNoOpenIDScope, "token was granted without the openid scope")
 	}
-	return &Claims{Subject: claims.Subject}, nil
+	return nil
 }
 
 // parserOptions is every check the token itself must pass, independent of which
@@ -451,6 +460,8 @@ func (c *Claims) HasSide(side string) bool { return slices.Contains(c.Sides, sid
 type brokerClaims struct {
 	jwt.RegisteredClaims
 	Sides *[]string `json:"sides"`
+	Type  string    `json:"typ"`
+	Scope *string   `json:"scope"`
 }
 
 // VerifyBroker checks an access token issued by the Platform's broker for this
@@ -479,6 +490,9 @@ func (v *Verifier) VerifyBroker(ctx context.Context, raw string, audiences []str
 		return slices.Contains(audiences, strings.TrimRight(a, "/"))
 	}) {
 		return nil, rejected(ReasonWrongAudience, "token was not issued for this server")
+	}
+	if err := checkAccessGrant(claims.Type, claims.Scope); err != nil {
+		return nil, err
 	}
 	if claims.Sides == nil {
 		return nil, rejected(ReasonNoSides, "token carries no sides claim")

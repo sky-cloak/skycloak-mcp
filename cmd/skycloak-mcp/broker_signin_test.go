@@ -250,3 +250,63 @@ func TestRealmTokenIsNotHeldToAnAudienceWithNoBroker(t *testing.T) {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
 }
+
+// The audience is checked against the configured address only. A caller who
+// sets Host and the forwarded scheme to match another resource's token gets
+// nothing from it.
+func TestBrokerAudienceIgnoresSpoofedHost(t *testing.T) {
+	st := newBrokerStack(t, writeSessionScopes)
+	token := st.brokerToken(t, func(c jwt.MapClaims) { c["aud"] = "https://spoofed.example.test" })
+
+	req, err := http.NewRequest(http.MethodPost, st.ts.URL+"/mcp", strings.NewReader(initBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "spoofed.example.test"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", resp.StatusCode)
+	}
+	if calls, _, _ := st.dash.snapshot(); calls != 0 {
+		t.Errorf("the dashboard was called %d times", calls)
+	}
+}
+
+func TestBrokerNeedsAConfiguredPublicURL(t *testing.T) {
+	if err := (httpConfig{brokerURL: "https://broker.example.test"}).validate(); err == nil {
+		t.Error("a broker with no public URL must be refused")
+	}
+	if err := (httpConfig{brokerURL: "https://broker.example.test", publicURL: brokerResource}).validate(); err != nil {
+		t.Errorf("broker with public URL: %v", err)
+	}
+	if err := (httpConfig{}).validate(); err != nil {
+		t.Errorf("no broker: %v", err)
+	}
+}
+
+// A broker token that is not an access token, or was granted without openid,
+// is re-challenged like a realm token rather than failing later in the exchange.
+func TestBrokerTokenKindAndScopeAreChecked(t *testing.T) {
+	for name, mutate := range map[string]func(jwt.MapClaims){
+		"id token":  func(c jwt.MapClaims) { c["typ"] = "ID" },
+		"no openid": func(c jwt.MapClaims) { c["scope"] = "profile email" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newBrokerStack(t, writeSessionScopes)
+			resp := mcpPost(t, st.ts.URL, st.brokerToken(t, mutate), "", initBody)
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want 401", resp.StatusCode)
+			}
+		})
+	}
+}

@@ -171,6 +171,9 @@ func runServer(ctx context.Context, args []string) {
 
 			openAIChallenge: os.Getenv("OPENAI_APPS_CHALLENGE_TOKEN"),
 		}
+		if err := cfg.validate(); err != nil {
+			log.Fatalf("http config: %v", err)
+		}
 		srv := newHTTPServer(*httpAddr, newHTTPHandler(cfg))
 		ln, err := net.Listen("tcp", *httpAddr)
 		if err != nil {

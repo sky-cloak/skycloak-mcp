@@ -169,10 +169,28 @@ var errNoScopes = errors.New("your Skycloak role grants no access to this worksp
 // Managed Keycloak account, so there is nothing here to act on.
 var errNoSide = errors.New("this sign-in does not cover a Managed Keycloak account")
 
+// errBrokerNeedsPublicURL is returned when a broker is configured without the
+// address clients reach this server on.
+var errBrokerNeedsPublicURL = errors.New("SKYCLOAK_BROKER_URL requires SKYCLOAK_PUBLIC_URL")
+
+// validate refuses a configuration that would leave broker tokens without a
+// fixed audience to be checked against.
+func (c httpConfig) validate() error {
+	if c.brokerURL != "" && strings.TrimSpace(c.publicURL) == "" {
+		return errBrokerNeedsPublicURL
+	}
+	return nil
+}
+
 // resourceAudiences are the identifiers a broker token may be issued for: the
-// address clients connect to, with and without the MCP path.
-func resourceAudiences(cfg httpConfig, r *http.Request) []string {
-	base := publicBaseURL(cfg.publicURL, r)
+// configured address, with and without the MCP path. They never come from the
+// request, whose Host and forwarded headers the caller controls. With no
+// configured address there are none, so every broker token is refused.
+func resourceAudiences(cfg httpConfig, _ *http.Request) []string {
+	if strings.TrimSpace(cfg.publicURL) == "" {
+		return nil
+	}
+	base := strings.TrimRight(cfg.publicURL, "/")
 	return []string{base, base + "/mcp"}
 }
 
