@@ -167,6 +167,7 @@ func runServer(ctx context.Context, args []string) {
 			issuer:       authCfg.Issuer,
 			dashboardURL: authCfg.DashboardURL,
 			publicURL:    os.Getenv("SKYCLOAK_PUBLIC_URL"),
+			brokerURL:    os.Getenv("SKYCLOAK_BROKER_URL"),
 
 			openAIChallenge: os.Getenv("OPENAI_APPS_CHALLENGE_TOKEN"),
 		}
@@ -213,7 +214,12 @@ type httpConfig struct {
 	// issuer and dashboardURL turn on the OAuth path: callers may present a
 	// Keycloak access token instead of a Skycloak API key. Both empty means the
 	// server is API-key only and advertises no OAuth metadata at all.
-	issuer       string
+	issuer string
+	// brokerURL, when set, replaces issuer as the one authorization server the
+	// metadata names and the issuer tokens are verified against; tokens must
+	// then be issued for this address and say which side they cover. Empty
+	// keeps the sign-in against issuer unchanged.
+	brokerURL    string
 	dashboardURL string
 	// publicURL is the externally reachable base URL of this server, used as the
 	// `resource` identifier in RFC 9728 metadata. Empty means derive it from each
@@ -302,7 +308,7 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 		// key, whatever it looks like, so an API-key-only deployment behaves
 		// exactly as it did before OAuth existed.
 		if kind == credentialToken && bridge != nil {
-			resolved, err = bridge.resolve(r.Context(), raw, workspace)
+			resolved, err = bridge.resolve(r.Context(), raw, workspace, resourceAudiences(cfg, r))
 			if err != nil {
 				writeOAuthError(w, r, cfg, err)
 				return
