@@ -38,4 +38,25 @@ for f in "${files[@]}"; do
     echo "ok   $name"
   fi
 done
+
+# Commit messages and changelog lines added on this branch, when a base branch
+# is available to compare against.
+base=""
+for ref in origin/main main; do
+  if git -C "$root" rev-parse --verify -q "$ref" >/dev/null; then base=$ref; break; fi
+done
+if [[ -n "$base" ]]; then
+  if git -C "$root" log "$base"..HEAD --format=%B | grep -qiF -e "$word" -e "$route"; then
+    echo "FAIL commit messages on this branch"; fail=1
+  else
+    echo "ok   commit messages"
+  fi
+  if git -C "$root" diff "$base"...HEAD -U0 -- CHANGELOG.md | grep '^+' | grep -qiF -e "$word" -e "$route"; then
+    echo "FAIL CHANGELOG.md added lines"; fail=1
+  else
+    echo "ok   CHANGELOG.md added lines"
+  fi
+else
+  echo "skip commit messages and changelog lines: no base branch here"
+fi
 exit $fail
