@@ -20,7 +20,7 @@ for f in "$here"/*; do
     *) [[ -f "$f" ]] && files+=("$f") ;;
   esac
 done
-files+=("$root/.github/workflows/test.yml")
+files+=("$root/.github/workflows/test.yml" "$root/.github/workflows/contract-sync.yml")
 
 if [[ ${#files[@]} -lt 5 ]]; then
   echo "FAIL found only ${#files[@]} files to check"
