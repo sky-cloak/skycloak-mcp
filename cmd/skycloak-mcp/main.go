@@ -155,7 +155,7 @@ func runServer(ctx context.Context, args []string) {
 		// Stdio holds one key whose scopes are not enumerable from here, so no
 		// filtering: nil scopes register the whole surface.
 		server := newMCPServer(client, *allowWrites, nil, tools.Workspace{})
-		tools.RegisterPlatform(server, platformAPI)
+		tools.RegisterPlatform(server, platformAPI, *allowWrites)
 		// A client that has finished with us closes the pipe, which arrives as
 		// EOF. That is how a stdio session ends, not a failure, and exiting
 		// nonzero on it makes a clean introspection run look like a crash.

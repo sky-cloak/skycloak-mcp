@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -200,5 +201,91 @@ func TestKeySeesNoSingleWorkspace(t *testing.T) {
 	})
 	if _, err := c.ListProjects(context.Background()); err == nil || !strings.Contains(err.Error(), "workspace") {
 		t.Fatalf("err = %v, want one about the workspace", err)
+	}
+}
+
+const appPath = "/v1/workspaces/" + wsID + "/projects/" + projID + "/apps"
+
+func TestListApps(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/workspaces":
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+		case appPath:
+			if r.URL.Query().Get("cursor") == "" {
+				writeJSON(w, 200, `{"items":[{"id":"`+projID+`","name":"Web","oauthId":"client-1","clientType":"confidential","grantTypes":["authorization_code"],"redirectUris":["https://a.example.test/cb"],"protocol":"oidc"}],"nextCursor":"p2"}`)
+				return
+			}
+			writeJSON(w, 200, `{"items":[{"name":"Mobile","oauthId":"client-2","clientType":"public","grantTypes":[],"redirectUris":["app://cb"]}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	got, err := c.ListApps(context.Background(), projID)
+	if err != nil {
+		t.Fatalf("ListApps: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d apps, want 2 (both pages): %+v", len(got), got)
+	}
+	if got[0].ID != projID || got[0].ClientID != "client-1" || got[0].Type != "confidential" || got[0].Protocol != "oidc" || got[0].RedirectURIs[0] != "https://a.example.test/cb" {
+		t.Fatalf("got[0] = %+v", got[0])
+	}
+	if got[1].Name != "Mobile" || got[1].Type != "public" {
+		t.Fatalf("got[1] = %+v", got[1])
+	}
+	if _, err := c.ListApps(context.Background(), "not-an-id"); err == nil {
+		t.Fatal("a malformed project ID was accepted")
+	}
+}
+
+func TestCreateApp(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/workspaces":
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == appPath:
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("body: %v", err)
+			}
+			if body["name"] != "Web" || body["clientType"] != "confidential" {
+				t.Errorf("body = %v", body)
+			}
+			if g := fmt.Sprint(body["grantTypes"]); g != "[authorization_code refresh_token]" {
+				t.Errorf("grantTypes = %s", g)
+			}
+			if u := fmt.Sprint(body["redirectUris"]); u != "[https://a.example.test/cb]" {
+				t.Errorf("redirectUris = %s", u)
+			}
+			writeJSON(w, 201, `{"id":"`+projID+`","name":"Web","oauthId":"client-1","clientType":"confidential","grantTypes":["authorization_code","refresh_token"],"redirectUris":["https://a.example.test/cb"],"clientSecret":"s3cret-value"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	got, err := c.CreateApp(context.Background(), projID, "Web", "confidential", []string{"https://a.example.test/cb"})
+	if err != nil {
+		t.Fatalf("CreateApp: %v", err)
+	}
+	if got.ClientID != "client-1" || got.ClientSecret != "s3cret-value" || got.Type != "confidential" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestCreateAppRefusal(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		writeProblem(w, 400, `{"code":"invalid_request","field":"redirectUris","message":"Redirect URIs must be https.","status":400}`)
+	})
+	_, err := c.CreateApp(context.Background(), projID, "Web", "public", []string{"ftp://x"})
+	apiErr, ok := AsAPIError(err)
+	if !ok || apiErr.StatusCode != 400 || apiErr.Field != "redirectUris" {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := c.CreateApp(context.Background(), "not-an-id", "Web", "public", nil); err == nil {
+		t.Fatal("a malformed project ID was accepted")
 	}
 }

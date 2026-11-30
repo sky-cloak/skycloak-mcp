@@ -21,6 +21,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `skycloak_delete_provider` (needs `confirm=true`) manage a project's providers, and
   `skycloak_get_broker_setting` and `skycloak_set_broker_setting` read and set whether sign-in offers
   them. The Google button needs only the provider, no rule.
+- `skycloak_list_project_apps` and `skycloak_create_app` (a name, a type of confidential or public,
+  and redirect URIs). Creating a confidential app returns its client secret once, with a note
+  that it is not shown again. The result of `skycloak_create_app` includes a connection template with the issuer,
+  client ID and redirect URIs.
 - A second spec sync, `contract-sync`, runs on its own `contract-updated` dispatch event and branch
   and stays off until `CONTRACT_SYNC_ENABLED` is set to `true`. When on, it fetches the spec at the
   notified commit, drops the configured path prefix, checks the result for breaking changes against

@@ -16,16 +16,29 @@ type stubPlatform struct {
 	projects []platform.Project
 	err      error
 	*stubBroker
+
+	// what the last apps call was made with
+	gotID *string
+
+	apps       []platform.App
+	createdApp platform.CreatedApp
+	// set when a project read should fail while the rest works
+	projectErr error
+	// what the last app create was called with
+	gotApp *appCall
 }
 
 func (s stubPlatform) ListProjects(context.Context) ([]platform.Project, error) {
+	if s.projectErr != nil {
+		return nil, s.projectErr
+	}
 	return s.projects, s.err
 }
 
-func platformToolNames(t *testing.T, api PlatformAPI) []string {
+func platformToolNames(t *testing.T, api PlatformAPI, allowWrites bool) []string {
 	t.Helper()
 	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
-	RegisterPlatform(s, api)
+	RegisterPlatform(s, api, allowWrites)
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := s.Connect(t.Context(), st, nil)
 	if err != nil {
@@ -48,12 +61,12 @@ func platformToolNames(t *testing.T, api PlatformAPI) []string {
 }
 
 func TestRegisterPlatformOnlyWhenConfigured(t *testing.T) {
-	if got := platformToolNames(t, nil); len(got) != 0 {
+	if got := platformToolNames(t, nil, true); len(got) != 0 {
 		t.Fatalf("tools registered with no Platform client: %v", got)
 	}
-	got := platformToolNames(t, stubPlatform{})
-	if len(got) != 6 || !slices.Contains(got, "skycloak_list_projects") {
-		t.Fatalf("tools = %v, want the project tool and five broker tools", got)
+	got := platformToolNames(t, stubPlatform{}, true)
+	if len(got) != 8 || !slices.Contains(got, "skycloak_list_projects") {
+		t.Fatalf("tools = %v, want the project tool, the two app tools and five broker tools", got)
 	}
 }
 
@@ -92,5 +105,39 @@ func TestListProjectsHandlerTransportFailure(t *testing.T) {
 	res, _, err := listProjectsHandler(stubPlatform{err: errors.New("dial tcp: refused")})(t.Context(), nil, NoInput{})
 	if err != nil || !res.IsError || !strings.Contains(resultText(res), "refused") {
 		t.Fatalf("res=%+v err=%v", res, err)
+	}
+}
+
+type appCall struct {
+	projectID, name, clientType string
+	redirectURIs                []string
+}
+
+func (s stubPlatform) ListApps(_ context.Context, id string) ([]platform.App, error) {
+	if s.gotID != nil {
+		*s.gotID = id
+	}
+	return s.apps, s.err
+}
+
+func (s stubPlatform) CreateApp(_ context.Context, id, name, clientType string, uris []string) (platform.CreatedApp, error) {
+	if s.gotApp != nil {
+		*s.gotApp = appCall{id, name, clientType, uris}
+	}
+	return s.createdApp, s.err
+}
+
+func TestRegisterPlatformGatesWrites(t *testing.T) {
+	read := []string{"skycloak_list_project_apps", "skycloak_list_projects"}
+	write := []string{"skycloak_create_app", "skycloak_list_project_apps", "skycloak_list_projects"}
+	for _, tc := range []struct {
+		allowWrites bool
+		want        []string
+	}{{false, read}, {true, write}} {
+		got := platformToolNames(t, stubPlatform{}, tc.allowWrites)
+		slices.Sort(got)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("allowWrites=%v: tools = %v, want %v", tc.allowWrites, got, tc.want)
+		}
 	}
 }
