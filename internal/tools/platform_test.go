@@ -13,11 +13,10 @@ import (
 
 type stubPlatform struct {
 	projects []platform.Project
-	project  platform.Project
 	err      error
 
-	// what the last create or get was called with
-	gotName, gotRegion, gotID *string
+	// what the last apps call was made with
+	gotID *string
 
 	apps       []platform.App
 	createdApp platform.CreatedApp
@@ -27,24 +26,10 @@ type stubPlatform struct {
 	gotApp *appCall
 }
 
-func (s stubPlatform) CreateProject(_ context.Context, name, region string) (platform.Project, error) {
-	if s.gotName != nil {
-		*s.gotName, *s.gotRegion = name, region
-	}
-	return s.project, s.err
-}
-
-func (s stubPlatform) GetProject(_ context.Context, id string) (platform.Project, error) {
-	if s.gotID != nil {
-		*s.gotID = id
-	}
-	if s.projectErr != nil {
-		return platform.Project{}, s.projectErr
-	}
-	return s.project, s.err
-}
-
 func (s stubPlatform) ListProjects(context.Context) ([]platform.Project, error) {
+	if s.projectErr != nil {
+		return nil, s.projectErr
+	}
 	return s.projects, s.err
 }
 
@@ -78,7 +63,7 @@ func TestRegisterPlatformOnlyWhenConfigured(t *testing.T) {
 		t.Fatalf("tools registered with no Platform client: %v", got)
 	}
 	got := platformToolNames(t, stubPlatform{})
-	if len(got) != 5 {
+	if len(got) != 3 {
 		t.Fatalf("tools = %v, want the project and app tools", got)
 	}
 }

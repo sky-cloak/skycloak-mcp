@@ -115,6 +115,20 @@ func listProjectAppsHandler(api PlatformAPI) mcp.ToolHandlerFor[ListProjectAppsI
 	}
 }
 
+// projectByID finds one project in the key's project list.
+func projectByID(ctx context.Context, api PlatformAPI, id string) (platform.Project, error) {
+	projects, err := api.ListProjects(ctx)
+	if err != nil {
+		return platform.Project{}, err
+	}
+	for _, p := range projects {
+		if p.ID == id {
+			return p, nil
+		}
+	}
+	return platform.Project{}, fmt.Errorf("project %q not found", id)
+}
+
 func createAppHandler(api PlatformAPI) mcp.ToolHandlerFor[CreateAppInput, CreateAppOutput] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in CreateAppInput) (*mcp.CallToolResult, CreateAppOutput, error) {
 		name := strings.TrimSpace(in.Name)
@@ -143,12 +157,12 @@ func createAppHandler(api PlatformAPI) mcp.ToolHandlerFor[CreateAppInput, Create
 		// project read must not turn into a failed result: the template just
 		// has no issuer, and says so.
 		var issuerNote string
-		p, perr := api.GetProject(ctx, in.ProjectID)
+		p, perr := projectByID(ctx, api, in.ProjectID)
 		switch {
 		case perr != nil:
-			issuerNote = "\nThe project's issuer could not be read, get it with skycloak_get_project."
+			issuerNote = "\nThe project's issuer could not be read, get it with skycloak_list_projects."
 		case p.Issuer == "":
-			issuerNote = "\nThe project has no issuer yet, get it with skycloak_get_project once it has one."
+			issuerNote = "\nThe project has no issuer yet, get it with skycloak_list_projects once it has one."
 		default:
 			tmpl.Issuer = p.Issuer
 		}

@@ -8,6 +8,11 @@ import (
 	"github.com/sky-cloak/skycloak-mcp/internal/platform"
 )
 
+var sampleProject = platform.Project{
+	ID: "p1", Name: "acme-x1", DisplayName: "Acme", Region: "eu", State: "active",
+	Address: "acme-x1.eu.example.test", Issuer: "https://acme-x1.eu.example.test",
+}
+
 var sampleApp = platform.App{
 	ID: "a1", Name: "Web", ClientID: "client-1", Type: "confidential", Protocol: "oidc",
 	RedirectURIs: []string{"https://app.example.test/callback", "http://localhost:3000/callback"},
@@ -53,7 +58,7 @@ func TestListProjectAppsHandlerRefusal(t *testing.T) {
 func TestCreateAppHandlerShowsSecretOnceAndTemplate(t *testing.T) {
 	var call appCall
 	api := stubPlatform{
-		project:    sampleProject,
+		projects:   []platform.Project{sampleProject},
 		createdApp: platform.CreatedApp{App: sampleApp, ClientSecret: "s3cret-value"},
 		gotApp:     &call,
 	}
@@ -95,7 +100,7 @@ func TestCreateAppHandlerShowsSecretOnceAndTemplate(t *testing.T) {
 func TestCreateAppHandlerPublicAppHasNoSecret(t *testing.T) {
 	pub := sampleApp
 	pub.Type = "public"
-	api := stubPlatform{project: sampleProject, createdApp: platform.CreatedApp{App: pub}}
+	api := stubPlatform{projects: []platform.Project{sampleProject}, createdApp: platform.CreatedApp{App: pub}}
 	res, out, err := createAppHandler(api)(t.Context(), nil, CreateAppInput{
 		ProjectID: "p1", Name: "Web", Type: "public", RedirectURIs: pub.RedirectURIs,
 	})
@@ -181,7 +186,7 @@ func TestConnectionTemplate(t *testing.T) {
 func TestCreateAppHandlerSaysIssuerIsMissing(t *testing.T) {
 	api := stubPlatform{
 		createdApp: platform.CreatedApp{App: sampleApp, ClientSecret: "s3cret-value"},
-		project:    platform.Project{ID: "p1", DisplayName: "Acme", Region: "eu"},
+		projects:   []platform.Project{{ID: "p1", DisplayName: "Acme", Region: "eu"}},
 	}
 	res, _, err := createAppHandler(api)(t.Context(), nil, CreateAppInput{
 		ProjectID: "p1", Name: "Web", Type: "confidential", RedirectURIs: sampleApp.RedirectURIs,
