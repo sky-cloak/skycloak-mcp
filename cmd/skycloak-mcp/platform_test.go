@@ -98,8 +98,8 @@ func TestStdioPlatformToolsFollowConfig(t *testing.T) {
 	if slices.Contains(with, "skycloak_create_app") {
 		t.Fatal("create tool listed without --allow-writes")
 	}
-	if len(with) != len(without)+7 {
-		t.Fatalf("read-only with Platform config: %d tools, want %d (the Managed Keycloak set plus two app tools and five broker tools)", len(with), len(without)+2)
+	if len(with) != len(without)+4 {
+		t.Fatalf("read-only with Platform config: %d tools, want %d (the Managed Keycloak set plus the project, app and broker read tools)", len(with), len(without)+4)
 	}
 
 	// With writes, the create tool joins the Managed Keycloak write set.
