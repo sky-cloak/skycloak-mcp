@@ -14,10 +14,11 @@ import (
 
 type stubPlatform struct {
 	projects []platform.Project
+	project  platform.Project
 	err      error
 
-	// what the last apps call was made with
-	gotID *string
+	// what the last create, get or apps call was made with
+	gotName, gotRegion, gotID *string
 
 	apps       []platform.App
 	createdApp platform.CreatedApp
@@ -25,6 +26,20 @@ type stubPlatform struct {
 	projectErr error
 	// what the last app create was called with
 	gotApp *appCall
+}
+
+func (s stubPlatform) CreateProject(_ context.Context, name, region string) (platform.Project, error) {
+	if s.gotName != nil {
+		*s.gotName, *s.gotRegion = name, region
+	}
+	return s.project, s.err
+}
+
+func (s stubPlatform) GetProject(_ context.Context, id string) (platform.Project, error) {
+	if s.gotID != nil {
+		*s.gotID = id
+	}
+	return s.project, s.err
 }
 
 func (s stubPlatform) ListProjects(context.Context) ([]platform.Project, error) {
@@ -63,9 +78,20 @@ func TestRegisterPlatformOnlyWhenConfigured(t *testing.T) {
 	if got := platformToolNames(t, nil, true); len(got) != 0 {
 		t.Fatalf("tools registered with no Platform client: %v", got)
 	}
-	got := platformToolNames(t, stubPlatform{}, true)
-	if len(got) != 3 {
-		t.Fatalf("tools = %v, want the project and app tools", got)
+}
+
+func TestRegisterPlatformGatesWrites(t *testing.T) {
+	reads := []string{"skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects"}
+	got := platformToolNames(t, stubPlatform{}, false)
+	slices.Sort(got)
+	if !slices.Equal(got, reads) {
+		t.Fatalf("without writes: tools = %v, want %v", got, reads)
+	}
+	got = platformToolNames(t, stubPlatform{}, true)
+	slices.Sort(got)
+	want := []string{"skycloak_create_app", "skycloak_create_project", "skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("with writes: tools = %v, want %v", got, want)
 	}
 }
 
@@ -124,19 +150,4 @@ func (s stubPlatform) CreateApp(_ context.Context, id, name, clientType string, 
 		*s.gotApp = appCall{id, name, clientType, uris}
 	}
 	return s.createdApp, s.err
-}
-
-func TestRegisterPlatformGatesWrites(t *testing.T) {
-	read := []string{"skycloak_list_project_apps", "skycloak_list_projects"}
-	write := []string{"skycloak_create_app", "skycloak_list_project_apps", "skycloak_list_projects"}
-	for _, tc := range []struct {
-		allowWrites bool
-		want        []string
-	}{{false, read}, {true, write}} {
-		got := platformToolNames(t, stubPlatform{}, tc.allowWrites)
-		slices.Sort(got)
-		if !slices.Equal(got, tc.want) {
-			t.Errorf("allowWrites=%v: tools = %v, want %v", tc.allowWrites, got, tc.want)
-		}
-	}
 }

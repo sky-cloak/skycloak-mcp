@@ -16,6 +16,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is off unless both of its environment variables are set (see Configuration in the README); a key
   of the wrong kind is refused at startup and never logged. Its client is generated from a trimmed
   spec, and API refusals reach the model as tool errors carrying the status, code and message.
+- `skycloak_create_project` (a name and a region, us or eu) and `skycloak_get_project`, which
+  return the project's sign-in address and token issuer.
 - `skycloak_list_project_apps` and `skycloak_create_app` (a name, a type of confidential or public,
   and redirect URIs). Creating a confidential app returns its client secret once, with a note
   that it is not shown again. The result of `skycloak_create_app` includes a connection template with the issuer,
