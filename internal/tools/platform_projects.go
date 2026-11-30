@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -44,7 +45,7 @@ func createProjectHandler(api PlatformAPI) mcp.ToolHandlerFor[CreateProjectInput
 			return errResult("name is required."), platform.Project{}, nil
 		}
 		region := strings.ToLower(strings.TrimSpace(in.Region))
-		if region != "us" && region != "eu" {
+		if !slices.Contains(projectRegions, region) {
 			return errResult(fmt.Sprintf("region must be one of %s, got %q.", strings.Join(projectRegions, ", "), in.Region)), platform.Project{}, nil
 		}
 		p, err := api.CreateProject(ctx, name, region)
