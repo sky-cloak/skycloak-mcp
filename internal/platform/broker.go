@@ -1,0 +1,199 @@
+package platform
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	"github.com/sky-cloak/skycloak-mcp/internal/platformclient"
+)
+
+// CallbackPath is where a project's sign-in address receives the answer from a
+// sign-in provider. A provider's console asks for the full address to be
+// registered as an allowed redirect.
+const CallbackPath = "/broker/callback"
+
+// Provider is one sign-in provider of a project, as the tools show it. The
+// client secret is kept sealed by the API and never appears here.
+type Provider struct {
+	ID        string `json:"id,omitempty" jsonschema:"the provider ID"`
+	Name      string `json:"name,omitempty" jsonschema:"the provider's name for the project's admins"`
+	Type      string `json:"type,omitempty" jsonschema:"the kind of provider: oidc, google or github"`
+	OAuthID   string `json:"oauth_id,omitempty" jsonschema:"the OAuth ID the project holds at the provider"`
+	Issuer    string `json:"issuer,omitempty" jsonschema:"the provider's issuer"`
+	CreatedAt string `json:"created_at,omitempty" jsonschema:"when the provider was added"`
+}
+
+// BrokerSetting is whether a project's sign-in uses its providers.
+type BrokerSetting struct {
+	Enabled bool `json:"enabled" jsonschema:"whether the project's sign-in offers its providers"`
+}
+
+func parseID(what, s string) (platformclient.Id, error) {
+	var id openapi_types.UUID
+	if err := id.UnmarshalText([]byte(strings.TrimSpace(s))); err != nil {
+		return platformclient.Id{}, fmt.Errorf("%s must be an ID, as shown by skycloak_list_projects", what)
+	}
+	return id, nil
+}
+
+// CallbackURL is the address to register at a provider for a project served at
+// address.
+func CallbackURL(address string) string {
+	return "https://" + strings.TrimSuffix(address, "/") + CallbackPath
+}
+
+func providerFromAPI(p *platformclient.BrokerProvider) Provider {
+	out := Provider{
+		Name:    deref(p.Name),
+		OAuthID: deref(p.OauthId),
+		Issuer:  deref(p.Issuer),
+	}
+	if p.Id != nil {
+		out.ID = p.Id.String()
+	}
+	if p.Type != nil {
+		out.Type = string(*p.Type)
+	}
+	if p.CreatedAt != nil {
+		out.CreatedAt = p.CreatedAt.UTC().Format("2006-01-02T15:04:05Z")
+	}
+	return out
+}
+
+// ListProviders returns every provider of a project, oldest first.
+func (c *Client) ListProviders(ctx context.Context, projectID string) ([]Provider, error) {
+	pid, err := parseID("project_id", projectID)
+	if err != nil {
+		return nil, err
+	}
+	ws, err := c.workspace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []Provider{}
+	params := &platformclient.BrokerProvidersListParams{}
+	for range maxPages {
+		resp, err := c.gen.BrokerProvidersListWithResponse(ctx, ws, pid, params)
+		if err != nil {
+			return nil, err
+		}
+		if resp.JSON200 == nil {
+			return nil, statusError(resp.HTTPResponse, resp.Body)
+		}
+		for i := range resp.JSON200.Items {
+			out = append(out, providerFromAPI(&resp.JSON200.Items[i]))
+		}
+		next := resp.JSON200.NextCursor
+		if next == nil || *next == "" {
+			return out, nil
+		}
+		params.Cursor = next
+	}
+	return nil, fmt.Errorf("providers list did not end after %d pages", maxPages)
+}
+
+// AddGoogleProvider adds the Google provider to a project and returns it with
+// the address to register at Google. The API does not answer that address, so
+// it is built from the project's sign-in address; the project is read first so
+// a project that does not exist is refused before a secret is sent.
+func (c *Client) AddGoogleProvider(ctx context.Context, projectID, oauthID, clientSecret string) (Provider, string, error) {
+	pid, err := parseID("project_id", projectID)
+	if err != nil {
+		return Provider{}, "", err
+	}
+	ws, err := c.workspace(ctx)
+	if err != nil {
+		return Provider{}, "", err
+	}
+	proj, err := c.gen.ProjectsReadWithResponse(ctx, ws, pid)
+	if err != nil {
+		return Provider{}, "", err
+	}
+	if proj.JSON200 == nil {
+		return Provider{}, "", statusError(proj.HTTPResponse, proj.Body)
+	}
+	address := deref(proj.JSON200.Address)
+	if address == "" {
+		return Provider{}, "", fmt.Errorf("the project has no sign-in address yet")
+	}
+	typ := platformclient.BrokerProviderTypeGoogle
+	resp, err := c.gen.BrokerProvidersCreateWithResponse(ctx, ws, pid, platformclient.BrokerProviderCreate{
+		Type:         &typ,
+		OauthId:      oauthID,
+		ClientSecret: clientSecret,
+	})
+	if err != nil {
+		return Provider{}, "", err
+	}
+	if resp.JSON201 == nil {
+		return Provider{}, "", statusError(resp.HTTPResponse, resp.Body)
+	}
+	return providerFromAPI(resp.JSON201), CallbackURL(address), nil
+}
+
+// DeleteProvider removes a provider from a project.
+func (c *Client) DeleteProvider(ctx context.Context, projectID, providerID string) error {
+	pid, err := parseID("project_id", projectID)
+	if err != nil {
+		return err
+	}
+	prov, err := parseID("provider_id", providerID)
+	if err != nil {
+		return err
+	}
+	ws, err := c.workspace(ctx)
+	if err != nil {
+		return err
+	}
+	resp, err := c.gen.BrokerProvidersDeleteWithResponse(ctx, ws, pid, prov)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode() != 204 {
+		return statusError(resp.HTTPResponse, resp.Body)
+	}
+	return nil
+}
+
+// GetBrokerSetting reads whether a project's sign-in uses its providers.
+func (c *Client) GetBrokerSetting(ctx context.Context, projectID string) (BrokerSetting, error) {
+	pid, err := parseID("project_id", projectID)
+	if err != nil {
+		return BrokerSetting{}, err
+	}
+	ws, err := c.workspace(ctx)
+	if err != nil {
+		return BrokerSetting{}, err
+	}
+	resp, err := c.gen.ProjectBrokerSettingReadWithResponse(ctx, ws, pid)
+	if err != nil {
+		return BrokerSetting{}, err
+	}
+	if resp.JSON200 == nil {
+		return BrokerSetting{}, statusError(resp.HTTPResponse, resp.Body)
+	}
+	return BrokerSetting{Enabled: resp.JSON200.Enabled}, nil
+}
+
+// SetBrokerSetting turns a project's use of its providers on or off.
+func (c *Client) SetBrokerSetting(ctx context.Context, projectID string, enabled bool) (BrokerSetting, error) {
+	pid, err := parseID("project_id", projectID)
+	if err != nil {
+		return BrokerSetting{}, err
+	}
+	ws, err := c.workspace(ctx)
+	if err != nil {
+		return BrokerSetting{}, err
+	}
+	resp, err := c.gen.ProjectBrokerSettingSetWithResponse(ctx, ws, pid, platformclient.BrokerSetting{Enabled: enabled})
+	if err != nil {
+		return BrokerSetting{}, err
+	}
+	if resp.JSON200 == nil {
+		return BrokerSetting{}, statusError(resp.HTTPResponse, resp.Body)
+	}
+	return BrokerSetting{Enabled: resp.JSON200.Enabled}, nil
+}

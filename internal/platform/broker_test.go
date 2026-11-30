@@ -1,0 +1,114 @@
+package platform
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+const provID = "33333333-3333-3333-3333-333333333333"
+
+func brokerHandler(t *testing.T, onCreate func(body string)) http.HandlerFunc {
+	base := "/v1/workspaces/" + wsID + "/projects/" + projID
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/workspaces":
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+		case "GET " + base:
+			writeJSON(w, 200, `{"id":"`+projID+`","displayName":"Acme","region":"us","address":"acme.example.test"}`)
+		case "POST " + base + "/broker/providers":
+			b, _ := io.ReadAll(r.Body)
+			onCreate(string(b))
+			writeJSON(w, 201, `{"id":"`+provID+`","name":"Google","type":"google","oauthId":"cid","issuer":"https://accounts.example.test"}`)
+		case "GET " + base + "/broker/providers":
+			writeJSON(w, 200, `{"items":[{"id":"`+provID+`","name":"Google","type":"google","oauthId":"cid"}]}`)
+		case "DELETE " + base + "/broker/providers/" + provID:
+			w.WriteHeader(204)
+		case "GET " + base + "/broker/setting":
+			writeJSON(w, 200, `{"enabled":false}`)
+		case "PUT " + base + "/broker/setting", "PATCH " + base + "/broker/setting", "POST " + base + "/broker/setting":
+			b, _ := io.ReadAll(r.Body)
+			writeJSON(w, 200, string(b))
+		default:
+			http.NotFound(w, r)
+		}
+	}
+}
+
+func TestAddGoogleProvider(t *testing.T) {
+	var sent string
+	c := newTestClient(t, brokerHandler(t, func(b string) { sent = b }))
+	p, callback, err := c.AddGoogleProvider(context.Background(), projID, "cid", "csecret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if callback != "https://acme.example.test/broker/callback" {
+		t.Fatalf("callback = %q", callback)
+	}
+	if p.ID != provID || p.Type != "google" || p.OAuthID != "cid" {
+		t.Fatalf("provider = %+v", p)
+	}
+	for _, want := range []string{`"type":"google"`, `"oauthId":"cid"`, `"clientSecret":"csecret"`} {
+		if !strings.Contains(sent, want) {
+			t.Errorf("request %s lacks %s", sent, want)
+		}
+	}
+	if strings.Contains(sent, "issuer") || strings.Contains(sent, `"name"`) {
+		t.Errorf("a google provider sends only the ID and secret: %s", sent)
+	}
+}
+
+func TestAddGoogleProviderRefusal(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/workspaces":
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+		case r.Method == "GET":
+			writeJSON(w, 200, `{"displayName":"Acme","region":"us","address":"acme.example.test"}`)
+		default:
+			writeProblem(w, 409, `{"code":"provider_exists","message":"The project already has a google provider."}`)
+		}
+	})
+	_, _, err := c.AddGoogleProvider(context.Background(), projID, "cid", "csecret")
+	apiErr, ok := AsAPIError(err)
+	if !ok || apiErr.StatusCode != 409 || apiErr.Code != "provider_exists" {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(err.Error(), "csecret") {
+		t.Fatal("the error contains the secret")
+	}
+}
+
+func TestListAndDeleteProviders(t *testing.T) {
+	c := newTestClient(t, brokerHandler(t, func(string) {}))
+	got, err := c.ListProviders(context.Background(), projID)
+	if err != nil || len(got) != 1 || got[0].ID != provID {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+	if err := c.DeleteProvider(context.Background(), projID, provID); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteProvider(context.Background(), projID, "not-an-id"); err == nil {
+		t.Fatal("a bad provider ID was accepted")
+	}
+}
+
+func TestBrokerSetting(t *testing.T) {
+	c := newTestClient(t, brokerHandler(t, func(string) {}))
+	st, err := c.GetBrokerSetting(context.Background(), projID)
+	if err != nil || st.Enabled {
+		t.Fatalf("st=%+v err=%v", st, err)
+	}
+	st, err = c.SetBrokerSetting(context.Background(), projID, true)
+	if err != nil || !st.Enabled {
+		t.Fatalf("st=%+v err=%v", st, err)
+	}
+}
+
+func TestCallbackURL(t *testing.T) {
+	if got := CallbackURL("a.example.test/"); got != "https://a.example.test/broker/callback" {
+		t.Fatal(got)
+	}
+}

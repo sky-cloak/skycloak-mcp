@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 type stubPlatform struct {
 	projects []platform.Project
 	err      error
+	*stubBroker
 }
 
 func (s stubPlatform) ListProjects(context.Context) ([]platform.Project, error) {
@@ -50,8 +52,8 @@ func TestRegisterPlatformOnlyWhenConfigured(t *testing.T) {
 		t.Fatalf("tools registered with no Platform client: %v", got)
 	}
 	got := platformToolNames(t, stubPlatform{})
-	if len(got) != 1 || got[0] != "skycloak_list_projects" {
-		t.Fatalf("tools = %v, want [skycloak_list_projects]", got)
+	if len(got) != 6 || !slices.Contains(got, "skycloak_list_projects") {
+		t.Fatalf("tools = %v, want the project tool and five broker tools", got)
 	}
 }
 
