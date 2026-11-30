@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -11,15 +10,6 @@ import (
 var sampleProject = platform.Project{
 	ID: "p1", Name: "acme-x1", DisplayName: "Acme", Region: "eu", State: "active",
 	Address: "acme-x1.eu.example.test", Issuer: "https://acme-x1.eu.example.test",
-}
-
-func TestProjectToolsAreRegistered(t *testing.T) {
-	got := platformToolNames(t, stubPlatform{})
-	for _, want := range []string{"skycloak_list_projects", "skycloak_create_project", "skycloak_get_project"} {
-		if !slices.Contains(got, want) {
-			t.Errorf("%s not registered: %v", want, got)
-		}
-	}
 }
 
 func TestCreateProjectHandler(t *testing.T) {
@@ -101,5 +91,17 @@ func TestGetProjectHandlerRefusal(t *testing.T) {
 	}
 	if txt := resultText(res); !strings.Contains(txt, "404") || !strings.Contains(txt, "No such project.") {
 		t.Fatalf("text = %q", txt)
+	}
+}
+
+func TestGetProjectSaysIssuerMissing(t *testing.T) {
+	p := sampleProject
+	p.Issuer = ""
+	res, _, err := getProjectHandler(stubPlatform{project: p})(t.Context(), nil, GetProjectInput{ProjectID: "p1"})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if txt := resultText(res); !strings.Contains(txt, "issuer: missing") {
+		t.Fatalf("text %q does not say the issuer is missing", txt)
 	}
 }

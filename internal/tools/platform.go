@@ -19,8 +19,9 @@ type PlatformAPI interface {
 }
 
 // RegisterPlatform adds the Platform tools. A nil api means the Platform API is
-// not configured, and nothing is registered.
-func RegisterPlatform(s *mcp.Server, api PlatformAPI) {
+// not configured, and nothing is registered. Mutating tools need allowWrites,
+// as in Register.
+func RegisterPlatform(s *mcp.Server, api PlatformAPI, allowWrites bool) {
 	if api == nil {
 		return
 	}
@@ -29,7 +30,7 @@ func RegisterPlatform(s *mcp.Server, api PlatformAPI) {
 		Description: "List the projects in the Platform workspace this server's Platform API key belongs to. A project is one isolated sign-in space with its own apps, users and settings, served at its own address in one region.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List projects"},
 	}, listProjectsHandler(api))
-	registerPlatformProjects(s, api)
+	registerPlatformProjects(s, api, allowWrites)
 }
 
 // ListProjectsOutput is the structured project list.

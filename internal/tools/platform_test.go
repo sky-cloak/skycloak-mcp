@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,10 +39,10 @@ func (s stubPlatform) ListProjects(context.Context) ([]platform.Project, error) 
 	return s.projects, s.err
 }
 
-func platformToolNames(t *testing.T, api PlatformAPI) []string {
+func platformToolNames(t *testing.T, api PlatformAPI, allowWrites bool) []string {
 	t.Helper()
 	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
-	RegisterPlatform(s, api)
+	RegisterPlatform(s, api, allowWrites)
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := s.Connect(t.Context(), st, nil)
 	if err != nil {
@@ -64,12 +65,23 @@ func platformToolNames(t *testing.T, api PlatformAPI) []string {
 }
 
 func TestRegisterPlatformOnlyWhenConfigured(t *testing.T) {
-	if got := platformToolNames(t, nil); len(got) != 0 {
+	if got := platformToolNames(t, nil, true); len(got) != 0 {
 		t.Fatalf("tools registered with no Platform client: %v", got)
 	}
-	got := platformToolNames(t, stubPlatform{})
-	if len(got) != 3 {
-		t.Fatalf("tools = %v, want list, create and get project", got)
+}
+
+func TestRegisterPlatformGatesWrites(t *testing.T) {
+	reads := []string{"skycloak_get_project", "skycloak_list_projects"}
+	got := platformToolNames(t, stubPlatform{}, false)
+	slices.Sort(got)
+	if !slices.Equal(got, reads) {
+		t.Fatalf("without writes: tools = %v, want %v", got, reads)
+	}
+	got = platformToolNames(t, stubPlatform{}, true)
+	slices.Sort(got)
+	want := []string{"skycloak_create_project", "skycloak_get_project", "skycloak_list_projects"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("with writes: tools = %v, want %v", got, want)
 	}
 }
 

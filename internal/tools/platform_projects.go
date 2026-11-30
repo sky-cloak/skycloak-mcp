@@ -14,12 +14,14 @@ import (
 // projectRegions are the regions a project can be created in.
 var projectRegions = []string{"us", "eu"}
 
-func registerPlatformProjects(s *mcp.Server, api PlatformAPI) {
-	addTool(s, &mcp.Tool{
-		Name:        "skycloak_create_project",
-		Description: "Create a project in one region, us or eu. The region cannot be changed later. The project gets its own permanent sign-in address, which is also its token issuer, and a default app. The result includes the address and issuer.",
-		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), Title: "Create project"},
-	}, createProjectHandler(api))
+func registerPlatformProjects(s *mcp.Server, api PlatformAPI, allowWrites bool) {
+	if allowWrites {
+		addTool(s, &mcp.Tool{
+			Name:        "skycloak_create_project",
+			Description: "Create a project in one region, us or eu. The region cannot be changed later. The project gets its own permanent sign-in address, which is also its token issuer, and a default app. The result includes the address and issuer.",
+			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), Title: "Create project"},
+		}, createProjectHandler(api))
+	}
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_get_project",
 		Description: "Get one project, including its sign-in address and token issuer, which an app needs to connect.",
@@ -71,17 +73,16 @@ func projectResult(head string, p platform.Project) *mcp.CallToolResult {
 	b.WriteString(head)
 	fmt.Fprintf(&b, "\n- name: %s", p.DisplayName)
 	fmt.Fprintf(&b, "\n- region: %s", p.Region)
-	if p.ID != "" {
-		fmt.Fprintf(&b, "\n- id: %s", p.ID)
+	for _, f := range [][2]string{{"id", p.ID}, {"state", p.State}, {"sign-in address", p.Address}} {
+		if f[1] != "" {
+			fmt.Fprintf(&b, "\n- %s: %s", f[0], f[1])
+		}
 	}
-	if p.State != "" {
-		fmt.Fprintf(&b, "\n- state: %s", p.State)
+	// An app cannot connect without the issuer, so say so rather than drop the line.
+	issuer := p.Issuer
+	if issuer == "" {
+		issuer = "missing, the project may still be starting; get it again shortly"
 	}
-	if p.Address != "" {
-		fmt.Fprintf(&b, "\n- sign-in address: %s", p.Address)
-	}
-	if p.Issuer != "" {
-		fmt.Fprintf(&b, "\n- issuer: %s", p.Issuer)
-	}
+	fmt.Fprintf(&b, "\n- issuer: %s", issuer)
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: b.String()}}}
 }

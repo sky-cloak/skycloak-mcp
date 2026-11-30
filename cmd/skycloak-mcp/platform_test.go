@@ -53,11 +53,15 @@ func buildBinary(t *testing.T) string {
 	return bin
 }
 
-func stdioToolNames(t *testing.T, bin string, extraEnv ...string) []string {
+func stdioToolNames(t *testing.T, bin string, allowWrites bool, extraEnv ...string) []string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	cmd := exec.Command(bin, "run", "--transport", "stdio")
+	args := []string{"run", "--transport", "stdio"}
+	if allowWrites {
+		args = append(args, "--allow-writes")
+	}
+	cmd := exec.Command(bin, args...)
 	cmd.Env = append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "SKYCLOAK_API_KEY=sk_sc_test_aaa_bbb"}, extraEnv...)
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "probe", Version: "1.0.0"}, nil).Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 	if err != nil {
@@ -76,23 +80,39 @@ func stdioToolNames(t *testing.T, bin string, extraEnv ...string) []string {
 
 func TestStdioPlatformToolsFollowConfig(t *testing.T) {
 	bin := buildBinary(t)
+	platformEnv := []string{
+		"SKYCLOAK_PLATFORM_ENDPOINT=https://api.example.test",
+		"SKYCLOAK_PLATFORM_API_KEY=sk_plt_test_value",
+	}
+	// added returns the tools in with that are not in base, sorted.
+	added := func(base, with []string) []string {
+		var out []string
+		for _, n := range with {
+			if !slices.Contains(base, n) {
+				out = append(out, n)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
 
-	without := stdioToolNames(t, bin)
+	without := stdioToolNames(t, bin, false)
 	if slices.Contains(without, "skycloak_list_projects") {
-		t.Fatal("Platform tool listed with no Platform config")
+		t.Fatal("project tool listed with no second API config")
 	}
 	if !slices.Contains(without, "skycloak_list_clusters") {
 		t.Fatal("Managed Keycloak tools missing")
 	}
 
-	with := stdioToolNames(t, bin,
-		"SKYCLOAK_PLATFORM_ENDPOINT=https://api.example.test",
-		"SKYCLOAK_PLATFORM_API_KEY=sk_plt_test_value")
-	if !slices.Contains(with, "skycloak_list_projects") {
-		t.Fatal("Platform tool missing with Platform config")
+	readOnly := stdioToolNames(t, bin, false, platformEnv...)
+	if got, want := added(without, readOnly), []string{"skycloak_get_project", "skycloak_list_projects"}; !slices.Equal(got, want) {
+		t.Fatalf("without --allow-writes: added tools = %v, want %v", got, want)
 	}
-	if len(with) != len(without)+3 {
-		t.Fatalf("with Platform config: %d tools, want %d (the Managed Keycloak set plus the three project tools)", len(with), len(without)+3)
+
+	withoutWrites := stdioToolNames(t, bin, true)
+	writes := stdioToolNames(t, bin, true, platformEnv...)
+	if got, want := added(withoutWrites, writes), []string{"skycloak_create_project", "skycloak_get_project", "skycloak_list_projects"}; !slices.Equal(got, want) {
+		t.Fatalf("with --allow-writes: added tools = %v, want %v", got, want)
 	}
 }
 
