@@ -20,6 +20,7 @@ import (
 func TestEveryToolIsFullyAnnotated(t *testing.T) {
 	s := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, nil)
 	Register(s, stubAPI{}, true, nil)
+	RegisterPlatform(s, stubPlatform{})
 
 	ct, st := mcp.NewInMemoryTransports()
 	ctx := t.Context()

@@ -1,0 +1,204 @@
+package platform
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+const (
+	testKey = "sk_plt_test_secret_value"
+	wsID    = "11111111-1111-1111-1111-111111111111"
+	projID  = "22222222-2222-2222-2222-222222222222"
+)
+
+func env(m map[string]string) func(string) string {
+	return func(k string) string { return m[k] }
+}
+
+func TestConfigFromEnv(t *testing.T) {
+	cases := []struct {
+		name    string
+		vars    map[string]string
+		enabled bool
+		wantErr string
+	}{
+		{name: "neither set", vars: nil},
+		{name: "both set", vars: map[string]string{EnvEndpoint: "https://api.example.test", EnvAPIKey: testKey}, enabled: true},
+		{name: "only endpoint", vars: map[string]string{EnvEndpoint: "https://api.example.test"}, wantErr: EnvAPIKey},
+		{name: "only key", vars: map[string]string{EnvAPIKey: testKey}, wantErr: EnvEndpoint},
+		{name: "wrong key kind", vars: map[string]string{EnvEndpoint: "https://api.example.test", EnvAPIKey: "sk_sc_live_abc"}, wantErr: "sk_plt_"},
+		{name: "bad endpoint", vars: map[string]string{EnvEndpoint: "not a url", EnvAPIKey: testKey}, wantErr: EnvEndpoint},
+		{name: "plain http elsewhere", vars: map[string]string{EnvEndpoint: "http://api.example.test", EnvAPIKey: testKey}, wantErr: "https"},
+		{name: "plain http on a lookalike host", vars: map[string]string{EnvEndpoint: "http://localhost.example.test", EnvAPIKey: testKey}, wantErr: "https"},
+		{name: "plain http on localhost", vars: map[string]string{EnvEndpoint: "http://localhost:8080", EnvAPIKey: testKey}, enabled: true},
+		{name: "plain http on loopback", vars: map[string]string{EnvEndpoint: "http://127.0.0.1:8080", EnvAPIKey: testKey}, enabled: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, enabled, err := ConfigFromEnv(env(tc.vars))
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want one naming %q", err, tc.wantErr)
+				}
+				if enabled {
+					t.Fatal("enabled despite an error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("err = %v", err)
+			}
+			if enabled != tc.enabled {
+				t.Fatalf("enabled = %v, want %v", enabled, tc.enabled)
+			}
+			if enabled && (cfg.Endpoint != tc.vars[EnvEndpoint] || cfg.APIKey != testKey) {
+				t.Fatalf("cfg = %+v", cfg)
+			}
+		})
+	}
+}
+
+func TestConfigNeverPrintsTheKey(t *testing.T) {
+	_, _, err := ConfigFromEnv(env(map[string]string{EnvEndpoint: "https://api.example.test", EnvAPIKey: "sk_sc_leak_me"}))
+	if err == nil || strings.Contains(err.Error(), "leak_me") {
+		t.Fatalf("refusal must not echo the key: %v", err)
+	}
+	cfg := Config{Endpoint: "https://api.example.test", APIKey: testKey}
+	for _, s := range []string{fmt.Sprint(cfg), fmt.Sprintf("%+v", cfg), fmt.Sprintf("%#v", cfg), fmt.Sprintf("%v", &cfg)} {
+		if strings.Contains(s, "secret_value") {
+			t.Fatalf("formatted config shows the key: %s", s)
+		}
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, body string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(body))
+}
+
+func writeProblem(w http.ResponseWriter, status int, body string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(body))
+}
+
+func newTestClient(t *testing.T, h http.HandlerFunc) *Client {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	c, err := New(Config{Endpoint: srv.URL, APIKey: testKey}, WithUserAgent("skycloak-mcp/test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestListProjects(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer "+testKey {
+			t.Errorf("Authorization = %q", got)
+		}
+		if got := r.Header.Get("User-Agent"); got != "skycloak-mcp/test" {
+			t.Errorf("User-Agent = %q", got)
+		}
+		switch r.URL.Path {
+		case "/v1/workspaces":
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`","name":"Acme"}]}`)
+		case "/v1/workspaces/" + wsID + "/projects":
+			if r.URL.Query().Get("cursor") == "" {
+				writeJSON(w, 200, `{"items":[{"id":"`+projID+`","name":"acme-prod","displayName":"Production","region":"us","environment":"production","state":"active","address":"acme-prod.us.example.test","issuer":"https://acme-prod.us.example.test"}],"nextCursor":"p2"}`)
+				return
+			}
+			writeJSON(w, 200, `{"items":[{"name":"acme-dev","displayName":"Dev","region":"eu"}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	got, err := c.ListProjects(context.Background())
+	if err != nil {
+		t.Fatalf("ListProjects: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d projects, want 2 (both pages): %+v", len(got), got)
+	}
+	want := Project{ID: projID, Name: "acme-prod", DisplayName: "Production", Region: "us", Environment: "production", State: "active", Address: "acme-prod.us.example.test", Issuer: "https://acme-prod.us.example.test"}
+	if got[0] != want {
+		t.Fatalf("got[0] = %+v\nwant    %+v", got[0], want)
+	}
+	if got[1].Name != "acme-dev" || got[1].Region != "eu" {
+		t.Fatalf("got[1] = %+v", got[1])
+	}
+}
+
+func TestWorkspaceIsLookedUpOnce(t *testing.T) {
+	lookups := 0
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			lookups++
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`","name":"Acme"}]}`)
+			return
+		}
+		writeJSON(w, 200, `{"items":[]}`)
+	})
+	for range 2 {
+		if _, err := c.ListProjects(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if lookups != 1 {
+		t.Fatalf("workspace looked up %d times, want 1", lookups)
+	}
+}
+
+func TestRefusalCarriesStatusAndMessage(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`","name":"Acme"}]}`)
+			return
+		}
+		writeProblem(w, 403, `{"type":"about:blank","title":"Forbidden","status":403,"code":"workspace_suspended","message":"The workspace is suspended.","detail":"The workspace is suspended."}`)
+	})
+	_, err := c.ListProjects(context.Background())
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("err = %v, want *APIError", err)
+	}
+	if apiErr.StatusCode != 403 || apiErr.Code != "workspace_suspended" || apiErr.Message != "The workspace is suspended." {
+		t.Fatalf("apiErr = %+v", apiErr)
+	}
+	if msg := err.Error(); !strings.Contains(msg, "403") || !strings.Contains(msg, "The workspace is suspended.") {
+		t.Fatalf("Error() = %q, want status and message", msg)
+	}
+	if strings.Contains(err.Error(), testKey) {
+		t.Fatal("error carries the key")
+	}
+}
+
+func TestRefusalWithoutProblemBodyStillCarriesStatus(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "upstream gone", http.StatusBadGateway)
+	})
+	_, err := c.ListProjects(context.Background())
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != 502 {
+		t.Fatalf("err = %v, want a 502 *APIError", err)
+	}
+	if !strings.Contains(err.Error(), "502") {
+		t.Fatalf("Error() = %q", err.Error())
+	}
+}
+
+func TestKeySeesNoSingleWorkspace(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, `{"items":[]}`)
+	})
+	if _, err := c.ListProjects(context.Background()); err == nil || !strings.Contains(err.Error(), "workspace") {
+		t.Fatalf("err = %v, want one about the workspace", err)
+	}
+}

@@ -1,0 +1,14 @@
+# operationIds kept in ../openapi.yaml. One per line; re-run trimspec after editing.
+Workspaces_list
+Projects_list
+Projects_create
+Projects_read
+Apps_list
+Apps_create
+BrokerProviders_list
+BrokerProviders_create
+BrokerProviders_delete
+ProjectBrokerSetting_read
+ProjectBrokerSetting_set
+ProjectSettings_read
+ProjectSettings_update
