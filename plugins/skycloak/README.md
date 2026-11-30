@@ -95,7 +95,7 @@ CI does the bump. When a `v*` tag is pushed, the `sync-plugin-manifests` job in
 leading `v` and commits the result to main. So releasing is enough, and a pull request that changes the plugin,
 a manifest or a skill does not need to touch a version field.
 
-Edit a `version` by hand only to repair a lag, when main is behind the newest release tag. Keep the four values
+Edit a `version` by hand only to repair a lag, when main is behind the newest release tag. Keep the five values
 identical when you do, and use the version of the existing tag rather than inventing a bump.
 
 ## Support
