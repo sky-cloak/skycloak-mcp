@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -200,5 +201,71 @@ func TestKeySeesNoSingleWorkspace(t *testing.T) {
 	})
 	if _, err := c.ListProjects(context.Background()); err == nil || !strings.Contains(err.Error(), "workspace") {
 		t.Fatalf("err = %v, want one about the workspace", err)
+	}
+}
+
+func TestCreateProject(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/workspaces":
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`","name":"Acme"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces/"+wsID+"/projects":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("body: %v", err)
+			}
+			if body["displayName"] != "Acme" || body["region"] != "eu" {
+				t.Errorf("body = %v", body)
+			}
+			writeJSON(w, 201, `{"id":"`+projID+`","name":"acme-x1","displayName":"Acme","region":"eu","state":"active","address":"acme-x1.eu.example.test","issuer":"https://acme-x1.eu.example.test"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	got, err := c.CreateProject(context.Background(), "Acme", "eu")
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	if got.ID != projID || got.Issuer != "https://acme-x1.eu.example.test" || got.Region != "eu" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestCreateProjectRefusal(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		writeProblem(w, 409, `{"code":"project_limit_reached","message":"The plan allows no more projects.","status":409}`)
+	})
+	_, err := c.CreateProject(context.Background(), "Acme", "us")
+	apiErr, ok := AsAPIError(err)
+	if !ok || apiErr.StatusCode != 409 || apiErr.Code != "project_limit_reached" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestGetProject(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/workspaces":
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+		case "/v1/workspaces/" + wsID + "/projects/" + projID:
+			writeJSON(w, 200, `{"id":"`+projID+`","name":"acme-x1","displayName":"Acme","region":"us","address":"acme-x1.us.example.test","issuer":"https://acme-x1.us.example.test"}`)
+		default:
+			writeProblem(w, 404, `{"code":"not_found","message":"No such project.","status":404}`)
+		}
+	})
+	got, err := c.GetProject(context.Background(), projID)
+	if err != nil || got.Address != "acme-x1.us.example.test" || got.Issuer != "https://acme-x1.us.example.test" {
+		t.Fatalf("got %+v err %v", got, err)
+	}
+	_, err = c.GetProject(context.Background(), "0b0b0b0b-0000-4000-8000-000000000000")
+	if apiErr, ok := AsAPIError(err); !ok || apiErr.StatusCode != 404 {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err = c.GetProject(context.Background(), "not-an-id"); err == nil {
+		t.Fatal("a malformed project ID was accepted")
 	}
 }

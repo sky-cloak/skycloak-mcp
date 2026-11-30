@@ -14,6 +14,8 @@ import (
 // on. It is an interface so handlers can be tested against a stub.
 type PlatformAPI interface {
 	ListProjects(ctx context.Context) ([]platform.Project, error)
+	CreateProject(ctx context.Context, displayName, region string) (platform.Project, error)
+	GetProject(ctx context.Context, projectID string) (platform.Project, error)
 }
 
 // RegisterPlatform adds the Platform tools. A nil api means the Platform API is
@@ -27,6 +29,7 @@ func RegisterPlatform(s *mcp.Server, api PlatformAPI) {
 		Description: "List the projects in the Platform workspace this server's Platform API key belongs to. A project is one isolated sign-in space with its own apps, users and settings, served at its own address in one region.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List projects"},
 	}, listProjectsHandler(api))
+	registerPlatformProjects(s, api)
 }
 
 // ListProjectsOutput is the structured project list.
