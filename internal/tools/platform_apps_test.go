@@ -8,11 +8,6 @@ import (
 	"github.com/sky-cloak/skycloak-mcp/internal/platform"
 )
 
-var sampleProject = platform.Project{
-	ID: "p1", Name: "acme-x1", DisplayName: "Acme", Region: "eu", State: "active",
-	Address: "acme-x1.eu.example.test", Issuer: "https://acme-x1.eu.example.test",
-}
-
 var sampleApp = platform.App{
 	ID: "a1", Name: "Web", ClientID: "client-1", Type: "confidential", Protocol: "oidc",
 	RedirectURIs: []string{"https://app.example.test/callback", "http://localhost:3000/callback"},

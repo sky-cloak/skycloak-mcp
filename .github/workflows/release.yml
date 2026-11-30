@@ -93,7 +93,8 @@ jobs:
           for f in plugins/skycloak/.claude-plugin/plugin.json \
                    plugins/skycloak/.antigravity-plugin/plugin.json \
                    plugin.json \
-                   .grok-plugin/plugin.json; do
+                   .grok-plugin/plugin.json \
+                   gemini-extension.json; do
             jq --arg v "$VERSION" '.version = $v' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
           done
           if git diff --quiet; then

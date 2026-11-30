@@ -15,13 +15,15 @@ import (
 type PlatformAPI interface {
 	BrokerAPI
 	ListProjects(ctx context.Context) ([]platform.Project, error)
+	CreateProject(ctx context.Context, displayName, region string) (platform.Project, error)
+	GetProject(ctx context.Context, projectID string) (platform.Project, error)
 	ListApps(ctx context.Context, projectID string) ([]platform.App, error)
 	CreateApp(ctx context.Context, projectID, name, clientType string, redirectURIs []string) (platform.CreatedApp, error)
 }
 
 // RegisterPlatform adds the Platform tools. A nil api means the Platform API is
-// not configured, and nothing is registered. Tools that change
-// anything register only when allowWrites is set.
+// not configured, and nothing is registered. Mutating tools need allowWrites,
+// as in Register.
 func RegisterPlatform(s *mcp.Server, api PlatformAPI, allowWrites bool) {
 	if api == nil {
 		return
@@ -32,6 +34,7 @@ func RegisterPlatform(s *mcp.Server, api PlatformAPI, allowWrites bool) {
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List projects"},
 	}, listProjectsHandler(api))
 	registerBrokerTools(s, api, allowWrites)
+	registerPlatformProjects(s, api, allowWrites)
 	registerPlatformApps(s, api, allowWrites)
 }
 

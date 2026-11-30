@@ -231,7 +231,7 @@ The hosted server and the local binary send the same headers to the Skycloak API
 | `SKYCLOAK_PLATFORM_API_KEY` | none (a Platform API key, `sk_plt_...`; any other key is refused at startup) |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | Serves OpenAI's plugin-directory verification token at `/.well-known/openai-apps-challenge`. Unset, that path 404s. |
 
-The Platform tools (projects, apps and sign-in settings of the Skycloak Platform) are registered on stdio only when `SKYCLOAK_PLATFORM_ENDPOINT` and `SKYCLOAK_PLATFORM_API_KEY` are both set. With neither set nothing changes; setting only one stops the server with an error naming the missing one. The key is sent as a bearer token and never logged. The apps tools: `skycloak_list_project_apps` lists a project's apps, and `skycloak_create_app` adds one from a name, a type (`confidential` or `public`) and redirect URIs; a confidential app's client secret is returned once and is not shown again. `skycloak_create_app` also prints a connection template with the issuer, client ID and redirect URIs.
+The Platform tools (projects, apps and sign-in settings of the Skycloak Platform) are registered on stdio only when `SKYCLOAK_PLATFORM_ENDPOINT` and `SKYCLOAK_PLATFORM_API_KEY` are both set. With neither set nothing changes; setting only one stops the server with an error naming the missing one. The key is sent as a bearer token and never logged. They are `skycloak_list_projects`, `skycloak_create_project` (a name and a region, `us` or `eu`, which cannot change later) and `skycloak_get_project`, which returns the project's sign-in address and token issuer. The apps tools: `skycloak_list_project_apps` lists a project's apps, and `skycloak_create_app` adds one from a name, a type (`confidential` or `public`) and redirect URIs; a confidential app's client secret is returned once and is not shown again. `skycloak_create_app` also prints a connection template with the issuer, client ID and redirect URIs. The two create tools register only with `--allow-writes`.
 
 Commands: `init` (browser sign-in), `run` (serve), `logout` (remove the stored key). `init` accepts `--workspace <id>`, `--allow-writes`, `--allow-credentials`, and `--ttl-days` (default 90).
 
@@ -271,7 +271,7 @@ Released as GitHub binaries and a `ghcr.io/sky-cloak/skycloak-mcp` container ima
 
 The [`plugin.json`](plugin.json) and [`mcp.json`](mcp.json) at the repository root are the [Agent Plugins v1.0.0](https://agent-plugins.org) manifest that GitHub's [awesome-copilot](https://github.com/github/awesome-copilot) marketplace reads. That format allows no logo field, so the listing logo is carried under `extensions["com.github.copilot"]`.
 
-The `version` field in those manifests, and in [`.grok-plugin/plugin.json`](.grok-plugin/plugin.json), is set from the release tag by CI, because the directory listings track `main`. The [directory updates section](plugins/skycloak/README.md#directory-updates) of the plugin README describes it.
+The `version` field in those manifests, and in [`.grok-plugin/plugin.json`](.grok-plugin/plugin.json) and [`gemini-extension.json`](gemini-extension.json), is set from the release tag by CI, because the directory listings track `main`. The [directory updates section](plugins/skycloak/README.md#directory-updates) of the plugin README describes it.
 
 ## Security
 

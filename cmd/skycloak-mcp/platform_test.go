@@ -53,11 +53,15 @@ func buildBinary(t *testing.T) string {
 	return bin
 }
 
-func stdioToolNames(t *testing.T, bin string, args []string, extraEnv ...string) []string {
+func stdioToolNames(t *testing.T, bin string, allowWrites bool, extraEnv ...string) []string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	cmd := exec.Command(bin, append([]string{"run", "--transport", "stdio"}, args...)...)
+	args := []string{"run", "--transport", "stdio"}
+	if allowWrites {
+		args = append(args, "--allow-writes")
+	}
+	cmd := exec.Command(bin, args...)
 	cmd.Env = append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "SKYCLOAK_API_KEY=sk_sc_test_aaa_bbb"}, extraEnv...)
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "probe", Version: "1.0.0"}, nil).Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 	if err != nil {
@@ -92,38 +96,28 @@ func TestStdioPlatformToolsFollowConfig(t *testing.T) {
 		"SKYCLOAK_PLATFORM_ENDPOINT=https://api.example.test",
 		"SKYCLOAK_PLATFORM_API_KEY=sk_plt_test_value",
 	}
-	writes := []string{"--allow-writes"}
-	readTools := []string{"skycloak_get_broker_setting", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers"}
-	writeTools := []string{"skycloak_add_google_provider", "skycloak_create_app", "skycloak_delete_provider", "skycloak_set_broker_setting"}
+	readTools := []string{"skycloak_get_broker_setting", "skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers"}
+	writeTools := []string{"skycloak_add_google_provider", "skycloak_create_app", "skycloak_create_project", "skycloak_delete_provider", "skycloak_set_broker_setting"}
 
-	without := stdioToolNames(t, bin, nil)
+	without := stdioToolNames(t, bin, false)
 	if slices.Contains(without, "skycloak_list_projects") {
-		t.Fatal("Platform tool listed with no Platform config")
+		t.Fatal("project tool listed with no second API config")
 	}
 	if !slices.Contains(without, "skycloak_list_clusters") {
 		t.Fatal("Managed Keycloak tools missing")
 	}
 
-	// Read-only: the list tools show, the create tool does not.
-	with := stdioToolNames(t, bin, nil, platformEnv...)
-	if !slices.Contains(with, "skycloak_list_projects") || !slices.Contains(with, "skycloak_list_project_apps") {
-		t.Fatal("Platform read tools missing with Platform config")
-	}
-	if slices.Contains(with, "skycloak_create_app") {
-		t.Fatal("create tool listed without --allow-writes")
-	}
+	// Read-only: the read tools show, the write tools do not.
+	with := stdioToolNames(t, bin, false, platformEnv...)
 	if got := newNames(with, without); !slices.Equal(got, readTools) {
-		t.Fatalf("read-only Platform tools: %v, want %v", got, readTools)
+		t.Fatalf("without --allow-writes: added tools = %v, want %v", got, readTools)
 	}
 
-	// With writes, the create tool joins the Managed Keycloak write set.
-	withoutW := stdioToolNames(t, bin, writes)
-	withW := stdioToolNames(t, bin, writes, platformEnv...)
-	if !slices.Contains(withW, "skycloak_create_app") {
-		t.Fatal("create tool missing with --allow-writes")
-	}
+	// With writes, the write tools join the Managed Keycloak write set.
+	withoutW := stdioToolNames(t, bin, true)
+	withW := stdioToolNames(t, bin, true, platformEnv...)
 	if got := newNames(withW, withoutW); !slices.Equal(got, slices.Sorted(slices.Values(append(slices.Clone(readTools), writeTools...)))) {
-		t.Fatalf("Platform tools with writes: %v", got)
+		t.Fatalf("with --allow-writes: added tools = %v", got)
 	}
 }
 
