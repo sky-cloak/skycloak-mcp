@@ -177,6 +177,8 @@ func runServer(ctx context.Context, args []string) {
 			dashboardURL:     authCfg.DashboardURL,
 			publicURL:        os.Getenv("SKYCLOAK_PUBLIC_URL"),
 			brokerURL:        os.Getenv("SKYCLOAK_BROKER_URL"),
+			platformIssuer:   strings.TrimSpace(os.Getenv(envPlatformIssuer)),
+			platformAudience: strings.TrimSpace(os.Getenv(envPlatformAudience)),
 
 			openAIChallenge: os.Getenv("OPENAI_APPS_CHALLENGE_TOKEN"),
 		}
@@ -227,6 +229,12 @@ type httpConfig struct {
 	// Empty means platform.DefaultEndpoint. It is read from the same setting as
 	// on stdio, but no Platform key is: each caller brings its own.
 	platformEndpoint string
+	// platformIssuer, when set, serves secondPath: a person signs in to this
+	// issuer, the broker tenant, and the token is swapped at the exchange for a
+	// session key. platformAudience is the aud those tokens carry; empty means
+	// the path's own address under publicURL.
+	platformIssuer   string
+	platformAudience string
 
 	// issuer and dashboardURL turn on the OAuth path: callers may present a
 	// Keycloak access token instead of a Skycloak API key. Both empty means the
@@ -376,6 +384,12 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 	if cfg.openAIChallenge != "" {
 		mux.HandleFunc("GET /.well-known/openai-apps-challenge", handleOpenAIChallenge(cfg.openAIChallenge))
 	}
+	if cfg.platformSignInEnabled() {
+		signedIn := newPlatformSignInHandler(cfg)
+		mux.Handle(resourceMetadataPath+secondPath, platformMetadataHandler(cfg))
+		mux.Handle(secondPath, signedIn)
+		mux.Handle(secondPath+"/{$}", signedIn)
+	}
 	mux.Handle("/{$}", authed) // bare origin: what `claude mcp add --transport http` targets
 	mux.Handle("/mcp", authed)
 	mux.Handle("/mcp/{$}", authed) // trailing slash, which the old catch-all also served
@@ -469,8 +483,8 @@ func (c httpConfig) platformConfig(apiKey string) platform.Config {
 
 // newPlatformServer builds the server a Platform key sees: the Platform tools
 // and nothing of Managed Keycloak. Write tools need allowWrites, as elsewhere.
-func newPlatformServer(cfg platform.Config, userAgent string, allowWrites bool) (*mcp.Server, error) {
-	client, err := platform.New(cfg, platform.WithUserAgent(userAgent))
+func newPlatformServer(cfg platform.Config, userAgent string, allowWrites bool, opts ...platform.Option) (*mcp.Server, error) {
+	client, err := platform.New(cfg, append([]platform.Option{platform.WithUserAgent(userAgent)}, opts...)...)
 	if err != nil {
 		return nil, err
 	}

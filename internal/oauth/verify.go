@@ -474,6 +474,37 @@ type brokerClaims struct {
 // also carry the `sides` claim, which the server reads and never decides: a
 // token without it did not come through the broker's rules.
 func (v *Verifier) VerifyBroker(ctx context.Context, raw string, audiences []string) (*Claims, error) {
+	claims, err := v.verifyIssuedFor(ctx, raw, audiences)
+	if err != nil {
+		return nil, err
+	}
+	if claims.Sides == nil {
+		return nil, rejected(ReasonNoSides, "token carries no sides claim")
+	}
+	if err := checkSubjectAndExpiry(claims); err != nil {
+		return nil, err
+	}
+	return &Claims{Subject: claims.Subject, Sides: *claims.Sides}, nil
+}
+
+// VerifyAudience checks an access token of the issuer that must have been
+// issued for one of audiences: signature against the issuer's keys, issuer,
+// audience and expiry, plus the token kind and grant. It asks the issuer
+// nothing else, so a token is accepted or refused offline once the keys are
+// held.
+func (v *Verifier) VerifyAudience(ctx context.Context, raw string, audiences []string) (*Claims, error) {
+	claims, err := v.verifyIssuedFor(ctx, raw, audiences)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkSubjectAndExpiry(claims); err != nil {
+		return nil, err
+	}
+	return &Claims{Subject: claims.Subject}, nil
+}
+
+// verifyIssuedFor runs the checks VerifyBroker and VerifyAudience share.
+func (v *Verifier) verifyIssuedFor(ctx context.Context, raw string, audiences []string) (*brokerClaims, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, rejected(ReasonEmptyToken, "empty bearer token")
 	}
@@ -494,14 +525,15 @@ func (v *Verifier) VerifyBroker(ctx context.Context, raw string, audiences []str
 	if err := checkAccessGrant(claims.Type, claims.Scope); err != nil {
 		return nil, err
 	}
-	if claims.Sides == nil {
-		return nil, rejected(ReasonNoSides, "token carries no sides claim")
-	}
+	return &claims, nil
+}
+
+func checkSubjectAndExpiry(claims *brokerClaims) error {
 	if claims.Subject == "" {
-		return nil, rejected(ReasonNoSubject, "token carries no subject")
+		return rejected(ReasonNoSubject, "token carries no subject")
 	}
 	if claims.ExpiresAt == nil {
-		return nil, rejected(ReasonNoExpiry, "token carries no expiry")
+		return rejected(ReasonNoExpiry, "token carries no expiry")
 	}
-	return &Claims{Subject: claims.Subject, Sides: *claims.Sides}, nil
+	return nil
 }
