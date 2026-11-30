@@ -227,11 +227,35 @@ The hosted server and the local binary send the same headers to the Skycloak API
 | `SKYCLOAK_DASHBOARD_URL` | `https://app.skycloak.io` (mints CLI keys and HTTP session keys) |
 | `SKYCLOAK_PUBLIC_URL` | none (derived from each request; set it when the ingress rewrites `Host`) |
 | `SKYCLOAK_BROKER_URL` | none (when set, the one authorization server the metadata names and tokens are verified against; tokens must be issued for the server address and carry a `sides` claim covering Managed Keycloak) |
-| `SKYCLOAK_PLATFORM_ENDPOINT` | none (stdio only; with `SKYCLOAK_PLATFORM_API_KEY`, turns on the Platform tools; must be https, plain http only for localhost or 127.0.0.1) |
-| `SKYCLOAK_PLATFORM_API_KEY` | none (a Platform API key, `sk_plt_...`; any other key is refused at startup) |
+| `SKYCLOAK_PLATFORM_ENDPOINT` | none (stdio only; with `SKYCLOAK_PLATFORM_API_KEY`, turns on the project, app and sign-in tools below; must be https, plain http only for localhost or 127.0.0.1) |
+| `SKYCLOAK_PLATFORM_API_KEY` | none (a project API key, `sk_plt_...`; any other kind of key is refused at startup) |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | Serves OpenAI's plugin-directory verification token at `/.well-known/openai-apps-challenge`. Unset, that path 404s. |
 
-The Platform tools (projects, apps and sign-in settings of the Skycloak Platform) are registered on stdio only when `SKYCLOAK_PLATFORM_ENDPOINT` and `SKYCLOAK_PLATFORM_API_KEY` are both set. With neither set nothing changes; setting only one stops the server with an error naming the missing one. The key is sent as a bearer token and never logged. They are `skycloak_list_projects`, `skycloak_create_project` (a name and a region, `us` or `eu`, which cannot change later) and `skycloak_get_project`, which returns the project's sign-in address and token issuer. The apps tools: `skycloak_list_project_apps` lists a project's apps, and `skycloak_create_app` adds one from a name, a type (`confidential` or `public`) and redirect URIs; a confidential app's client secret is returned once and is not shown again. `skycloak_create_app` also prints a connection template with the issuer, client ID and redirect URIs. The two create tools register only with `--allow-writes`.
+### Project, app and sign-in tools
+
+A second, opt-in group of tools manages projects, their apps and their sign-in providers. It is registered on stdio only when `SKYCLOAK_PLATFORM_ENDPOINT` and `SKYCLOAK_PLATFORM_API_KEY` are both set. With neither set nothing changes; setting only one stops the server with an error naming the missing one. The key is sent as a bearer token and never logged.
+
+| Tool | What it does | Needs `--allow-writes` |
+|---|---|---|
+| `skycloak_list_projects` | lists the projects the key can see | no |
+| `skycloak_get_project` | returns a project's sign-in address and token issuer | no |
+| `skycloak_create_project` | creates a project from a name and a region (`us` or `eu`, which cannot change later) | yes |
+| `skycloak_list_project_apps` | lists a project's apps | no |
+| `skycloak_create_app` | adds an app from a name, a type (`confidential` or `public`) and redirect URIs, and prints a connection template with the issuer, client ID and redirect URIs; a confidential app's client secret is shown once | yes |
+| `skycloak_list_providers` | lists a project's sign-in providers; client secrets are never shown | no |
+| `skycloak_add_google_provider` | adds Google sign-in from the OAuth client ID and secret made at Google, and returns the callback address to register there | yes |
+| `skycloak_delete_provider` | deletes a sign-in provider; needs `confirm=true` | yes |
+| `skycloak_get_broker_setting` | reads whether the project's broker is on: on, the sign-in page asks for an email first and follows the project's rules; off, it is the password sign-in page | no |
+| `skycloak_set_broker_setting` | turns the broker on or off; the Google button shows either way | yes |
+
+Every create, add, delete and set tool is registered only when the server starts with `--allow-writes`; without it the group is read-only.
+
+An example flow, asking the assistant in plain words:
+
+1. "Create a project called `acme` in `us`." (`skycloak_create_project`)
+2. "Create a confidential app `web` in it with redirect URI `https://app.example.com/callback`." (`skycloak_create_app`; keep the client secret it shows, it is not shown again)
+3. In the Google Cloud console, create an OAuth client, then: "Add Google to the project with client ID `...` and secret `...`." (`skycloak_add_google_provider`). Register the callback address it returns, `https://<project sign-in host>/broker/callback`, as an authorized redirect URI at Google. Each custom domain that serves sign-in needs its own entry. The Google button then shows on the project's sign-in page whether the broker setting is on or off, so no setting change is needed; open a sign-in from the app to see it. If it does not show, check that `skycloak_list_providers` lists the Google provider.
+4. Put the connection template from step 2 (`OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_REDIRECT_URI`) and the client secret into your app's OIDC settings. Only `skycloak_create_app` prints the full template; later, `skycloak_get_project` returns the issuer and `skycloak_list_project_apps` the client ID.
 
 Commands: `init` (browser sign-in), `run` (serve), `logout` (remove the stored key). `init` accepts `--workspace <id>`, `--allow-writes`, `--allow-credentials`, and `--ttl-days` (default 90).
 

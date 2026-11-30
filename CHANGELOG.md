@@ -6,10 +6,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Fixed
-- `--allow-writes` keys now request `clusters:password-blacklists:read` and
-  `clusters:password-blacklists:write`, and read-only keys request the read scope, so
-  password blacklist operations no longer answer 403.
+## [0.21.0] - 2026-11-30
 
 ### Added
 - A second, opt-in API client and tool group on stdio, starting with `skycloak_list_projects`. It
@@ -29,6 +26,24 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   project's broker is on (an email-first sign-in page that follows its rules) or off (the password
   sign-in page). The Google button shows on either page once the provider exists, so adding it
   needs no setting change. The add, delete and set tools need `--allow-writes`.
+- The README describes the project, app and sign-in tools, with an example flow from a new project
+  to Google sign-in.
+
+### Fixed
+- The Claude plugin manifest links the terms of service and its icon path, the MCP registry icon
+  is repaired, and a release now sets the Gemini extension version to its tag as well.
+
+## 0.10.0 to 0.20.0
+
+These releases were tagged on main without a changelog section of their own, so their changes are
+listed here together.
+
+### Fixed
+- `--allow-writes` keys now request `clusters:password-blacklists:read` and
+  `clusters:password-blacklists:write`, and read-only keys request the read scope, so
+  password blacklist operations no longer answer 403.
+
+### Added
 - A second spec sync, `contract-sync`, runs on its own `contract-updated` dispatch event and branch
   and stays off until `CONTRACT_SYNC_ENABLED` is set to `true`. When on, it fetches the spec at the
   notified commit, drops the configured path prefix, checks the result for breaking changes against
