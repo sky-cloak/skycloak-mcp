@@ -128,8 +128,8 @@ func (s stubPlatform) CreateApp(_ context.Context, id, name, clientType string, 
 }
 
 func TestRegisterPlatformGatesWrites(t *testing.T) {
-	read := []string{"skycloak_list_project_apps", "skycloak_list_projects"}
-	write := []string{"skycloak_create_app", "skycloak_list_project_apps", "skycloak_list_projects"}
+	read := []string{"skycloak_get_broker_setting", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers"}
+	write := []string{"skycloak_add_google_provider", "skycloak_create_app", "skycloak_delete_provider", "skycloak_get_broker_setting", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers", "skycloak_set_broker_setting"}
 	for _, tc := range []struct {
 		allowWrites bool
 		want        []string

@@ -31,7 +31,7 @@ func RegisterPlatform(s *mcp.Server, api PlatformAPI, allowWrites bool) {
 		Description: "List the projects in the Platform workspace this server's Platform API key belongs to. A project is one isolated sign-in space with its own apps, users and settings, served at its own address in one region.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List projects"},
 	}, listProjectsHandler(api))
-	registerBrokerTools(s, api)
+	registerBrokerTools(s, api, allowWrites)
 	registerPlatformApps(s, api, allowWrites)
 }
 
