@@ -11,6 +11,7 @@
   "repository": "https://github.com/sky-cloak/skycloak-mcp",
   "license": "Apache-2.0",
   "privacyPolicyUrl": "https://skycloak.io/pp/",
+  "termsOfServiceUrl": "https://skycloak.io/tos/",
   "keywords": [
     "skycloak",
     "identity",
@@ -24,5 +25,6 @@
       "type": "http",
       "url": "https://mcp.skycloak.io"
     }
-  }
+  },
+  "icon": "assets/logo.png"
 }
