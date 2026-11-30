@@ -108,7 +108,9 @@ func TestBrokerSetting(t *testing.T) {
 }
 
 func TestCallbackURL(t *testing.T) {
-	if got := CallbackURL("a.example.test/"); got != "https://a.example.test/broker/callback" {
-		t.Fatal(got)
+	for _, in := range []string{"a.example.test", "a.example.test/", "https://a.example.test", "https://a.example.test/x/?q=1", " a.example.test "} {
+		if got := CallbackURL(in); got != "https://a.example.test/broker/callback" {
+			t.Fatalf("%q: %s", in, got)
+		}
 	}
 }

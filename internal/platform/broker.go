@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -40,9 +41,19 @@ func parseID(what, s string) (platformclient.Id, error) {
 }
 
 // CallbackURL is the address to register at a provider for a project served at
-// address.
+// address. The address may carry a scheme, a path or a trailing slash; only its
+// host is used.
 func CallbackURL(address string) string {
-	return "https://" + strings.TrimSuffix(address, "/") + CallbackPath
+	host := strings.TrimSpace(address)
+	if !strings.Contains(host, "://") {
+		host = "https://" + host
+	}
+	if u, err := url.Parse(host); err == nil && u.Host != "" {
+		host = u.Host
+	} else {
+		host = strings.Trim(strings.TrimPrefix(strings.TrimPrefix(host, "https://"), "http://"), "/")
+	}
+	return "https://" + host + CallbackPath
 }
 
 func providerFromAPI(p *platformclient.BrokerProvider) Provider {
