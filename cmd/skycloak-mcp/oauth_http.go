@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
 	"github.com/sky-cloak/skycloak-mcp/internal/oauth"
+	"github.com/sky-cloak/skycloak-mcp/internal/platform"
 	"github.com/sky-cloak/skycloak-mcp/internal/tools"
 )
 
@@ -178,6 +179,11 @@ var errBrokerNeedsPublicURL = errors.New("SKYCLOAK_BROKER_URL requires SKYCLOAK_
 func (c httpConfig) validate() error {
 	if c.brokerURL != "" && strings.TrimSpace(c.publicURL) == "" {
 		return errBrokerNeedsPublicURL
+	}
+	if c.platformEndpoint != "" {
+		if err := platform.ValidateEndpoint(c.platformEndpoint); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -379,8 +385,8 @@ func logStartupConfig(cfg httpConfig) {
 	if publicURL == "" {
 		publicURL = "(derived per request)"
 	}
-	cfg.logf("http config: oauth=%t issuer=%s broker=%s dashboard=%s public_url=%s endpoint=%s allow_writes=%t",
-		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.allowWrites)
+	cfg.logf("http config: oauth=%t issuer=%s broker=%s dashboard=%s public_url=%s endpoint=%s platform_endpoint=%s allow_writes=%t",
+		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.platformConfig("").Endpoint, cfg.allowWrites)
 }
 
 func orNone(s string) string {
