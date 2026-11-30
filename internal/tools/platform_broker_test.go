@@ -59,6 +59,10 @@ func TestAddGoogleProviderReturnsCallback(t *testing.T) {
 	if !strings.Contains(resultText(res), "custom domain") || !strings.Contains(resultText(res), "https://<host>/broker/callback") {
 		t.Fatalf("text %q does not say each custom domain needs its own redirect entry", resultText(res))
 	}
+	// The button needs only the provider, so the text must not send the person to the broker setting.
+	if txt := resultText(res); !strings.Contains(txt, "whether the broker setting is on or off") || !strings.Contains(txt, "skycloak_list_providers") {
+		t.Fatalf("text %q does not say the button shows with the setting on or off and what to call if it does not", txt)
+	}
 	if strings.Contains(resultText(res), "csecret") {
 		t.Fatal("the client secret was echoed in the output")
 	}
@@ -142,9 +146,15 @@ func TestBrokerSettingReadAndSet(t *testing.T) {
 	if err != nil || res.IsError || !out.Enabled {
 		t.Fatalf("res=%+v out=%+v err=%v", res, out, err)
 	}
-	_, out, err = setBrokerSettingHandler(b)(t.Context(), nil, SetBrokerSettingInput{ProjectID: "p", Enabled: true})
-	if err != nil || !out.Enabled {
+	if txt := resultText(res); !strings.Contains(txt, "asks for an email first") {
+		t.Fatalf("on text %q does not say what the setting does", txt)
+	}
+	res, out, err = setBrokerSettingHandler(b)(t.Context(), nil, SetBrokerSettingInput{ProjectID: "p", Enabled: false})
+	if err != nil || out.Enabled {
 		t.Fatalf("out=%+v err=%v", out, err)
+	}
+	if txt := resultText(res); !strings.Contains(txt, "password sign-in page") {
+		t.Fatalf("off text %q does not say what the setting does", txt)
 	}
 	res, _, _ = setBrokerSettingHandler(b)(t.Context(), nil, SetBrokerSettingInput{Enabled: true})
 	if !res.IsError {

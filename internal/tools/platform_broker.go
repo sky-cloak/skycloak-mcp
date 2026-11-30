@@ -27,7 +27,7 @@ func registerBrokerTools(s *mcp.Server, api BrokerAPI, allowWrites bool) {
 	}, listProvidersHandler(api))
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_get_broker_setting",
-		Description: "Read whether a project's sign-in offers its providers (enabled).",
+		Description: "Read whether a project's broker is on (enabled). On, the sign-in page asks for an email first and sends the person to the provider a rule names; off, it is the password sign-in page. A Google provider's button shows either way.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get broker setting"},
 	}, getBrokerSettingHandler(api))
 
@@ -36,7 +36,7 @@ func registerBrokerTools(s *mcp.Server, api BrokerAPI, allowWrites bool) {
 			Name: "skycloak_add_google_provider",
 			Description: "Add Google sign-in to a project with the OAuth client ID and client secret created at Google. " +
 				"Returns the callback address to register at Google as an authorized redirect URI; the address is for the project's own sign-in address, and each custom domain serving sign-in needs its own https://<host>/broker/callback entry. A project holds at most one Google provider. " +
-				"Once it exists the Google button shows on the project's sign-in page; no rule is needed. The secret is stored sealed and is never shown again.",
+				"Once it exists the Google button shows on the project's sign-in page, whether the broker setting is on or off; no rule and no setting change is needed. The secret is stored sealed and is never shown again.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), Title: "Add Google provider"},
 		}, addGoogleProviderHandler(api))
 		addTool(s, &mcp.Tool{
@@ -46,7 +46,7 @@ func registerBrokerTools(s *mcp.Server, api BrokerAPI, allowWrites bool) {
 		}, deleteProviderHandler(api))
 		addTool(s, &mcp.Tool{
 			Name:        "skycloak_set_broker_setting",
-			Description: "Turn on or off a project's use of its sign-in providers (enabled). Adding or deleting a provider never changes it.",
+			Description: "Turn a project's broker on or off (enabled). On, the sign-in page asks for an email first and sends the person to the provider a rule names; off, it is the password sign-in page. A Google provider's button shows either way. Adding or deleting a provider never changes it.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), IdempotentHint: true, Title: "Set broker setting"},
 		}, setBrokerSettingHandler(api))
 	}
@@ -109,7 +109,7 @@ func addGoogleProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGoogleProvide
 		if err != nil {
 			return platformToolError(err), AddGoogleProviderOutput{}, nil
 		}
-		text := fmt.Sprintf("Added the Google provider (id %s). Register this address at Google as an authorized redirect URI:\n%s\nThe Google button now shows on the project's sign-in page.\nIf the project is also served on a custom domain, register https://<host>%s at Google as well for each such host, because each sign-in host needs its own redirect entry.", p.ID, callback, platform.CallbackPath)
+		text := fmt.Sprintf("Added the Google provider (id %s). Register this address at Google as an authorized redirect URI:\n%s\nThe Google button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the Google provider is listed.\nIf the project is also served on a custom domain, register https://<host>%s at Google as well for each such host, because each sign-in host needs its own redirect entry.", p.ID, callback, platform.CallbackPath)
 		return brokerText(text), AddGoogleProviderOutput{Provider: p, CallbackURL: callback}, nil
 	}
 }
@@ -147,7 +147,7 @@ func getBrokerSettingHandler(api BrokerAPI) mcp.ToolHandlerFor[ProjectInput, pla
 		if err != nil {
 			return platformToolError(err), platform.BrokerSetting{}, nil
 		}
-		return brokerText(fmt.Sprintf("Broker enabled: %t", st.Enabled)), st, nil
+		return brokerText(brokerSettingText(st.Enabled)), st, nil
 	}
 }
 
@@ -156,7 +156,7 @@ func getBrokerSettingHandler(api BrokerAPI) mcp.ToolHandlerFor[ProjectInput, pla
 // required in the schema for that reason.
 type SetBrokerSettingInput struct {
 	ProjectID string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
-	Enabled   bool   `json:"enabled" jsonschema:"true to offer the project's providers on its sign-in page, false to stop"`
+	Enabled   bool   `json:"enabled" jsonschema:"true for a sign-in page that asks for an email first and follows the project's rules, false for the password sign-in page"`
 }
 
 func setBrokerSettingHandler(api BrokerAPI) mcp.ToolHandlerFor[SetBrokerSettingInput, platform.BrokerSetting] {
@@ -168,8 +168,17 @@ func setBrokerSettingHandler(api BrokerAPI) mcp.ToolHandlerFor[SetBrokerSettingI
 		if err != nil {
 			return platformToolError(err), platform.BrokerSetting{}, nil
 		}
-		return brokerText(fmt.Sprintf("Broker enabled: %t", st.Enabled)), st, nil
+		return brokerText(brokerSettingText(st.Enabled)), st, nil
 	}
+}
+
+// brokerSettingText says what the setting means for the sign-in page, since "enabled" alone reads
+// as if it gated the providers' buttons, which show either way.
+func brokerSettingText(enabled bool) string {
+	if enabled {
+		return "Broker enabled: true. The sign-in page asks for an email first and sends the person to the provider a rule names. A Google provider's button shows either way."
+	}
+	return "Broker enabled: false. The sign-in page is the password sign-in page. A Google provider's button shows either way."
 }
 
 func brokerText(s string) *mcp.CallToolResult {

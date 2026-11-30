@@ -22,9 +22,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Google sign-in tools: `skycloak_add_google_provider` adds Google to a project with a client ID
   and secret and returns the callback address to register at Google, `skycloak_list_providers` and
   `skycloak_delete_provider` (needs `confirm=true`) manage a project's sign-in providers, and
-  `skycloak_get_broker_setting` and `skycloak_set_broker_setting` read and set whether the sign-in
-  page offers them. Adding the provider is enough for the Google button to show. The add, delete
-  and set tools need `--allow-writes`.
+  `skycloak_get_broker_setting` and `skycloak_set_broker_setting` read and set whether the
+  project's broker is on (an email-first sign-in page that follows its rules) or off (the password
+  sign-in page). The Google button shows on either page once the provider exists, so adding it
+  needs no setting change. The add, delete and set tools need `--allow-writes`.
 - The README describes the project, app and sign-in tools, with an example flow from a new project
   to Google sign-in.
 
