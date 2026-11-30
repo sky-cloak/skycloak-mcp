@@ -10,7 +10,7 @@ import (
 
 const provID = "33333333-3333-3333-3333-333333333333"
 
-func brokerHandler(t *testing.T, onCreate func(body string)) http.HandlerFunc {
+func brokerHandler(onCreate func(body string)) http.HandlerFunc {
 	base := "/v1/workspaces/" + wsID + "/projects/" + projID
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
@@ -39,7 +39,7 @@ func brokerHandler(t *testing.T, onCreate func(body string)) http.HandlerFunc {
 
 func TestAddGoogleProvider(t *testing.T) {
 	var sent string
-	c := newTestClient(t, brokerHandler(t, func(b string) { sent = b }))
+	c := newTestClient(t, brokerHandler(func(b string) { sent = b }))
 	p, callback, err := c.AddGoogleProvider(context.Background(), projID, "cid", "csecret")
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +82,7 @@ func TestAddGoogleProviderRefusal(t *testing.T) {
 }
 
 func TestListAndDeleteProviders(t *testing.T) {
-	c := newTestClient(t, brokerHandler(t, func(string) {}))
+	c := newTestClient(t, brokerHandler(func(string) {}))
 	got, err := c.ListProviders(context.Background(), projID)
 	if err != nil || len(got) != 1 || got[0].ID != provID {
 		t.Fatalf("got=%+v err=%v", got, err)
@@ -96,7 +96,7 @@ func TestListAndDeleteProviders(t *testing.T) {
 }
 
 func TestBrokerSetting(t *testing.T) {
-	c := newTestClient(t, brokerHandler(t, func(string) {}))
+	c := newTestClient(t, brokerHandler(func(string) {}))
 	st, err := c.GetBrokerSetting(context.Background(), projID)
 	if err != nil || st.Enabled {
 		t.Fatalf("st=%+v err=%v", st, err)
