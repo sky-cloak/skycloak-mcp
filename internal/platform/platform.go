@@ -75,14 +75,17 @@ func ConfigFromEnv(getenv func(string) string) (cfg Config, enabled bool, err er
 
 // ValidateEndpoint checks the address SKYCLOAK_PLATFORM_ENDPOINT names. A key
 // travels to it as a bearer token, so plain http is allowed only to this
-// machine, for local testing.
+// machine, for local testing, or to an in-cluster Service (a host ending in
+// .svc.cluster.local), whose traffic never leaves the cluster.
 func ValidateEndpoint(endpoint string) error {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Host == "" {
 		return fmt.Errorf("%s must be an https URL", EnvEndpoint)
 	}
-	if u.Scheme != "https" && (u.Scheme != "http" || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1")) {
-		return fmt.Errorf("%s must be an https URL (plain http only for localhost or 127.0.0.1)", EnvEndpoint)
+	h := u.Hostname()
+	local := h == "localhost" || h == "127.0.0.1" || strings.HasSuffix(h, ".svc.cluster.local")
+	if u.Scheme != "https" && (u.Scheme != "http" || !local) {
+		return fmt.Errorf("%s must be an https URL (plain http only for localhost, 127.0.0.1 or an in-cluster service)", EnvEndpoint)
 	}
 	return nil
 }

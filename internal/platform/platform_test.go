@@ -38,6 +38,8 @@ func TestConfigFromEnv(t *testing.T) {
 		{name: "plain http on a lookalike host", vars: map[string]string{EnvEndpoint: "http://localhost.example.test", EnvAPIKey: testKey}, wantErr: "https"},
 		{name: "plain http on localhost", vars: map[string]string{EnvEndpoint: "http://localhost:8080", EnvAPIKey: testKey}, enabled: true},
 		{name: "plain http on loopback", vars: map[string]string{EnvEndpoint: "http://127.0.0.1:8080", EnvAPIKey: testKey}, enabled: true},
+		{name: "plain http to an in-cluster service", vars: map[string]string{EnvEndpoint: "http://api.ns.svc.cluster.local:8080", EnvAPIKey: testKey}, enabled: true},
+		{name: "plain http on a lookalike cluster host", vars: map[string]string{EnvEndpoint: "http://svc.cluster.local.example.test", EnvAPIKey: testKey}, wantErr: "https"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
