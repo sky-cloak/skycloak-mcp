@@ -168,14 +168,15 @@ func runServer(ctx context.Context, args []string) {
 		// deliberately blanks them.
 		authCfg := auth.ConfigFromEnv()
 		cfg := httpConfig{
-			endpoint:     endpoint,
-			apiVersion:   apiVersion,
-			userAgent:    userAgent,
-			allowWrites:  *allowWrites,
-			issuer:       authCfg.Issuer,
-			dashboardURL: authCfg.DashboardURL,
-			publicURL:    os.Getenv("SKYCLOAK_PUBLIC_URL"),
-			brokerURL:    os.Getenv("SKYCLOAK_BROKER_URL"),
+			endpoint:         endpoint,
+			apiVersion:       apiVersion,
+			userAgent:        userAgent,
+			allowWrites:      *allowWrites,
+			platformEndpoint: getenv(platform.EnvEndpoint, platform.DefaultEndpoint),
+			issuer:           authCfg.Issuer,
+			dashboardURL:     authCfg.DashboardURL,
+			publicURL:        os.Getenv("SKYCLOAK_PUBLIC_URL"),
+			brokerURL:        os.Getenv("SKYCLOAK_BROKER_URL"),
 
 			openAIChallenge: os.Getenv("OPENAI_APPS_CHALLENGE_TOKEN"),
 		}
@@ -221,6 +222,11 @@ type httpConfig struct {
 	apiVersion  string
 	userAgent   string
 	allowWrites bool
+
+	// platformEndpoint is where callers holding a Platform key are served from.
+	// Empty means platform.DefaultEndpoint. It is read from the same setting as
+	// on stdio, but no Platform key is: each caller brings its own.
+	platformEndpoint string
 
 	// issuer and dashboardURL turn on the OAuth path: callers may present a
 	// Keycloak access token instead of a Skycloak API key. Both empty means the
@@ -273,6 +279,18 @@ func (c httpConfig) logf(format string, args ...any) {
 func newHTTPHandler(cfg httpConfig) http.Handler {
 	cache := newServerCache(defaultServerCacheSize, defaultServerCacheTTL,
 		func(apiKey string, allowWrites bool, scopes tools.Scopes, ws tools.Workspace) *mcp.Server {
+			// The key's own prefix picks the surface, so a Platform caller never
+			// reaches the Managed Keycloak client or the other way round.
+			if strings.HasPrefix(apiKey, platform.KeyPrefix) {
+				server, err := newPlatformServer(cfg.platformConfig(apiKey), cfg.userAgent, allowWrites)
+				if err != nil {
+					// Unreachable once validate has passed: the endpoint was checked
+					// at startup. An empty server is safer than a Managed Keycloak one.
+					cfg.logf("platform client: %v", err)
+					return mcp.NewServer(&mcp.Implementation{Name: "skycloak-mcp", Version: version}, nil)
+				}
+				return server
+			}
 			api := skycloak.New(cfg.endpoint, apiKey, cfg.apiVersion, skycloak.WithUserAgent(cfg.userAgent))
 			return newMCPServer(api, allowWrites, scopes, ws)
 		})
@@ -308,10 +326,15 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		workspace, err := workspaceParam(r)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
+		// A Platform key names its own workspace, so ?workspace= is ignored for it.
+		var workspace string
+		if kind != credentialPlatformKey {
+			ws, err := workspaceParam(r)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			workspace = ws
 		}
 
 		resolved := resolvedCredential{apiKey: raw} // scopes unknown: an API key's grant is not enumerable here
@@ -319,6 +342,7 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 		// key, whatever it looks like, so an API-key-only deployment behaves
 		// exactly as it did before OAuth existed.
 		if kind == credentialToken && bridge != nil {
+			var err error
 			resolved, err = bridge.resolve(r.Context(), raw, workspace, resourceAudiences(cfg, r))
 			if err != nil {
 				writeOAuthError(w, r, cfg, err)
@@ -388,6 +412,9 @@ const (
 	credentialAPIKey
 	// credentialToken is a realm-issued access token, exchanged for a key.
 	credentialToken
+	// credentialPlatformKey is a Platform API key, used as-is against the
+	// Platform API.
+	credentialPlatformKey
 )
 
 // apiKeyPrefix is what every Skycloak API key starts with, including the older
@@ -400,13 +427,22 @@ const apiKeyPrefix = "sk_sc_"
 // Bearer is the MCP-standard shape and is preferred; API-Key matches the
 // Skycloak REST API and is always a key, never a token.
 //
+// A Platform key (sk_plt_) is told apart by its prefix. Anything else that is
+// not a Platform key is treated as before: an sk_sc_ key is a Managed Keycloak
+// key, any other bearer is an access token for the login realm, and the
+// API-Key header is a Managed Keycloak key. A credential that is nothing we
+// know therefore lands on the Managed Keycloak surface, never the Platform one.
+//
 // An API key's validity is not checked here: the Skycloak API is the authority,
 // and verifying up front would cost a round trip on every request.
 func classifyCredential(r *http.Request) (string, credentialKind) {
 	if fields := strings.Fields(r.Header.Get("Authorization")); len(fields) == 2 {
 		if strings.EqualFold(fields[0], "bearer") {
 			if v := strings.TrimSpace(fields[1]); v != "" {
-				if strings.HasPrefix(v, apiKeyPrefix) {
+				switch {
+				case strings.HasPrefix(v, platform.KeyPrefix):
+					return v, credentialPlatformKey
+				case strings.HasPrefix(v, apiKeyPrefix):
 					return v, credentialAPIKey
 				}
 				return v, credentialToken
@@ -414,9 +450,33 @@ func classifyCredential(r *http.Request) (string, credentialKind) {
 		}
 	}
 	if key := strings.TrimSpace(r.Header.Get("API-Key")); key != "" {
+		if strings.HasPrefix(key, platform.KeyPrefix) {
+			return key, credentialPlatformKey
+		}
 		return key, credentialAPIKey
 	}
 	return "", credentialNone
+}
+
+// platformConfig is the Platform API address with one caller's key.
+func (c httpConfig) platformConfig(apiKey string) platform.Config {
+	endpoint := c.platformEndpoint
+	if endpoint == "" {
+		endpoint = platform.DefaultEndpoint
+	}
+	return platform.Config{Endpoint: endpoint, APIKey: apiKey}
+}
+
+// newPlatformServer builds the server a Platform key sees: the Platform tools
+// and nothing of Managed Keycloak. Write tools need allowWrites, as elsewhere.
+func newPlatformServer(cfg platform.Config, userAgent string, allowWrites bool) (*mcp.Server, error) {
+	client, err := platform.New(cfg, platform.WithUserAgent(userAgent))
+	if err != nil {
+		return nil, err
+	}
+	server := mcp.NewServer(&mcp.Implementation{Name: "skycloak-mcp", Version: version}, nil)
+	tools.RegisterPlatform(server, client, allowWrites)
+	return server, nil
 }
 
 // credentialFromRequest extracts the caller's Skycloak API key.
