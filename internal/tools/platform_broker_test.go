@@ -56,6 +56,9 @@ func TestAddGoogleProviderReturnsCallback(t *testing.T) {
 	if !strings.Contains(resultText(res), b.callback) {
 		t.Fatalf("text %q lacks the callback address", resultText(res))
 	}
+	if !strings.Contains(resultText(res), "custom domain") || !strings.Contains(resultText(res), "https://<host>/broker/callback") {
+		t.Fatalf("text %q does not say each custom domain needs its own redirect entry", resultText(res))
+	}
 	if strings.Contains(resultText(res), "csecret") {
 		t.Fatal("the client secret was echoed in the output")
 	}

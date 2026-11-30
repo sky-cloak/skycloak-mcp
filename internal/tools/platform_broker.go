@@ -35,7 +35,7 @@ func registerBrokerTools(s *mcp.Server, api BrokerAPI, allowWrites bool) {
 		addTool(s, &mcp.Tool{
 			Name: "skycloak_add_google_provider",
 			Description: "Add Google sign-in to a project with the OAuth client ID and client secret created at Google. " +
-				"Returns the callback address to register at Google as an authorized redirect URI. A project holds at most one Google provider. " +
+				"Returns the callback address to register at Google as an authorized redirect URI; the address is for the project's own sign-in address, and each custom domain serving sign-in needs its own https://<host>/broker/callback entry. A project holds at most one Google provider. " +
 				"Once it exists the Google button shows on the project's sign-in page; no rule is needed. The secret is stored sealed and is never shown again.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), Title: "Add Google provider"},
 		}, addGoogleProviderHandler(api))
@@ -109,7 +109,7 @@ func addGoogleProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGoogleProvide
 		if err != nil {
 			return platformToolError(err), AddGoogleProviderOutput{}, nil
 		}
-		text := fmt.Sprintf("Added the Google provider (id %s). Register this address at Google as an authorized redirect URI:\n%s\nThe Google button now shows on the project's sign-in page.", p.ID, callback)
+		text := fmt.Sprintf("Added the Google provider (id %s). Register this address at Google as an authorized redirect URI:\n%s\nThe Google button now shows on the project's sign-in page.\nIf the project is also served on a custom domain, register https://<host>%s at Google as well for each such host, because each sign-in host needs its own redirect entry.", p.ID, callback, platform.CallbackPath)
 		return brokerText(text), AddGoogleProviderOutput{Provider: p, CallbackURL: callback}, nil
 	}
 }
