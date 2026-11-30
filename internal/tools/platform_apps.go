@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/sky-cloak/skycloak-mcp/internal/platform"
@@ -15,17 +16,19 @@ import (
 // secret (a server), and one that cannot (a browser or mobile app).
 var appTypes = []string{"confidential", "public"}
 
-func registerPlatformApps(s *mcp.Server, api PlatformAPI) {
+func registerPlatformApps(s *mcp.Server, api PlatformAPI, allowWrites bool) {
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_list_project_apps",
 		Description: "List the apps of one project, with each app's client ID, type and redirect URIs. Client secrets are never listed.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List project apps"},
 	}, listProjectAppsHandler(api))
-	addTool(s, &mcp.Tool{
-		Name:        "skycloak_create_app",
-		Description: "Create an app in a project: a name, a type (confidential for a server that can keep a secret, public for a browser or mobile app) and the redirect URIs users are sent back to after sign-in. A confidential app's client secret is returned once and is not shown again, so store it now. The result includes a connection template with the issuer, client ID and redirect URIs.",
-		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), Title: "Create app"},
-	}, createAppHandler(api))
+	if allowWrites {
+		addTool(s, &mcp.Tool{
+			Name:        "skycloak_create_app",
+			Description: "Create an app in a project: a name, a type (confidential for a server that can keep a secret, public for a browser or mobile app) and the redirect URIs users are sent back to after sign-in. A confidential app's client secret is returned once and is not shown again, so store it now. The result includes a connection template with the issuer, client ID and redirect URIs.",
+			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), Title: "Create app"},
+		}, createAppHandler(api))
+	}
 }
 
 // ListProjectAppsInput is the input of skycloak_list_project_apps.
@@ -115,14 +118,25 @@ func listProjectAppsHandler(api PlatformAPI) mcp.ToolHandlerFor[ListProjectAppsI
 	}
 }
 
+// normalizeProjectID applies the same normalisation as the client: surrounding
+// spaces are dropped and a UUID is compared in its canonical lower-case form.
+func normalizeProjectID(s string) string {
+	s = strings.TrimSpace(s)
+	if u, err := uuid.Parse(s); err == nil {
+		return u.String()
+	}
+	return s
+}
+
 // projectByID finds one project in the key's project list.
 func projectByID(ctx context.Context, api PlatformAPI, id string) (platform.Project, error) {
 	projects, err := api.ListProjects(ctx)
 	if err != nil {
 		return platform.Project{}, err
 	}
+	want := normalizeProjectID(id)
 	for _, p := range projects {
-		if p.ID == id {
+		if normalizeProjectID(p.ID) == want {
 			return p, nil
 		}
 	}

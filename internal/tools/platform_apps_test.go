@@ -19,7 +19,7 @@ var sampleApp = platform.App{
 }
 
 func TestAppToolsAreRegistered(t *testing.T) {
-	got := platformToolNames(t, stubPlatform{})
+	got := platformToolNames(t, stubPlatform{}, true)
 	for _, want := range []string{"skycloak_list_project_apps", "skycloak_create_app"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("%s not registered: %v", want, got)
@@ -197,5 +197,20 @@ func TestCreateAppHandlerSaysIssuerIsMissing(t *testing.T) {
 	txt := resultText(res)
 	if !strings.Contains(txt, "has no issuer") || strings.Contains(txt, "could not be read") || strings.Contains(txt, "OIDC_ISSUER") {
 		t.Errorf("text = %q", txt)
+	}
+}
+
+func TestCreateAppHandlerMatchesProjectIDAfterNormalising(t *testing.T) {
+	id := "0b8c2f6e-3f4a-4b7e-9d1c-5a6e7f8091a2"
+	proj := sampleProject
+	proj.ID = id
+	res, out, err := createAppHandler(stubPlatform{projects: []platform.Project{proj}, createdApp: platform.CreatedApp{App: sampleApp}})(t.Context(), nil, CreateAppInput{
+		ProjectID: "  " + strings.ToUpper(id) + " ", Name: "Web", Type: "public", RedirectURIs: sampleApp.RedirectURIs,
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if out.Connection.Issuer != proj.Issuer {
+		t.Fatalf("issuer = %q, want %q", out.Connection.Issuer, proj.Issuer)
 	}
 }

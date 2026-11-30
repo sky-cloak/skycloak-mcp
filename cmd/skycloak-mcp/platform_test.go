@@ -53,11 +53,11 @@ func buildBinary(t *testing.T) string {
 	return bin
 }
 
-func stdioToolNames(t *testing.T, bin string, extraEnv ...string) []string {
+func stdioToolNames(t *testing.T, bin string, args []string, extraEnv ...string) []string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	cmd := exec.Command(bin, "run", "--transport", "stdio")
+	cmd := exec.Command(bin, append([]string{"run", "--transport", "stdio"}, args...)...)
 	cmd.Env = append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "SKYCLOAK_API_KEY=sk_sc_test_aaa_bbb"}, extraEnv...)
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "probe", Version: "1.0.0"}, nil).Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 	if err != nil {
@@ -76,8 +76,13 @@ func stdioToolNames(t *testing.T, bin string, extraEnv ...string) []string {
 
 func TestStdioPlatformToolsFollowConfig(t *testing.T) {
 	bin := buildBinary(t)
+	platformEnv := []string{
+		"SKYCLOAK_PLATFORM_ENDPOINT=https://api.example.test",
+		"SKYCLOAK_PLATFORM_API_KEY=sk_plt_test_value",
+	}
+	writes := []string{"--allow-writes"}
 
-	without := stdioToolNames(t, bin)
+	without := stdioToolNames(t, bin, nil)
 	if slices.Contains(without, "skycloak_list_projects") {
 		t.Fatal("Platform tool listed with no Platform config")
 	}
@@ -85,14 +90,26 @@ func TestStdioPlatformToolsFollowConfig(t *testing.T) {
 		t.Fatal("Managed Keycloak tools missing")
 	}
 
-	with := stdioToolNames(t, bin,
-		"SKYCLOAK_PLATFORM_ENDPOINT=https://api.example.test",
-		"SKYCLOAK_PLATFORM_API_KEY=sk_plt_test_value")
-	if !slices.Contains(with, "skycloak_list_projects") {
-		t.Fatal("Platform tool missing with Platform config")
+	// Read-only: the list tools show, the create tool does not.
+	with := stdioToolNames(t, bin, nil, platformEnv...)
+	if !slices.Contains(with, "skycloak_list_projects") || !slices.Contains(with, "skycloak_list_project_apps") {
+		t.Fatal("Platform read tools missing with Platform config")
 	}
-	if len(with) != len(without)+3 {
-		t.Fatalf("with Platform config: %d tools, want %d (the Managed Keycloak set plus the project list and app tools)", len(with), len(without)+3)
+	if slices.Contains(with, "skycloak_create_app") {
+		t.Fatal("create tool listed without --allow-writes")
+	}
+	if len(with) != len(without)+2 {
+		t.Fatalf("read-only with Platform config: %d tools, want %d", len(with), len(without)+2)
+	}
+
+	// With writes, the create tool joins the Managed Keycloak write set.
+	withoutW := stdioToolNames(t, bin, writes)
+	withW := stdioToolNames(t, bin, writes, platformEnv...)
+	if !slices.Contains(withW, "skycloak_create_app") {
+		t.Fatal("create tool missing with --allow-writes")
+	}
+	if len(withW) != len(withoutW)+3 {
+		t.Fatalf("with writes and Platform config: %d tools, want %d", len(withW), len(withoutW)+3)
 	}
 }
 
