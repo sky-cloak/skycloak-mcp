@@ -74,7 +74,11 @@ func platformToolError(err error) *mcp.CallToolResult {
 		case 401:
 			msg = "Unauthorized, the Platform API key is invalid or revoked. " + msg
 		case 403:
-			msg = "Forbidden, the Platform API key may not do this. " + msg
+			if apiErr.SignIn && apiErr.Code == "forbidden" {
+				msg = "Forbidden: an admin must do this. This sign-in's role in the workspace does not allow it; ask an Owner or Admin. " + msg
+			} else {
+				msg = "Forbidden, the Platform API key may not do this. " + msg
+			}
 		case 404:
 			msg = "Not found. " + msg
 		case 409:

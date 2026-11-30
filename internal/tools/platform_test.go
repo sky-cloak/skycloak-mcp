@@ -163,3 +163,22 @@ func TestRegisterPlatformGatesWrites(t *testing.T) {
 		}
 	}
 }
+
+// A signed-in person refused on scope is told it is their role, not a key setting.
+func TestSignInScopeRefusalSaysAnAdminMustDoIt(t *testing.T) {
+	refusal := &platform.APIError{StatusCode: 403, Code: "forbidden", Message: "The API key's scopes do not allow this.", SignIn: true}
+	res, _, _ := listProjectsHandler(stubPlatform{err: refusal})(t.Context(), nil, NoInput{})
+	if txt := resultText(res); !res.IsError || !strings.Contains(txt, "an admin must do this") {
+		t.Fatalf("text = %q", txt)
+	}
+	// A key someone configured keeps today's wording.
+	refusal.SignIn = false
+	if txt := resultText(platformToolError(refusal)); strings.Contains(txt, "an admin must do this") || !strings.Contains(txt, "may not do this") {
+		t.Fatalf("text = %q", txt)
+	}
+	// A suspended workspace is not a matter of role.
+	suspended := &platform.APIError{StatusCode: 403, Code: "workspace_suspended", Message: "The workspace is suspended.", SignIn: true}
+	if txt := resultText(platformToolError(suspended)); strings.Contains(txt, "an admin must do this") {
+		t.Fatalf("text = %q", txt)
+	}
+}

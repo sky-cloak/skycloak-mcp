@@ -149,6 +149,9 @@ type resolvedCredential struct {
 	// workspace is what the session exchange reported about the workspace the
 	// key acts on. Zero for an API key, which does not say.
 	workspace tools.Workspace
+	// readOnly is true when the exchange said the person's role only reads, so
+	// no write tool is served whatever the server allows.
+	readOnly bool
 }
 
 type resolvedCredentialKey struct{}
@@ -185,7 +188,7 @@ func (c httpConfig) validate() error {
 			return err
 		}
 	}
-	return nil
+	return c.validatePlatformSignIn()
 }
 
 // resourceAudiences are the identifiers a broker token may be issued for: the
@@ -385,8 +388,9 @@ func logStartupConfig(cfg httpConfig) {
 	if publicURL == "" {
 		publicURL = "(derived per request)"
 	}
-	cfg.logf("http config: oauth=%t issuer=%s broker=%s dashboard=%s public_url=%s endpoint=%s platform_endpoint=%s allow_writes=%t",
-		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.platformConfig("").Endpoint, cfg.allowWrites)
+	cfg.logf("http config: oauth=%t issuer=%s broker=%s dashboard=%s public_url=%s endpoint=%s platform_endpoint=%s platform_issuer=%s platform_audience=%s allow_writes=%t",
+		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.platformConfig("").Endpoint,
+		orNone(cfg.platformIssuer), orNone(strings.Join(platformAudiences(cfg), ",")), cfg.allowWrites)
 }
 
 func orNone(s string) string {

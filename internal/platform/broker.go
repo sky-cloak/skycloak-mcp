@@ -92,7 +92,7 @@ func (c *Client) ListProviders(ctx context.Context, projectID string) ([]Provide
 			return nil, err
 		}
 		if resp.JSON200 == nil {
-			return nil, statusError(resp.HTTPResponse, resp.Body)
+			return nil, c.statusError(resp.HTTPResponse, resp.Body)
 		}
 		for i := range resp.JSON200.Items {
 			out = append(out, providerFromAPI(&resp.JSON200.Items[i]))
@@ -124,7 +124,7 @@ func (c *Client) AddGoogleProvider(ctx context.Context, projectID, oauthID, clie
 		return Provider{}, "", err
 	}
 	if proj.JSON200 == nil {
-		return Provider{}, "", statusError(proj.HTTPResponse, proj.Body)
+		return Provider{}, "", c.statusError(proj.HTTPResponse, proj.Body)
 	}
 	address := deref(proj.JSON200.Address)
 	if address == "" {
@@ -140,7 +140,7 @@ func (c *Client) AddGoogleProvider(ctx context.Context, projectID, oauthID, clie
 		return Provider{}, "", err
 	}
 	if resp.JSON201 == nil {
-		return Provider{}, "", statusError(resp.HTTPResponse, resp.Body)
+		return Provider{}, "", c.statusError(resp.HTTPResponse, resp.Body)
 	}
 	return providerFromAPI(resp.JSON201), CallbackURL(address), nil
 }
@@ -164,7 +164,7 @@ func (c *Client) DeleteProvider(ctx context.Context, projectID, providerID strin
 		return err
 	}
 	if resp.StatusCode() != 204 {
-		return statusError(resp.HTTPResponse, resp.Body)
+		return c.statusError(resp.HTTPResponse, resp.Body)
 	}
 	return nil
 }
@@ -184,7 +184,7 @@ func (c *Client) GetBrokerSetting(ctx context.Context, projectID string) (Broker
 		return BrokerSetting{}, err
 	}
 	if resp.JSON200 == nil {
-		return BrokerSetting{}, statusError(resp.HTTPResponse, resp.Body)
+		return BrokerSetting{}, c.statusError(resp.HTTPResponse, resp.Body)
 	}
 	return BrokerSetting{Enabled: resp.JSON200.Enabled}, nil
 }
@@ -204,7 +204,7 @@ func (c *Client) SetBrokerSetting(ctx context.Context, projectID string, enabled
 		return BrokerSetting{}, err
 	}
 	if resp.JSON200 == nil {
-		return BrokerSetting{}, statusError(resp.HTTPResponse, resp.Body)
+		return BrokerSetting{}, c.statusError(resp.HTTPResponse, resp.Body)
 	}
 	return BrokerSetting{Enabled: resp.JSON200.Enabled}, nil
 }

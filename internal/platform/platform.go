@@ -90,7 +90,8 @@ func ValidateEndpoint(endpoint string) error {
 // Client calls the Platform API with one key. That key belongs to one
 // workspace, which is looked up on first use and remembered.
 type Client struct {
-	gen *platformclient.ClientWithResponses
+	gen    *platformclient.ClientWithResponses
+	signIn bool
 
 	mu          sync.Mutex
 	workspaceID platformclient.Id
@@ -103,6 +104,7 @@ type Option func(*options)
 type options struct {
 	httpClient *http.Client
 	userAgent  string
+	signIn     bool
 }
 
 // WithHTTPClient overrides the HTTP client (useful in tests).
@@ -110,6 +112,10 @@ func WithHTTPClient(h *http.Client) Option { return func(o *options) { o.httpCli
 
 // WithUserAgent sets the User-Agent header sent on every request.
 func WithUserAgent(ua string) Option { return func(o *options) { o.userAgent = ua } }
+
+// WithSignIn marks the key as one the exchange issued for a person's sign-in,
+// so a refusal on scope reads as a matter of their role.
+func WithSignIn() Option { return func(o *options) { o.signIn = true } }
 
 // New builds a Client for cfg.
 func New(cfg Config, opts ...Option) (*Client, error) {
@@ -132,7 +138,7 @@ func New(cfg Config, opts ...Option) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("platform client: invalid endpoint: %w", err)
 	}
-	return &Client{gen: gen}, nil
+	return &Client{gen: gen, signIn: o.signIn}, nil
 }
 
 // APIError is a refusal from the Platform API.
@@ -144,6 +150,9 @@ type APIError struct {
 	Message string
 	// Field names the request field that was refused, when there is one.
 	Field string
+	// SignIn is true when the key was issued for a person's sign-in, whose
+	// role, not the key's settings, decides what it may do.
+	SignIn bool
 }
 
 func (e *APIError) Error() string {
@@ -171,8 +180,8 @@ func AsAPIError(err error) (*APIError, bool) {
 	return nil, false
 }
 
-func statusError(resp *http.Response, body []byte) error {
-	e := &APIError{}
+func (c *Client) statusError(resp *http.Response, body []byte) error {
+	e := &APIError{SignIn: c.signIn}
 	if resp != nil {
 		e.StatusCode = resp.StatusCode
 	}
@@ -203,7 +212,7 @@ func (c *Client) workspace(ctx context.Context) (platformclient.Id, error) {
 		return platformclient.Id{}, err
 	}
 	if resp.JSON200 == nil {
-		return platformclient.Id{}, statusError(resp.HTTPResponse, resp.Body)
+		return platformclient.Id{}, c.statusError(resp.HTTPResponse, resp.Body)
 	}
 	items := resp.JSON200.Items
 	if len(items) != 1 || items[0].Id == nil {
@@ -239,7 +248,7 @@ func (c *Client) ListProjects(ctx context.Context) ([]Project, error) {
 			return nil, err
 		}
 		if resp.JSON200 == nil {
-			return nil, statusError(resp.HTTPResponse, resp.Body)
+			return nil, c.statusError(resp.HTTPResponse, resp.Body)
 		}
 		for i := range resp.JSON200.Items {
 			out = append(out, projectFromAPI(&resp.JSON200.Items[i]))
@@ -304,7 +313,7 @@ func (c *Client) CreateProject(ctx context.Context, displayName, region string) 
 		return Project{}, err
 	}
 	if resp.JSON201 == nil {
-		return Project{}, statusError(resp.HTTPResponse, resp.Body)
+		return Project{}, c.statusError(resp.HTTPResponse, resp.Body)
 	}
 	return projectFromAPI(resp.JSON201), nil
 }
@@ -324,7 +333,7 @@ func (c *Client) GetProject(ctx context.Context, projectID string) (Project, err
 		return Project{}, err
 	}
 	if resp.JSON200 == nil {
-		return Project{}, statusError(resp.HTTPResponse, resp.Body)
+		return Project{}, c.statusError(resp.HTTPResponse, resp.Body)
 	}
 	return projectFromAPI(resp.JSON200), nil
 }
@@ -369,7 +378,7 @@ func (c *Client) ListApps(ctx context.Context, projectID string) ([]App, error) 
 			return nil, err
 		}
 		if resp.JSON200 == nil {
-			return nil, statusError(resp.HTTPResponse, resp.Body)
+			return nil, c.statusError(resp.HTTPResponse, resp.Body)
 		}
 		for i := range resp.JSON200.Items {
 			a := &resp.JSON200.Items[i]
@@ -407,7 +416,7 @@ func (c *Client) CreateApp(ctx context.Context, projectID, name, clientType stri
 		return CreatedApp{}, err
 	}
 	if resp.JSON201 == nil {
-		return CreatedApp{}, statusError(resp.HTTPResponse, resp.Body)
+		return CreatedApp{}, c.statusError(resp.HTTPResponse, resp.Body)
 	}
 	a := resp.JSON201
 	return CreatedApp{
