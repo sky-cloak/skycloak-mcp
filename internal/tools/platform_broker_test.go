@@ -1,0 +1,161 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/sky-cloak/skycloak-mcp/internal/platform"
+)
+
+// stubBroker records what the broker tools send and answers what the test set.
+type stubBroker struct {
+	providers []platform.Provider
+	callback  string
+	setting   platform.BrokerSetting
+	err       error
+
+	calls []string
+}
+
+func (s *stubBroker) ListProviders(_ context.Context, project string) ([]platform.Provider, error) {
+	s.calls = append(s.calls, "list "+project)
+	return s.providers, s.err
+}
+
+func (s *stubBroker) AddGoogleProvider(_ context.Context, project, id, secret string) (platform.Provider, string, error) {
+	s.calls = append(s.calls, "add "+project+" "+id+" "+secret)
+	return platform.Provider{ID: "prov-1", Name: "Google", Type: "google", OAuthID: id}, s.callback, s.err
+}
+
+func (s *stubBroker) DeleteProvider(_ context.Context, project, provider string) error {
+	s.calls = append(s.calls, "delete "+project+" "+provider)
+	return s.err
+}
+
+func (s *stubBroker) GetBrokerSetting(_ context.Context, project string) (platform.BrokerSetting, error) {
+	s.calls = append(s.calls, "get "+project)
+	return s.setting, s.err
+}
+
+func (s *stubBroker) SetBrokerSetting(_ context.Context, project string, enabled bool) (platform.BrokerSetting, error) {
+	s.calls = append(s.calls, "set "+project)
+	return platform.BrokerSetting{Enabled: enabled}, s.err
+}
+
+func TestAddGoogleProviderReturnsCallback(t *testing.T) {
+	b := &stubBroker{callback: "https://acme.example.test/broker/callback"}
+	res, out, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p1", ClientID: "cid", ClientSecret: "csecret"})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if out.CallbackURL != b.callback || out.Provider.Type != "google" {
+		t.Fatalf("out = %+v", out)
+	}
+	if !strings.Contains(resultText(res), b.callback) {
+		t.Fatalf("text %q lacks the callback address", resultText(res))
+	}
+	if !strings.Contains(resultText(res), "custom domain") || !strings.Contains(resultText(res), "https://<host>/broker/callback") {
+		t.Fatalf("text %q does not say each custom domain needs its own redirect entry", resultText(res))
+	}
+	if strings.Contains(resultText(res), "csecret") {
+		t.Fatal("the client secret was echoed in the output")
+	}
+	if len(b.calls) != 1 || b.calls[0] != "add p1 cid csecret" {
+		t.Fatalf("calls = %v", b.calls)
+	}
+}
+
+func TestAddGoogleProviderNeedsAllFields(t *testing.T) {
+	for _, in := range []AddGoogleProviderInput{
+		{ClientID: "c", ClientSecret: "s"},
+		{ProjectID: "p", ClientSecret: "s"},
+		{ProjectID: "p", ClientID: "c"},
+	} {
+		b := &stubBroker{}
+		res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, in)
+		if err != nil || !res.IsError || len(b.calls) != 0 {
+			t.Fatalf("in=%+v res=%+v err=%v calls=%v", in, res, err, b.calls)
+		}
+	}
+}
+
+func TestAddGoogleProviderRefusal(t *testing.T) {
+	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "provider_exists", Message: "The project already has a google provider."}}
+	res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "s"})
+	if err != nil || !res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	txt := resultText(res)
+	for _, want := range []string{"409", "provider_exists", "already has a google provider"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("text %q lacks %q", txt, want)
+		}
+	}
+}
+
+func TestListProvidersHandler(t *testing.T) {
+	b := &stubBroker{providers: []platform.Provider{{ID: "prov-1", Name: "Google", Type: "google"}}}
+	res, out, err := listProvidersHandler(b)(t.Context(), nil, ProjectInput{ProjectID: "p1"})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if len(out.Providers) != 1 || !strings.Contains(resultText(res), "Google (google), id prov-1") {
+		t.Fatalf("out=%+v text=%q", out, resultText(res))
+	}
+	res, _, _ = listProvidersHandler(b)(t.Context(), nil, ProjectInput{})
+	if !res.IsError {
+		t.Fatal("no project_id was accepted")
+	}
+}
+
+func TestDeleteProviderRequiresConfirm(t *testing.T) {
+	b := &stubBroker{}
+	res, _, err := deleteProviderHandler(b)(t.Context(), nil, DeleteProviderInput{ProjectID: "p", ProviderID: "x"})
+	if err != nil || !res.IsError || !strings.Contains(resultText(res), "confirm=true") {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if len(b.calls) != 0 {
+		t.Fatalf("deleted without confirm: %v", b.calls)
+	}
+	res, _, err = deleteProviderHandler(b)(t.Context(), nil, DeleteProviderInput{ProjectID: "p", ProviderID: "x", Confirm: true})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if len(b.calls) != 1 || b.calls[0] != "delete p x" {
+		t.Fatalf("calls = %v", b.calls)
+	}
+}
+
+func TestDeleteProviderRefusal(t *testing.T) {
+	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "provider_in_use", Message: "A rule names this provider."}}
+	res, _, _ := deleteProviderHandler(b)(t.Context(), nil, DeleteProviderInput{ProjectID: "p", ProviderID: "x", Confirm: true})
+	if !res.IsError || !strings.Contains(resultText(res), "A rule names this provider.") {
+		t.Fatalf("res=%+v", res)
+	}
+}
+
+func TestBrokerSettingReadAndSet(t *testing.T) {
+	b := &stubBroker{setting: platform.BrokerSetting{Enabled: true}}
+	res, out, err := getBrokerSettingHandler(b)(t.Context(), nil, ProjectInput{ProjectID: "p"})
+	if err != nil || res.IsError || !out.Enabled {
+		t.Fatalf("res=%+v out=%+v err=%v", res, out, err)
+	}
+	_, out, err = setBrokerSettingHandler(b)(t.Context(), nil, SetBrokerSettingInput{ProjectID: "p", Enabled: true})
+	if err != nil || !out.Enabled {
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+	res, _, _ = setBrokerSettingHandler(b)(t.Context(), nil, SetBrokerSettingInput{Enabled: true})
+	if !res.IsError {
+		t.Fatal("no project_id was accepted")
+	}
+}
+
+func TestBrokerSettingTransportFailure(t *testing.T) {
+	b := &stubBroker{err: errors.New("dial tcp: refused")}
+	res, _, err := getBrokerSettingHandler(b)(t.Context(), nil, ProjectInput{ProjectID: "p"})
+	if err != nil || !res.IsError || !strings.Contains(resultText(res), "refused") {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+}
