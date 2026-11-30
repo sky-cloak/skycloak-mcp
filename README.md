@@ -227,7 +227,11 @@ The hosted server and the local binary send the same headers to the Skycloak API
 | `SKYCLOAK_DASHBOARD_URL` | `https://app.skycloak.io` (mints CLI keys and HTTP session keys) |
 | `SKYCLOAK_PUBLIC_URL` | none (derived from each request; set it when the ingress rewrites `Host`) |
 | `SKYCLOAK_BROKER_URL` | none (when set, the one authorization server the metadata names and tokens are verified against; tokens must be issued for the server address and carry a `sides` claim covering Managed Keycloak) |
+| `SKYCLOAK_PLATFORM_ENDPOINT` | none (stdio only; with `SKYCLOAK_PLATFORM_API_KEY`, turns on the Platform tools) |
+| `SKYCLOAK_PLATFORM_API_KEY` | none (a Platform API key, `sk_plt_...`; any other key is refused at startup) |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | Serves OpenAI's plugin-directory verification token at `/.well-known/openai-apps-challenge`. Unset, that path 404s. |
+
+The Platform tools (projects, apps and sign-in settings of the Skycloak Platform) are registered on stdio only when `SKYCLOAK_PLATFORM_ENDPOINT` and `SKYCLOAK_PLATFORM_API_KEY` are both set. With neither set nothing changes; setting only one stops the server with an error naming the missing one. The key is sent as a bearer token and never logged.
 
 Commands: `init` (browser sign-in), `run` (serve), `logout` (remove the stored key). `init` accepts `--workspace <id>`, `--allow-writes`, `--allow-credentials`, and `--ttl-days` (default 90).
 
@@ -245,7 +249,7 @@ make test       # unit tests
 make run        # run on stdio for local testing
 make inspector  # MCP Inspector against the local binary
 make lint       # golangci-lint
-make generate   # regenerate the API client from the OpenAPI spec
+make generate   # regenerate the API clients from their OpenAPI specs
 ```
 
 The API client under `internal/apiclient` is generated from the Skycloak OpenAPI
@@ -253,7 +257,9 @@ specification with [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen).
 
 ## Keeping in sync with the API
 
-The client in `internal/apiclient` is generated from `internal/apiclient/openapi.yaml` with [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen); run `make generate` to refresh it. CI fails if the committed generated code drifts from the spec. Requests are retried on `429`/`5xx` with `Retry-After`-aware backoff.
+The client in `internal/apiclient` is generated from `internal/apiclient/openapi.yaml` with [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen); run `make generate` to refresh it. CI fails if the committed generated code drifts from the spec.
+
+The Platform client in `internal/platformclient` is generated the same way from `internal/platformclient/openapi.yaml`, a trimmed copy of the Platform API spec that keeps only the operations listed in `internal/platformclient/trimspec/operations.txt` and the components they use. To widen it, add an `operationId` there and run `make platform-spec PLATFORM_SPEC=<full openapi.yaml>`. Requests are retried on `429`/`5xx` with `Retry-After`-aware backoff.
 
 ## Distribution
 

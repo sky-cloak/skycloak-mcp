@@ -121,6 +121,7 @@ func advertisedTools(t *testing.T) map[string]*mcp.Tool {
 	t.Helper()
 	s := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, nil)
 	Register(s, stubAPI{}, true, nil)
+	RegisterPlatform(s, stubPlatform{})
 
 	ct, st := mcp.NewInMemoryTransports()
 	ctx := t.Context()

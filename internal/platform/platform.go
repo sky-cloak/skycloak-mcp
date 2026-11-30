@@ -1,0 +1,260 @@
+// Package platform is a thin facade over the generated Skycloak Platform API
+// client (internal/platformclient). It holds the configuration read from the
+// environment and the domain structs the Platform tools consume.
+package platform
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/sky-cloak/skycloak-mcp/internal/platformclient"
+)
+
+// Environment variables that turn the Platform tools on. Both must be set.
+const (
+	EnvEndpoint = "SKYCLOAK_PLATFORM_ENDPOINT"
+	EnvAPIKey   = "SKYCLOAK_PLATFORM_API_KEY"
+)
+
+// KeyPrefix is what every Platform API key starts with.
+const KeyPrefix = "sk_plt_"
+
+// maxPages bounds how many pages a list call follows, so a cursor that never
+// ends cannot keep a tool call running forever.
+const maxPages = 50
+
+// Config is where the Platform API lives and the key to call it with.
+type Config struct {
+	Endpoint string
+	APIKey   string
+}
+
+// String hides the key, so a config that reaches a log line leaks nothing.
+func (c Config) String() string {
+	return fmt.Sprintf("platform.Config{Endpoint: %q, APIKey: <redacted>}", c.Endpoint)
+}
+
+// GoString hides the key from %#v too.
+func (c Config) GoString() string { return c.String() }
+
+// ConfigFromEnv reads the Platform settings. enabled is false, with no error,
+// when neither variable is set. Setting only one, or a key that is not a
+// Platform key, is an error. No error ever contains the key.
+func ConfigFromEnv(getenv func(string) string) (cfg Config, enabled bool, err error) {
+	endpoint := strings.TrimSpace(getenv(EnvEndpoint))
+	key := strings.TrimSpace(getenv(EnvAPIKey))
+	switch {
+	case endpoint == "" && key == "":
+		return Config{}, false, nil
+	case key == "":
+		return Config{}, false, fmt.Errorf("%s is set but %s is not: set both to enable the Platform tools, or neither", EnvEndpoint, EnvAPIKey)
+	case endpoint == "":
+		return Config{}, false, fmt.Errorf("%s is set but %s is not: set both to enable the Platform tools, or neither", EnvAPIKey, EnvEndpoint)
+	case !strings.HasPrefix(key, KeyPrefix):
+		return Config{}, false, fmt.Errorf("%s is not a Platform API key: it must start with %q", EnvAPIKey, KeyPrefix)
+	}
+	if u, perr := url.Parse(endpoint); perr != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return Config{}, false, fmt.Errorf("%s must be an http(s) URL", EnvEndpoint)
+	}
+	return Config{Endpoint: endpoint, APIKey: key}, true, nil
+}
+
+// Client calls the Platform API with one key. That key belongs to one
+// workspace, which is looked up on first use and remembered.
+type Client struct {
+	gen *platformclient.ClientWithResponses
+
+	mu          sync.Mutex
+	workspaceID platformclient.Id
+	resolved    bool
+}
+
+// Option configures a Client.
+type Option func(*options)
+
+type options struct {
+	httpClient *http.Client
+	userAgent  string
+}
+
+// WithHTTPClient overrides the HTTP client (useful in tests).
+func WithHTTPClient(h *http.Client) Option { return func(o *options) { o.httpClient = h } }
+
+// WithUserAgent sets the User-Agent header sent on every request.
+func WithUserAgent(ua string) Option { return func(o *options) { o.userAgent = ua } }
+
+// New builds a Client for cfg.
+func New(cfg Config, opts ...Option) (*Client, error) {
+	o := &options{httpClient: &http.Client{Timeout: 30 * time.Second}}
+	for _, opt := range opts {
+		opt(o)
+	}
+	editor := func(_ context.Context, req *http.Request) error {
+		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+		req.Header.Set("Accept", "application/json")
+		if o.userAgent != "" {
+			req.Header.Set("User-Agent", o.userAgent)
+		}
+		return nil
+	}
+	gen, err := platformclient.NewClientWithResponses(cfg.Endpoint,
+		platformclient.WithHTTPClient(o.httpClient),
+		platformclient.WithRequestEditorFn(editor),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("platform client: invalid endpoint: %w", err)
+	}
+	return &Client{gen: gen}, nil
+}
+
+// APIError is a refusal from the Platform API.
+type APIError struct {
+	StatusCode int
+	// Code is the API's stable reason, such as `not_found`. It may be empty.
+	Code string
+	// Message is the API's sentence for people. It may be empty.
+	Message string
+	// Field names the request field that was refused, when there is one.
+	Field string
+}
+
+func (e *APIError) Error() string {
+	msg := fmt.Sprintf("platform api %d", e.StatusCode)
+	if e.Code != "" {
+		msg += " (" + e.Code + ")"
+	}
+	if e.Field != "" {
+		msg += " on " + e.Field
+	}
+	if e.Message != "" {
+		msg += ": " + e.Message
+	} else if t := http.StatusText(e.StatusCode); t != "" {
+		msg += ": " + t
+	}
+	return msg
+}
+
+// AsAPIError returns the underlying *APIError if err is (or wraps) one.
+func AsAPIError(err error) (*APIError, bool) {
+	var e *APIError
+	if errors.As(err, &e) {
+		return e, true
+	}
+	return nil, false
+}
+
+func statusError(resp *http.Response, body []byte) error {
+	e := &APIError{}
+	if resp != nil {
+		e.StatusCode = resp.StatusCode
+	}
+	var p platformclient.Error
+	if json.Unmarshal(body, &p) == nil {
+		e.Code = p.Code
+		e.Message = p.Message
+		if e.Message == "" {
+			e.Message = p.Detail
+		}
+		if p.Field != nil {
+			e.Field = *p.Field
+		}
+	}
+	return e
+}
+
+// workspace returns the key's workspace, looking it up once. A Platform key
+// sees only its own workspace, so the list has exactly one entry.
+func (c *Client) workspace(ctx context.Context) (platformclient.Id, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.resolved {
+		return c.workspaceID, nil
+	}
+	resp, err := c.gen.WorkspacesListWithResponse(ctx, nil)
+	if err != nil {
+		return platformclient.Id{}, err
+	}
+	if resp.JSON200 == nil {
+		return platformclient.Id{}, statusError(resp.HTTPResponse, resp.Body)
+	}
+	items := resp.JSON200.Items
+	if len(items) != 1 || items[0].Id == nil {
+		return platformclient.Id{}, fmt.Errorf("the Platform API key must see exactly one workspace, it sees %d", len(items))
+	}
+	c.workspaceID, c.resolved = *items[0].Id, true
+	return c.workspaceID, nil
+}
+
+// Project is one project, as the tools show it.
+type Project struct {
+	ID          string `json:"id,omitempty" jsonschema:"the project ID"`
+	Name        string `json:"name,omitempty" jsonschema:"the first label of the project's sign-in address"`
+	DisplayName string `json:"display_name" jsonschema:"the project's name for people"`
+	Region      string `json:"region" jsonschema:"the region the project's users live in"`
+	Environment string `json:"environment,omitempty" jsonschema:"what the project is for: production, staging or development"`
+	State       string `json:"state,omitempty" jsonschema:"whether the project serves sign-in"`
+	Address     string `json:"address,omitempty" jsonschema:"the project's sign-in address"`
+	Issuer      string `json:"issuer,omitempty" jsonschema:"the project's token issuer"`
+}
+
+// ListProjects returns every project in the key's workspace, oldest first.
+func (c *Client) ListProjects(ctx context.Context) ([]Project, error) {
+	ws, err := c.workspace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []Project{}
+	params := &platformclient.ProjectsListParams{}
+	for range maxPages {
+		resp, err := c.gen.ProjectsListWithResponse(ctx, ws, params)
+		if err != nil {
+			return nil, err
+		}
+		if resp.JSON200 == nil {
+			return nil, statusError(resp.HTTPResponse, resp.Body)
+		}
+		for i := range resp.JSON200.Items {
+			out = append(out, projectFromAPI(&resp.JSON200.Items[i]))
+		}
+		next := resp.JSON200.NextCursor
+		if next == nil || *next == "" {
+			return out, nil
+		}
+		params.Cursor = next
+	}
+	return nil, fmt.Errorf("projects list did not end after %d pages", maxPages)
+}
+
+func projectFromAPI(p *platformclient.Project) Project {
+	out := Project{
+		Name:        deref(p.Name),
+		DisplayName: p.DisplayName,
+		Region:      string(p.Region),
+		Address:     deref(p.Address),
+		Issuer:      deref(p.Issuer),
+	}
+	if p.Id != nil {
+		out.ID = p.Id.String()
+	}
+	if p.Environment != nil {
+		out.Environment = string(*p.Environment)
+	}
+	if p.State != nil {
+		out.State = string(*p.State)
+	}
+	return out
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}

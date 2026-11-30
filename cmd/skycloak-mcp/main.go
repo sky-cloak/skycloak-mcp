@@ -39,6 +39,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/sky-cloak/skycloak-mcp/internal/auth"
+	"github.com/sky-cloak/skycloak-mcp/internal/platform"
 	"github.com/sky-cloak/skycloak-mcp/internal/skycloak"
 	"github.com/sky-cloak/skycloak-mcp/internal/tools"
 )
@@ -122,6 +123,12 @@ func runServer(ctx context.Context, args []string) {
 
 	switch *transport {
 	case "stdio":
+		// Checked first, so a misconfigured Platform key stops the server before
+		// any sign-in prompt.
+		platformAPI, err := platformFromEnv(os.Getenv, userAgent)
+		if err != nil {
+			log.Fatalf("platform config: %v", err)
+		}
 		cfg := auth.ConfigFromEnv()
 		apiKey, err := auth.LoadAPIKey(cfg)
 		if errors.Is(err, auth.ErrNoCredential) && term.IsTerminal(int(os.Stdin.Fd())) {
@@ -148,6 +155,7 @@ func runServer(ctx context.Context, args []string) {
 		// Stdio holds one key whose scopes are not enumerable from here, so no
 		// filtering: nil scopes register the whole surface.
 		server := newMCPServer(client, *allowWrites, nil, tools.Workspace{})
+		tools.RegisterPlatform(server, platformAPI)
 		// A client that has finished with us closes the pipe, which arrives as
 		// EOF. That is how a stdio session ends, not a failure, and exiting
 		// nonzero on it makes a clean introspection run look like a crash.
@@ -468,6 +476,22 @@ func readonlyMode(r *http.Request) (bool, error) {
 	default:
 		return false, fmt.Errorf("invalid readonly query parameter %q (want true or false)", raw)
 	}
+}
+
+// platformFromEnv builds the Platform API client when SKYCLOAK_PLATFORM_ENDPOINT
+// and SKYCLOAK_PLATFORM_API_KEY are both set, and returns nil when neither is.
+// Its errors never contain the key.
+func platformFromEnv(getenv func(string) string, userAgent string) (tools.PlatformAPI, error) {
+	cfg, enabled, err := platform.ConfigFromEnv(getenv)
+	if err != nil || !enabled {
+		return nil, err
+	}
+	client, err := platform.New(cfg, platform.WithUserAgent(userAgent))
+	if err != nil {
+		return nil, err
+	}
+	log.Printf("Platform tools enabled against %s", cfg.Endpoint)
+	return client, nil
 }
 
 func getenv(key, def string) string {

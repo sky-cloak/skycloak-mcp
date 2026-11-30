@@ -1,0 +1,94 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/sky-cloak/skycloak-mcp/internal/platform"
+)
+
+type stubPlatform struct {
+	projects []platform.Project
+	err      error
+}
+
+func (s stubPlatform) ListProjects(context.Context) ([]platform.Project, error) {
+	return s.projects, s.err
+}
+
+func platformToolNames(t *testing.T, api PlatformAPI) []string {
+	t.Helper()
+	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
+	RegisterPlatform(s, api)
+	ct, st := mcp.NewInMemoryTransports()
+	ss, err := s.Connect(t.Context(), st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ss.Close() }()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "0"}, nil).Connect(t.Context(), ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cs.Close() }()
+	var names []string
+	for tool, err := range cs.Tools(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, tool.Name)
+	}
+	return names
+}
+
+func TestRegisterPlatformOnlyWhenConfigured(t *testing.T) {
+	if got := platformToolNames(t, nil); len(got) != 0 {
+		t.Fatalf("tools registered with no Platform client: %v", got)
+	}
+	got := platformToolNames(t, stubPlatform{})
+	if len(got) != 1 || got[0] != "skycloak_list_projects" {
+		t.Fatalf("tools = %v, want [skycloak_list_projects]", got)
+	}
+}
+
+func TestListProjectsHandler(t *testing.T) {
+	want := []platform.Project{{ID: "p1", Name: "acme-prod", DisplayName: "Production", Region: "us"}}
+	res, out, err := listProjectsHandler(stubPlatform{projects: want})(t.Context(), nil, NoInput{})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if len(out.Projects) != 1 || out.Projects[0] != want[0] {
+		t.Fatalf("out = %+v", out)
+	}
+	if txt := resultText(res); !strings.Contains(txt, "acme-prod") {
+		t.Fatalf("text = %q", txt)
+	}
+}
+
+func TestListProjectsHandlerRefusal(t *testing.T) {
+	refusal := &platform.APIError{StatusCode: 403, Code: "workspace_suspended", Message: "The workspace is suspended."}
+	res, _, err := listProjectsHandler(stubPlatform{err: refusal})(t.Context(), nil, NoInput{})
+	if err != nil {
+		t.Fatalf("a refusal must be a tool error, not a protocol error: %v", err)
+	}
+	if !res.IsError {
+		t.Fatal("IsError = false")
+	}
+	txt := resultText(res)
+	for _, want := range []string{"403", "workspace_suspended", "The workspace is suspended."} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("text %q lacks %q", txt, want)
+		}
+	}
+}
+
+func TestListProjectsHandlerTransportFailure(t *testing.T) {
+	res, _, err := listProjectsHandler(stubPlatform{err: errors.New("dial tcp: refused")})(t.Context(), nil, NoInput{})
+	if err != nil || !res.IsError || !strings.Contains(resultText(res), "refused") {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+}

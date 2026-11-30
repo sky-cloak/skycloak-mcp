@@ -81,10 +81,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
-      - name: Check the generated API client is in sync with openapi.yaml
+      - name: Check the generated API clients are in sync with their openapi.yaml
         run: |
-          go generate ./internal/apiclient/...
-          git diff --exit-code internal/apiclient
+          make generate
+          git diff --exit-code internal/
 
   server-json:
     name: server.json
