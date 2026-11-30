@@ -91,8 +91,8 @@ func TestStdioPlatformToolsFollowConfig(t *testing.T) {
 	if !slices.Contains(with, "skycloak_list_projects") {
 		t.Fatal("Platform tool missing with Platform config")
 	}
-	if len(with) != len(without)+1 {
-		t.Fatalf("with Platform config: %d tools, want %d (the Managed Keycloak set plus one)", len(with), len(without)+1)
+	if len(with) != len(without)+5 {
+		t.Fatalf("with Platform config: %d tools, want %d (the Managed Keycloak set plus the project and app tools)", len(with), len(without)+5)
 	}
 }
 

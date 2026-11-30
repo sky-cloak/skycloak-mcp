@@ -13,7 +13,35 @@ import (
 
 type stubPlatform struct {
 	projects []platform.Project
+	project  platform.Project
 	err      error
+
+	// what the last create or get was called with
+	gotName, gotRegion, gotID *string
+
+	apps       []platform.App
+	createdApp platform.CreatedApp
+	// set when a project read should fail while the rest works
+	projectErr error
+	// what the last app create was called with
+	gotApp *appCall
+}
+
+func (s stubPlatform) CreateProject(_ context.Context, name, region string) (platform.Project, error) {
+	if s.gotName != nil {
+		*s.gotName, *s.gotRegion = name, region
+	}
+	return s.project, s.err
+}
+
+func (s stubPlatform) GetProject(_ context.Context, id string) (platform.Project, error) {
+	if s.gotID != nil {
+		*s.gotID = id
+	}
+	if s.projectErr != nil {
+		return platform.Project{}, s.projectErr
+	}
+	return s.project, s.err
 }
 
 func (s stubPlatform) ListProjects(context.Context) ([]platform.Project, error) {
@@ -50,8 +78,8 @@ func TestRegisterPlatformOnlyWhenConfigured(t *testing.T) {
 		t.Fatalf("tools registered with no Platform client: %v", got)
 	}
 	got := platformToolNames(t, stubPlatform{})
-	if len(got) != 1 || got[0] != "skycloak_list_projects" {
-		t.Fatalf("tools = %v, want [skycloak_list_projects]", got)
+	if len(got) != 5 {
+		t.Fatalf("tools = %v, want the project and app tools", got)
 	}
 }
 
@@ -91,4 +119,23 @@ func TestListProjectsHandlerTransportFailure(t *testing.T) {
 	if err != nil || !res.IsError || !strings.Contains(resultText(res), "refused") {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
+}
+
+type appCall struct {
+	projectID, name, clientType string
+	redirectURIs                []string
+}
+
+func (s stubPlatform) ListApps(_ context.Context, id string) ([]platform.App, error) {
+	if s.gotID != nil {
+		*s.gotID = id
+	}
+	return s.apps, s.err
+}
+
+func (s stubPlatform) CreateApp(_ context.Context, id, name, clientType string, uris []string) (platform.CreatedApp, error) {
+	if s.gotApp != nil {
+		*s.gotApp = appCall{id, name, clientType, uris}
+	}
+	return s.createdApp, s.err
 }
