@@ -231,7 +231,7 @@ The hosted server and the local binary send the same headers to the Skycloak API
 | `SKYCLOAK_PLATFORM_API_KEY` | none (a Platform API key, `sk_plt_...`; any other key is refused at startup) |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | Serves OpenAI's plugin-directory verification token at `/.well-known/openai-apps-challenge`. Unset, that path 404s. |
 
-The Platform tools (projects, apps and sign-in settings of the Skycloak Platform) are registered on stdio only when `SKYCLOAK_PLATFORM_ENDPOINT` and `SKYCLOAK_PLATFORM_API_KEY` are both set. With neither set nothing changes; setting only one stops the server with an error naming the missing one. The key is sent as a bearer token and never logged.
+The Platform tools (projects, apps and sign-in settings of the Skycloak Platform) are registered on stdio only when `SKYCLOAK_PLATFORM_ENDPOINT` and `SKYCLOAK_PLATFORM_API_KEY` are both set. With neither set nothing changes; setting only one stops the server with an error naming the missing one. The key is sent as a bearer token and never logged. They are `list_projects`, `create_project` (a name and a region, `us` or `eu`, which cannot change later) and `get_project`, which returns the project's sign-in address and token issuer.
 
 Commands: `init` (browser sign-in), `run` (serve), `logout` (remove the stored key). `init` accepts `--workspace <id>`, `--allow-writes`, `--allow-credentials`, and `--ttl-days` (default 90).
 

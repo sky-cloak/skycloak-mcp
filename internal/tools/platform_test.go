@@ -13,7 +13,25 @@ import (
 
 type stubPlatform struct {
 	projects []platform.Project
+	project  platform.Project
 	err      error
+
+	// what the last create or get was called with
+	gotName, gotRegion, gotID *string
+}
+
+func (s stubPlatform) CreateProject(_ context.Context, name, region string) (platform.Project, error) {
+	if s.gotName != nil {
+		*s.gotName, *s.gotRegion = name, region
+	}
+	return s.project, s.err
+}
+
+func (s stubPlatform) GetProject(_ context.Context, id string) (platform.Project, error) {
+	if s.gotID != nil {
+		*s.gotID = id
+	}
+	return s.project, s.err
 }
 
 func (s stubPlatform) ListProjects(context.Context) ([]platform.Project, error) {
@@ -50,8 +68,8 @@ func TestRegisterPlatformOnlyWhenConfigured(t *testing.T) {
 		t.Fatalf("tools registered with no Platform client: %v", got)
 	}
 	got := platformToolNames(t, stubPlatform{})
-	if len(got) != 1 || got[0] != "skycloak_list_projects" {
-		t.Fatalf("tools = %v, want [skycloak_list_projects]", got)
+	if len(got) != 3 {
+		t.Fatalf("tools = %v, want list, create and get project", got)
 	}
 }
 

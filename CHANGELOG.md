@@ -16,6 +16,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is off unless both of its environment variables are set (see Configuration in the README); a key
   of the wrong kind is refused at startup and never logged. Its client is generated from a trimmed
   spec, and API refusals reach the model as tool errors carrying the status, code and message.
+- `skycloak_create_project` (a name and a region, us or eu) and `skycloak_get_project`, which
+  return the project's sign-in address and token issuer.
 - A second spec sync, `contract-sync`, runs on its own `contract-updated` dispatch event and branch
   and stays off until `CONTRACT_SYNC_ENABLED` is set to `true`. When on, it fetches the spec at the
   notified commit, drops the configured path prefix, checks the result for breaking changes against
