@@ -26,6 +26,10 @@ const (
 	EnvAPIKey   = "SKYCLOAK_PLATFORM_API_KEY"
 )
 
+// DefaultEndpoint is where the Platform API is served when no endpoint is set. The
+// API paths already start with /v1, so the address carries no path.
+const DefaultEndpoint = "https://api.skycloak.io"
+
 // KeyPrefix is what every Platform API key starts with.
 const KeyPrefix = "sk_plt_"
 
@@ -63,16 +67,24 @@ func ConfigFromEnv(getenv func(string) string) (cfg Config, enabled bool, err er
 	case !strings.HasPrefix(key, KeyPrefix):
 		return Config{}, false, fmt.Errorf("%s is not a Platform API key: it must start with %q", EnvAPIKey, KeyPrefix)
 	}
-	u, perr := url.Parse(endpoint)
-	if perr != nil || u.Host == "" {
-		return Config{}, false, fmt.Errorf("%s must be an https URL", EnvEndpoint)
-	}
-	// The key travels as a bearer token, so plain http is allowed only to this
-	// machine, for local testing.
-	if u.Scheme != "https" && (u.Scheme != "http" || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1")) {
-		return Config{}, false, fmt.Errorf("%s must be an https URL (plain http only for localhost or 127.0.0.1)", EnvEndpoint)
+	if err := ValidateEndpoint(endpoint); err != nil {
+		return Config{}, false, err
 	}
 	return Config{Endpoint: endpoint, APIKey: key}, true, nil
+}
+
+// ValidateEndpoint checks the address SKYCLOAK_PLATFORM_ENDPOINT names. A key
+// travels to it as a bearer token, so plain http is allowed only to this
+// machine, for local testing.
+func ValidateEndpoint(endpoint string) error {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("%s must be an https URL", EnvEndpoint)
+	}
+	if u.Scheme != "https" && (u.Scheme != "http" || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1")) {
+		return fmt.Errorf("%s must be an https URL (plain http only for localhost or 127.0.0.1)", EnvEndpoint)
+	}
+	return nil
 }
 
 // Client calls the Platform API with one key. That key belongs to one

@@ -227,13 +227,15 @@ The hosted server and the local binary send the same headers to the Skycloak API
 | `SKYCLOAK_DASHBOARD_URL` | `https://app.skycloak.io` (mints CLI keys and HTTP session keys) |
 | `SKYCLOAK_PUBLIC_URL` | none (derived from each request; set it when the ingress rewrites `Host`) |
 | `SKYCLOAK_BROKER_URL` | none (when set, the one authorization server the metadata names and tokens are verified against; tokens must be issued for the server address and carry a `sides` claim covering Managed Keycloak) |
-| `SKYCLOAK_PLATFORM_ENDPOINT` | none (stdio only; with `SKYCLOAK_PLATFORM_API_KEY`, turns on the project, app and sign-in tools below; must be https, plain http only for localhost or 127.0.0.1) |
-| `SKYCLOAK_PLATFORM_API_KEY` | none (a project API key, `sk_plt_...`; any other kind of key is refused at startup) |
+| `SKYCLOAK_PLATFORM_ENDPOINT` | stdio: none (with `SKYCLOAK_PLATFORM_API_KEY`, turns on the project, app and sign-in tools below). http: `https://api.skycloak.io`, with no path, where callers holding an `sk_plt_` key are served from and logged at startup. Must be https, plain http only for localhost or 127.0.0.1 |
+| `SKYCLOAK_PLATFORM_API_KEY` | none (stdio only: a project API key, `sk_plt_...`; any other kind of key is refused at startup. The http transport never reads it) |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | Serves OpenAI's plugin-directory verification token at `/.well-known/openai-apps-challenge`. Unset, that path 404s. |
 
 ### Project, app and sign-in tools
 
 A second, opt-in group of tools manages projects, their apps and their sign-in providers. It is registered on stdio only when `SKYCLOAK_PLATFORM_ENDPOINT` and `SKYCLOAK_PLATFORM_API_KEY` are both set. With neither set nothing changes; setting only one stops the server with an error naming the missing one. The key is sent as a bearer token and never logged.
+
+On the http transport nothing is configured per server: a caller presenting an `sk_plt_` key, as `Authorization: Bearer` or `API-Key`, is shown these tools, calls the endpoint above with that same key, and sees no Managed Keycloak tool. `sk_sc_` keys, realm access tokens and any other credential are served exactly as before, and are never shown these tools. Write tools still need `--allow-writes`.
 
 | Tool | What it does | Needs `--allow-writes` |
 |---|---|---|
