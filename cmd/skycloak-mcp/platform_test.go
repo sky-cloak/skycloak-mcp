@@ -74,6 +74,18 @@ func stdioToolNames(t *testing.T, bin string, args []string, extraEnv ...string)
 	return names
 }
 
+// newNames returns, sorted, the names in all that are not in base.
+func newNames(all, base []string) []string {
+	var out []string
+	for _, n := range all {
+		if !slices.Contains(base, n) {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func TestStdioPlatformToolsFollowConfig(t *testing.T) {
 	bin := buildBinary(t)
 	platformEnv := []string{
@@ -81,6 +93,8 @@ func TestStdioPlatformToolsFollowConfig(t *testing.T) {
 		"SKYCLOAK_PLATFORM_API_KEY=sk_plt_test_value",
 	}
 	writes := []string{"--allow-writes"}
+	readTools := []string{"skycloak_get_broker_setting", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers"}
+	writeTools := []string{"skycloak_add_google_provider", "skycloak_create_app", "skycloak_delete_provider", "skycloak_set_broker_setting"}
 
 	without := stdioToolNames(t, bin, nil)
 	if slices.Contains(without, "skycloak_list_projects") {
@@ -98,8 +112,8 @@ func TestStdioPlatformToolsFollowConfig(t *testing.T) {
 	if slices.Contains(with, "skycloak_create_app") {
 		t.Fatal("create tool listed without --allow-writes")
 	}
-	if len(with) != len(without)+4 {
-		t.Fatalf("read-only with Platform config: %d tools, want %d (the Managed Keycloak set plus the project, app and broker read tools)", len(with), len(without)+4)
+	if got := newNames(with, without); !slices.Equal(got, readTools) {
+		t.Fatalf("read-only Platform tools: %v, want %v", got, readTools)
 	}
 
 	// With writes, the create tool joins the Managed Keycloak write set.
@@ -108,8 +122,8 @@ func TestStdioPlatformToolsFollowConfig(t *testing.T) {
 	if !slices.Contains(withW, "skycloak_create_app") {
 		t.Fatal("create tool missing with --allow-writes")
 	}
-	if len(withW) != len(withoutW)+8 {
-		t.Fatalf("with writes and Platform config: %d tools, want %d", len(withW), len(withoutW)+8)
+	if got := newNames(withW, withoutW); !slices.Equal(got, slices.Sorted(slices.Values(append(slices.Clone(readTools), writeTools...)))) {
+		t.Fatalf("Platform tools with writes: %v", got)
 	}
 }
 

@@ -25,6 +25,12 @@ func registerBrokerTools(s *mcp.Server, api BrokerAPI, allowWrites bool) {
 		Description: "List the sign-in providers of a project, such as Google. The client secret is never shown.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List providers"},
 	}, listProvidersHandler(api))
+	addTool(s, &mcp.Tool{
+		Name:        "skycloak_get_broker_setting",
+		Description: "Read whether a project's sign-in offers its providers (enabled).",
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get broker setting"},
+	}, getBrokerSettingHandler(api))
+
 	if allowWrites {
 		addTool(s, &mcp.Tool{
 			Name: "skycloak_add_google_provider",
@@ -33,20 +39,11 @@ func registerBrokerTools(s *mcp.Server, api BrokerAPI, allowWrites bool) {
 				"Once it exists the Google button shows on the project's sign-in page; no rule is needed. The secret is stored sealed and is never shown again.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), Title: "Add Google provider"},
 		}, addGoogleProviderHandler(api))
-	}
-	if allowWrites {
 		addTool(s, &mcp.Tool{
 			Name:        "skycloak_delete_provider",
 			Description: "Delete a sign-in provider from a project, and the record of the people who signed in through it. Refused while a rule names the provider. Requires confirm=true.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(true), Title: "Delete provider"},
 		}, deleteProviderHandler(api))
-	}
-	addTool(s, &mcp.Tool{
-		Name:        "skycloak_get_broker_setting",
-		Description: "Read whether a project's sign-in offers its providers (enabled).",
-		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get broker setting"},
-	}, getBrokerSettingHandler(api))
-	if allowWrites {
 		addTool(s, &mcp.Tool{
 			Name:        "skycloak_set_broker_setting",
 			Description: "Turn on or off a project's use of its sign-in providers (enabled). Adding or deleting a provider never changes it.",
