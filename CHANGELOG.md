@@ -22,6 +22,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and redirect URIs). Creating a confidential app returns its client secret once, with a note
   that it is not shown again. The result of `skycloak_create_app` includes a connection template with the issuer,
   client ID and redirect URIs.
+- Google sign-in tools: `skycloak_add_google_provider` adds Google to a project with a client ID
+  and secret and returns the callback address to register at Google, `skycloak_list_providers` and
+  `skycloak_delete_provider` (needs `confirm=true`) manage a project's sign-in providers, and
+  `skycloak_get_broker_setting` and `skycloak_set_broker_setting` read and set whether the
+  project's broker is on (an email-first sign-in page that follows its rules) or off (the password
+  sign-in page). The Google button shows on either page once the provider exists, so adding it
+  needs no setting change. The add, delete and set tools need `--allow-writes`.
 - A second spec sync, `contract-sync`, runs on its own `contract-updated` dispatch event and branch
   and stays off until `CONTRACT_SYNC_ENABLED` is set to `true`. When on, it fetches the spec at the
   notified commit, drops the configured path prefix, checks the result for breaking changes against

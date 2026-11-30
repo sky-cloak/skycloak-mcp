@@ -16,6 +16,9 @@ type stubPlatform struct {
 	projects []platform.Project
 	project  platform.Project
 	err      error
+	// Nil in the registration tests, which never call a broker method; the
+	// broker handlers are tested against a stubBroker of their own.
+	*stubBroker
 
 	// what the last create, get or apps call was made with
 	gotName, gotRegion, gotID *string
@@ -78,20 +81,10 @@ func TestRegisterPlatformOnlyWhenConfigured(t *testing.T) {
 	if got := platformToolNames(t, nil, true); len(got) != 0 {
 		t.Fatalf("tools registered with no Platform client: %v", got)
 	}
-}
-
-func TestRegisterPlatformGatesWrites(t *testing.T) {
-	reads := []string{"skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects"}
-	got := platformToolNames(t, stubPlatform{}, false)
+	got := platformToolNames(t, stubPlatform{}, true)
 	slices.Sort(got)
-	if !slices.Equal(got, reads) {
-		t.Fatalf("without writes: tools = %v, want %v", got, reads)
-	}
-	got = platformToolNames(t, stubPlatform{}, true)
-	slices.Sort(got)
-	want := []string{"skycloak_create_app", "skycloak_create_project", "skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("with writes: tools = %v, want %v", got, want)
+	if !slices.Equal(got, platformWriteTools) {
+		t.Fatalf("tools = %v, want %v", got, platformWriteTools)
 	}
 }
 
@@ -150,4 +143,23 @@ func (s stubPlatform) CreateApp(_ context.Context, id, name, clientType string, 
 		*s.gotApp = appCall{id, name, clientType, uris}
 	}
 	return s.createdApp, s.err
+}
+
+// The tools the second API client registers, sorted, without and with writes.
+var (
+	platformReadTools  = []string{"skycloak_get_broker_setting", "skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers"}
+	platformWriteTools = []string{"skycloak_add_google_provider", "skycloak_create_app", "skycloak_create_project", "skycloak_delete_provider", "skycloak_get_broker_setting", "skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers", "skycloak_set_broker_setting"}
+)
+
+func TestRegisterPlatformGatesWrites(t *testing.T) {
+	for _, tc := range []struct {
+		allowWrites bool
+		want        []string
+	}{{false, platformReadTools}, {true, platformWriteTools}} {
+		got := platformToolNames(t, stubPlatform{}, tc.allowWrites)
+		slices.Sort(got)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("allowWrites=%v: tools = %v, want %v", tc.allowWrites, got, tc.want)
+		}
+	}
 }

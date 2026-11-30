@@ -78,23 +78,26 @@ func stdioToolNames(t *testing.T, bin string, allowWrites bool, extraEnv ...stri
 	return names
 }
 
+// newNames returns, sorted, the names in all that are not in base.
+func newNames(all, base []string) []string {
+	var out []string
+	for _, n := range all {
+		if !slices.Contains(base, n) {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func TestStdioPlatformToolsFollowConfig(t *testing.T) {
 	bin := buildBinary(t)
 	platformEnv := []string{
 		"SKYCLOAK_PLATFORM_ENDPOINT=https://api.example.test",
 		"SKYCLOAK_PLATFORM_API_KEY=sk_plt_test_value",
 	}
-	// added returns the tools in with that are not in base, sorted.
-	added := func(base, with []string) []string {
-		var out []string
-		for _, n := range with {
-			if !slices.Contains(base, n) {
-				out = append(out, n)
-			}
-		}
-		slices.Sort(out)
-		return out
-	}
+	readTools := []string{"skycloak_get_broker_setting", "skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers"}
+	writeTools := []string{"skycloak_add_google_provider", "skycloak_create_app", "skycloak_create_project", "skycloak_delete_provider", "skycloak_set_broker_setting"}
 
 	without := stdioToolNames(t, bin, false)
 	if slices.Contains(without, "skycloak_list_projects") {
@@ -104,17 +107,18 @@ func TestStdioPlatformToolsFollowConfig(t *testing.T) {
 		t.Fatal("Managed Keycloak tools missing")
 	}
 
-	readOnly := stdioToolNames(t, bin, false, platformEnv...)
-	wantRead := []string{"skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects"}
-	if got := added(without, readOnly); !slices.Equal(got, wantRead) {
-		t.Fatalf("without --allow-writes: added tools = %v, want %v", got, wantRead)
+	// Read-only: the read tools show, the write tools do not.
+	with := stdioToolNames(t, bin, false, platformEnv...)
+	if got := newNames(with, without); !slices.Equal(got, readTools) {
+		t.Fatalf("without --allow-writes: added tools = %v, want %v", got, readTools)
 	}
 
-	withoutWrites := stdioToolNames(t, bin, true)
-	writes := stdioToolNames(t, bin, true, platformEnv...)
-	wantWrite := []string{"skycloak_create_app", "skycloak_create_project", "skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects"}
-	if got := added(withoutWrites, writes); !slices.Equal(got, wantWrite) {
-		t.Fatalf("with --allow-writes: added tools = %v, want %v", got, wantWrite)
+	// With writes, the write tools join the Managed Keycloak write set.
+	withoutW := stdioToolNames(t, bin, true)
+	withW := stdioToolNames(t, bin, true, platformEnv...)
+	wantW := slices.Sorted(slices.Values(append(slices.Clone(readTools), writeTools...)))
+	if got := newNames(withW, withoutW); !slices.Equal(got, wantW) {
+		t.Fatalf("with --allow-writes: added tools = %v, want %v", got, wantW)
 	}
 }
 

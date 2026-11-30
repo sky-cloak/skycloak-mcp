@@ -13,6 +13,7 @@ import (
 // PlatformAPI is the subset of the Platform client the Platform tools depend
 // on. It is an interface so handlers can be tested against a stub.
 type PlatformAPI interface {
+	BrokerAPI
 	ListProjects(ctx context.Context) ([]platform.Project, error)
 	CreateProject(ctx context.Context, displayName, region string) (platform.Project, error)
 	GetProject(ctx context.Context, projectID string) (platform.Project, error)
@@ -32,6 +33,7 @@ func RegisterPlatform(s *mcp.Server, api PlatformAPI, allowWrites bool) {
 		Description: "List the projects in the Platform workspace this server's Platform API key belongs to. A project is one isolated sign-in space with its own apps, users and settings, served at its own address in one region.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List projects"},
 	}, listProjectsHandler(api))
+	registerBrokerTools(s, api, allowWrites)
 	registerPlatformProjects(s, api, allowWrites)
 	registerPlatformApps(s, api, allowWrites)
 }
