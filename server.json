@@ -12,7 +12,7 @@
   "websiteUrl": "https://skycloak.io",
   "icons": [
     {
-      "src": "https://skycloak.io/wp-content/themes/skycloak/assets/images/logos/skycloak-mark-512.png",
+      "src": "https://raw.githubusercontent.com/sky-cloak/skycloak-mcp/main/plugins/skycloak/assets/logo.png",
       "mimeType": "image/png",
       "sizes": [
         "512x512"

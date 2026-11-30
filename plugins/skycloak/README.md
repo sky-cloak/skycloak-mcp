@@ -82,15 +82,16 @@ authentication and its tool surface are documented at [skycloak.io/docs/mcp](htt
 ## Directory updates
 
 The Claude and Antigravity listings track `main` and rescan the commits on it, so every release has to leave a
-new `version` on main for the directories to pick the change up. Four manifests carry that version:
+new `version` on main for the directories to pick the change up. Five manifests carry that version:
 
 - [`.claude-plugin/plugin.json`](./.claude-plugin/plugin.json)
 - [`.antigravity-plugin/plugin.json`](./.antigravity-plugin/plugin.json)
 - the [`plugin.json`](../../plugin.json) at the repository root, for Copilot and Agent Plugins
 - the [`.grok-plugin/plugin.json`](../../.grok-plugin/plugin.json) at the repository root, for Grok
+- the [`gemini-extension.json`](../../gemini-extension.json) at the repository root, for Gemini CLI
 
 CI does the bump. When a `v*` tag is pushed, the `sync-plugin-manifests` job in
-[`release.yml`](../../.github/workflows/release.yml) sets all four `version` fields to the tag without its
+[`release.yml`](../../.github/workflows/release.yml) sets all five `version` fields to the tag without its
 leading `v` and commits the result to main. So releasing is enough, and a pull request that changes the plugin,
 a manifest or a skill does not need to touch a version field.
 
