@@ -81,7 +81,12 @@ func (c ConnectionTemplate) Text() string {
 	}
 	fmt.Fprintf(&b, "\nOIDC_CLIENT_ID=%s", id)
 	if len(c.RedirectURIs) > 0 {
-		fmt.Fprintf(&b, "\nOIDC_REDIRECT_URI=%s", strings.Join(c.RedirectURIs, ","))
+		// Libraries expect one redirect URI, so the first is the value and
+		// the rest are listed apart.
+		fmt.Fprintf(&b, "\nOIDC_REDIRECT_URI=%s", c.RedirectURIs[0])
+		if len(c.RedirectURIs) > 1 {
+			fmt.Fprintf(&b, "\n# other redirect URIs: %s", strings.Join(c.RedirectURIs[1:], " "))
+		}
 	}
 	return b.String()
 }
@@ -138,10 +143,14 @@ func createAppHandler(api PlatformAPI) mcp.ToolHandlerFor[CreateAppInput, Create
 		// project read must not turn into a failed result: the template just
 		// has no issuer, and says so.
 		var issuerNote string
-		if p, perr := api.GetProject(ctx, in.ProjectID); perr == nil && p.Issuer != "" {
-			tmpl.Issuer = p.Issuer
-		} else {
+		p, perr := api.GetProject(ctx, in.ProjectID)
+		switch {
+		case perr != nil:
 			issuerNote = "\nThe project's issuer could not be read, get it with skycloak_get_project."
+		case p.Issuer == "":
+			issuerNote = "\nThe project has no issuer yet, get it with skycloak_get_project once it has one."
+		default:
+			tmpl.Issuer = p.Issuer
 		}
 		out := CreateAppOutput{CreatedApp: app, Connection: tmpl}
 		var b strings.Builder

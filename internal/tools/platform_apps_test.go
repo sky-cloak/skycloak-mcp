@@ -75,7 +75,7 @@ func TestCreateAppHandlerShowsSecretOnceAndTemplate(t *testing.T) {
 		"not shown again",
 		"OIDC_ISSUER=https://acme-x1.eu.example.test",
 		"OIDC_CLIENT_ID=client-1",
-		"OIDC_REDIRECT_URI=https://app.example.test/callback,http://localhost:3000/callback",
+		"OIDC_REDIRECT_URI=https://app.example.test/callback\n# other redirect URIs: http://localhost:3000/callback",
 	} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("text %q lacks %q", txt, want)
@@ -173,5 +173,24 @@ func TestConnectionTemplate(t *testing.T) {
 	}
 	if got := (ConnectionTemplate{Issuer: "https://x.test"}).Text(); !strings.Contains(got, "OIDC_CLIENT_ID=<") || strings.Contains(got, "REDIRECT") {
 		t.Fatalf("project-only template = %q", got)
+	}
+}
+
+// A project read that succeeds with no issuer is reported as a missing issuer,
+// not as a failed read.
+func TestCreateAppHandlerSaysIssuerIsMissing(t *testing.T) {
+	api := stubPlatform{
+		createdApp: platform.CreatedApp{App: sampleApp, ClientSecret: "s3cret-value"},
+		project:    platform.Project{ID: "p1", DisplayName: "Acme", Region: "eu"},
+	}
+	res, _, err := createAppHandler(api)(t.Context(), nil, CreateAppInput{
+		ProjectID: "p1", Name: "Web", Type: "confidential", RedirectURIs: sampleApp.RedirectURIs,
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	txt := resultText(res)
+	if !strings.Contains(txt, "has no issuer") || strings.Contains(txt, "could not be read") || strings.Contains(txt, "OIDC_ISSUER") {
+		t.Errorf("text = %q", txt)
 	}
 }
