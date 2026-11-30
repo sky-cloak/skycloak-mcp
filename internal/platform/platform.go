@@ -60,8 +60,14 @@ func ConfigFromEnv(getenv func(string) string) (cfg Config, enabled bool, err er
 	case !strings.HasPrefix(key, KeyPrefix):
 		return Config{}, false, fmt.Errorf("%s is not a Platform API key: it must start with %q", EnvAPIKey, KeyPrefix)
 	}
-	if u, perr := url.Parse(endpoint); perr != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return Config{}, false, fmt.Errorf("%s must be an http(s) URL", EnvEndpoint)
+	u, perr := url.Parse(endpoint)
+	if perr != nil || u.Host == "" {
+		return Config{}, false, fmt.Errorf("%s must be an https URL", EnvEndpoint)
+	}
+	// The key travels as a bearer token, so plain http is allowed only to this
+	// machine, for local testing.
+	if u.Scheme != "https" && (u.Scheme != "http" || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1")) {
+		return Config{}, false, fmt.Errorf("%s must be an https URL (plain http only for localhost or 127.0.0.1)", EnvEndpoint)
 	}
 	return Config{Endpoint: endpoint, APIKey: key}, true, nil
 }

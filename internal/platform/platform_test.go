@@ -33,6 +33,10 @@ func TestConfigFromEnv(t *testing.T) {
 		{name: "only key", vars: map[string]string{EnvAPIKey: testKey}, wantErr: EnvEndpoint},
 		{name: "wrong key kind", vars: map[string]string{EnvEndpoint: "https://api.example.test", EnvAPIKey: "sk_sc_live_abc"}, wantErr: "sk_plt_"},
 		{name: "bad endpoint", vars: map[string]string{EnvEndpoint: "not a url", EnvAPIKey: testKey}, wantErr: EnvEndpoint},
+		{name: "plain http elsewhere", vars: map[string]string{EnvEndpoint: "http://api.example.test", EnvAPIKey: testKey}, wantErr: "https"},
+		{name: "plain http on a lookalike host", vars: map[string]string{EnvEndpoint: "http://localhost.example.test", EnvAPIKey: testKey}, wantErr: "https"},
+		{name: "plain http on localhost", vars: map[string]string{EnvEndpoint: "http://localhost:8080", EnvAPIKey: testKey}, enabled: true},
+		{name: "plain http on loopback", vars: map[string]string{EnvEndpoint: "http://127.0.0.1:8080", EnvAPIKey: testKey}, enabled: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -227,7 +227,7 @@ The hosted server and the local binary send the same headers to the Skycloak API
 | `SKYCLOAK_DASHBOARD_URL` | `https://app.skycloak.io` (mints CLI keys and HTTP session keys) |
 | `SKYCLOAK_PUBLIC_URL` | none (derived from each request; set it when the ingress rewrites `Host`) |
 | `SKYCLOAK_BROKER_URL` | none (when set, the one authorization server the metadata names and tokens are verified against; tokens must be issued for the server address and carry a `sides` claim covering Managed Keycloak) |
-| `SKYCLOAK_PLATFORM_ENDPOINT` | none (stdio only; with `SKYCLOAK_PLATFORM_API_KEY`, turns on the Platform tools) |
+| `SKYCLOAK_PLATFORM_ENDPOINT` | none (stdio only; with `SKYCLOAK_PLATFORM_API_KEY`, turns on the Platform tools; must be https, plain http only for localhost or 127.0.0.1) |
 | `SKYCLOAK_PLATFORM_API_KEY` | none (a Platform API key, `sk_plt_...`; any other key is refused at startup) |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | Serves OpenAI's plugin-directory verification token at `/.well-known/openai-apps-challenge`. Unset, that path 404s. |
 
@@ -257,9 +257,9 @@ specification with [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen).
 
 ## Keeping in sync with the API
 
-The client in `internal/apiclient` is generated from `internal/apiclient/openapi.yaml` with [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen); run `make generate` to refresh it. CI fails if the committed generated code drifts from the spec.
+The client in `internal/apiclient` is generated from `internal/apiclient/openapi.yaml` with [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen); run `make generate` to refresh it. CI fails if the committed generated code drifts from the spec. Its requests are retried on `429`/`5xx` with `Retry-After`-aware backoff.
 
-The Platform client in `internal/platformclient` is generated the same way from `internal/platformclient/openapi.yaml`, a trimmed copy of the Platform API spec that keeps only the operations listed in `internal/platformclient/trimspec/operations.txt` and the components they use. To widen it, add an `operationId` there and run `make platform-spec PLATFORM_SPEC=<full openapi.yaml>`. Requests are retried on `429`/`5xx` with `Retry-After`-aware backoff.
+The Platform client in `internal/platformclient` is generated the same way from `internal/platformclient/openapi.yaml`, a trimmed copy of the Platform API spec that keeps only the operations listed in `internal/platformclient/trimspec/operations.txt` and the components they use. To widen it, add an `operationId` there and run `make platform-spec PLATFORM_SPEC=<full openapi.yaml>`. The Platform client does not retry.
 
 ## Distribution
 
