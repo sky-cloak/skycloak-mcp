@@ -105,14 +105,16 @@ func TestStdioPlatformToolsFollowConfig(t *testing.T) {
 	}
 
 	readOnly := stdioToolNames(t, bin, false, platformEnv...)
-	if got, want := added(without, readOnly), []string{"skycloak_get_project", "skycloak_list_projects"}; !slices.Equal(got, want) {
-		t.Fatalf("without --allow-writes: added tools = %v, want %v", got, want)
+	wantRead := []string{"skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects"}
+	if got := added(without, readOnly); !slices.Equal(got, wantRead) {
+		t.Fatalf("without --allow-writes: added tools = %v, want %v", got, wantRead)
 	}
 
 	withoutWrites := stdioToolNames(t, bin, true)
 	writes := stdioToolNames(t, bin, true, platformEnv...)
-	if got, want := added(withoutWrites, writes), []string{"skycloak_create_project", "skycloak_get_project", "skycloak_list_projects"}; !slices.Equal(got, want) {
-		t.Fatalf("with --allow-writes: added tools = %v, want %v", got, want)
+	wantWrite := []string{"skycloak_create_app", "skycloak_create_project", "skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects"}
+	if got := added(withoutWrites, writes); !slices.Equal(got, wantWrite) {
+		t.Fatalf("with --allow-writes: added tools = %v, want %v", got, wantWrite)
 	}
 }
 

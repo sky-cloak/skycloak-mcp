@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -314,4 +315,102 @@ func (c *Client) GetProject(ctx context.Context, projectID string) (Project, err
 		return Project{}, statusError(resp.HTTPResponse, resp.Body)
 	}
 	return projectFromAPI(resp.JSON200), nil
+}
+
+// App is one app of a project, as the tools show it. It never carries a
+// secret: only a create answers with one, in CreatedApp.
+type App struct {
+	ID           string   `json:"id,omitempty" jsonschema:"the app ID"`
+	Name         string   `json:"name" jsonschema:"the app's name, shown to users on the sign-in page"`
+	ClientID     string   `json:"client_id,omitempty" jsonschema:"the client ID the app sends at sign-in"`
+	Type         string   `json:"type,omitempty" jsonschema:"confidential if the app keeps a client secret, public if it cannot"`
+	Protocol     string   `json:"protocol,omitempty" jsonschema:"how the app signs in: oidc or saml"`
+	RedirectURIs []string `json:"redirect_uris,omitempty" jsonschema:"the addresses users are sent back to after sign-in"`
+}
+
+// CreatedApp is an app as it was just created. ClientSecret is set only for a
+// confidential app, and the API shows it this once.
+type CreatedApp struct {
+	App
+	ClientSecret string `json:"client_secret,omitempty" jsonschema:"the client secret of a confidential app, shown only now"`
+}
+
+// appGrants are the grants a new app may use: the code flow, and refresh
+// tokens so a signed-in user is not sent back to sign in again.
+var appGrants = []platformclient.GrantType{platformclient.AuthorizationCode, platformclient.RefreshToken}
+
+// ListApps returns every app of one project, newest first.
+func (c *Client) ListApps(ctx context.Context, projectID string) ([]App, error) {
+	pid, err := ParseProjectID(projectID)
+	if err != nil {
+		return nil, err
+	}
+	ws, err := c.workspace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []App{}
+	params := &platformclient.AppsListParams{}
+	for range maxPages {
+		resp, err := c.gen.AppsListWithResponse(ctx, ws, pid, params)
+		if err != nil {
+			return nil, err
+		}
+		if resp.JSON200 == nil {
+			return nil, statusError(resp.HTTPResponse, resp.Body)
+		}
+		for i := range resp.JSON200.Items {
+			a := &resp.JSON200.Items[i]
+			out = append(out, appFromAPI(a.Id, a.Name, a.OauthId, string(a.ClientType), a.Protocol, a.RedirectUris))
+		}
+		next := resp.JSON200.NextCursor
+		if next == nil || *next == "" {
+			return out, nil
+		}
+		params.Cursor = next
+	}
+	return nil, fmt.Errorf("apps list did not end after %d pages", maxPages)
+}
+
+// CreateApp adds an OIDC app to a project. clientType is confidential or
+// public; a confidential app comes back with its client secret.
+func (c *Client) CreateApp(ctx context.Context, projectID, name, clientType string, redirectURIs []string) (CreatedApp, error) {
+	pid, err := ParseProjectID(projectID)
+	if err != nil {
+		return CreatedApp{}, err
+	}
+	ws, err := c.workspace(ctx)
+	if err != nil {
+		return CreatedApp{}, err
+	}
+	ct := platformclient.ClientType(clientType)
+	grants := slices.Clone(appGrants)
+	resp, err := c.gen.AppsCreateWithResponse(ctx, ws, pid, platformclient.AppCreate{
+		Name:         name,
+		ClientType:   &ct,
+		GrantTypes:   &grants,
+		RedirectUris: &redirectURIs,
+	})
+	if err != nil {
+		return CreatedApp{}, err
+	}
+	if resp.JSON201 == nil {
+		return CreatedApp{}, statusError(resp.HTTPResponse, resp.Body)
+	}
+	a := resp.JSON201
+	return CreatedApp{
+		App:          appFromAPI(a.Id, a.Name, a.OauthId, string(a.ClientType), a.Protocol, a.RedirectUris),
+		ClientSecret: deref(a.ClientSecret),
+	}, nil
+}
+
+func appFromAPI(id *platformclient.Id, name string, oauthID *string, clientType string, protocol *platformclient.AppProtocol, redirectURIs []string) App {
+	out := App{Name: name, ClientID: deref(oauthID), Type: clientType, RedirectURIs: redirectURIs}
+	if id != nil {
+		out.ID = id.String()
+	}
+	if protocol != nil {
+		out.Protocol = string(*protocol)
+	}
+	return out
 }

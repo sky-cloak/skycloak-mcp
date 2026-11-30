@@ -17,8 +17,15 @@ type stubPlatform struct {
 	project  platform.Project
 	err      error
 
-	// what the last create or get was called with
+	// what the last create, get or apps call was made with
 	gotName, gotRegion, gotID *string
+
+	apps       []platform.App
+	createdApp platform.CreatedApp
+	// set when a project read should fail while the rest works
+	projectErr error
+	// what the last app create was called with
+	gotApp *appCall
 }
 
 func (s stubPlatform) CreateProject(_ context.Context, name, region string) (platform.Project, error) {
@@ -36,6 +43,9 @@ func (s stubPlatform) GetProject(_ context.Context, id string) (platform.Project
 }
 
 func (s stubPlatform) ListProjects(context.Context) ([]platform.Project, error) {
+	if s.projectErr != nil {
+		return nil, s.projectErr
+	}
 	return s.projects, s.err
 }
 
@@ -71,7 +81,7 @@ func TestRegisterPlatformOnlyWhenConfigured(t *testing.T) {
 }
 
 func TestRegisterPlatformGatesWrites(t *testing.T) {
-	reads := []string{"skycloak_get_project", "skycloak_list_projects"}
+	reads := []string{"skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects"}
 	got := platformToolNames(t, stubPlatform{}, false)
 	slices.Sort(got)
 	if !slices.Equal(got, reads) {
@@ -79,7 +89,7 @@ func TestRegisterPlatformGatesWrites(t *testing.T) {
 	}
 	got = platformToolNames(t, stubPlatform{}, true)
 	slices.Sort(got)
-	want := []string{"skycloak_create_project", "skycloak_get_project", "skycloak_list_projects"}
+	want := []string{"skycloak_create_app", "skycloak_create_project", "skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("with writes: tools = %v, want %v", got, want)
 	}
@@ -121,4 +131,23 @@ func TestListProjectsHandlerTransportFailure(t *testing.T) {
 	if err != nil || !res.IsError || !strings.Contains(resultText(res), "refused") {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
+}
+
+type appCall struct {
+	projectID, name, clientType string
+	redirectURIs                []string
+}
+
+func (s stubPlatform) ListApps(_ context.Context, id string) ([]platform.App, error) {
+	if s.gotID != nil {
+		*s.gotID = id
+	}
+	return s.apps, s.err
+}
+
+func (s stubPlatform) CreateApp(_ context.Context, id, name, clientType string, uris []string) (platform.CreatedApp, error) {
+	if s.gotApp != nil {
+		*s.gotApp = appCall{id, name, clientType, uris}
+	}
+	return s.createdApp, s.err
 }

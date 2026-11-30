@@ -16,6 +16,8 @@ type PlatformAPI interface {
 	ListProjects(ctx context.Context) ([]platform.Project, error)
 	CreateProject(ctx context.Context, displayName, region string) (platform.Project, error)
 	GetProject(ctx context.Context, projectID string) (platform.Project, error)
+	ListApps(ctx context.Context, projectID string) ([]platform.App, error)
+	CreateApp(ctx context.Context, projectID, name, clientType string, redirectURIs []string) (platform.CreatedApp, error)
 }
 
 // RegisterPlatform adds the Platform tools. A nil api means the Platform API is
@@ -31,6 +33,7 @@ func RegisterPlatform(s *mcp.Server, api PlatformAPI, allowWrites bool) {
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List projects"},
 	}, listProjectsHandler(api))
 	registerPlatformProjects(s, api, allowWrites)
+	registerPlatformApps(s, api, allowWrites)
 }
 
 // ListProjectsOutput is the structured project list.
