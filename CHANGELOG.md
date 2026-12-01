@@ -6,6 +6,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- The server advertises the tools, prompts and resources capabilities, each with `listChanged`, again next to logging and the skills extension, so clients know the tool list can change and re-fetch it.
+
 ### Changed
 - The hosted server gives the session-key exchange 3 seconds (was 15) and answers a failed exchange at once: 502 reading "Skycloak couldn't start your session, try again" when it hangs, is reset or fails upstream, and 401 with the `WWW-Authenticate` challenge when the exchange refuses the token. A failed exchange is still never cached, and each failure logs its stage and cause. Token verification and the exchange share a 4 second budget, and the limit on an issuer's signing key lookup is now 3 seconds (was 10), so a slow issuer is refused sooner on the existing sign-in too.
 - Discovery of an issuer's signing keys now also checks that the metadata names the configured issuer and an https key set (plain http only for a loopback host), on the existing `/mcp` sign-in as well. An issuer that answered with a mismatched issuer or an http `jwks_uri` before is now refused. When no location answers, the error lists each one and why.

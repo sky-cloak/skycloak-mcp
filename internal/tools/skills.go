@@ -28,10 +28,17 @@ var skillFS embed.FS
 const SkillsExtension = "io.modelcontextprotocol/skills"
 
 // Capabilities returns the capabilities to pass to mcp.NewServer. Setting
-// ServerOptions.Capabilities replaces the SDK's default, so logging is
-// restated here to keep the wire behavior it had before skills existed.
+// ServerOptions.Capabilities replaces the SDK's default, so logging, tools,
+// prompts and resources are restated here to keep the wire behavior the server
+// had before skills existed. Each of the three lists advertises listChanged so
+// a client knows it may be told when the list changes.
 func Capabilities() *mcp.ServerCapabilities {
-	caps := &mcp.ServerCapabilities{Logging: &mcp.LoggingCapabilities{}} //nolint:staticcheck // logging is deprecated protocol-wide, but dropping the advertised capability is its own change, not a side effect of adding skills
+	caps := &mcp.ServerCapabilities{
+		Logging:   &mcp.LoggingCapabilities{}, //nolint:staticcheck // logging is deprecated protocol-wide, but dropping the advertised capability is its own change, not a side effect of adding skills
+		Tools:     &mcp.ToolCapabilities{ListChanged: true},
+		Prompts:   &mcp.PromptCapabilities{ListChanged: true},
+		Resources: &mcp.ResourceCapabilities{ListChanged: true},
+	}
 	caps.AddExtension(SkillsExtension, map[string]any{})
 	return caps
 }

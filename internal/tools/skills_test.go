@@ -331,3 +331,25 @@ func TestSkillScopesCoverTheirTools(t *testing.T) {
 		}
 	}
 }
+
+// Capabilities is set by hand, which replaces the SDK defaults, so the
+// capabilities a client relies on are pinned here: a change in the SDK or a
+// dropped line must fail a test rather than silently stop advertising them.
+func TestCapabilitiesAdvertiseListsAndLogging(t *testing.T) {
+	caps := Capabilities()
+	if caps.Tools == nil || !caps.Tools.ListChanged {
+		t.Errorf("tools = %+v, want listChanged", caps.Tools)
+	}
+	if caps.Prompts == nil || !caps.Prompts.ListChanged {
+		t.Errorf("prompts = %+v, want listChanged", caps.Prompts)
+	}
+	if caps.Resources == nil || !caps.Resources.ListChanged {
+		t.Errorf("resources = %+v, want listChanged", caps.Resources)
+	}
+	if caps.Logging == nil {
+		t.Error("logging capability missing")
+	}
+	if _, ok := caps.Extensions[SkillsExtension]; !ok {
+		t.Error("skills extension missing")
+	}
+}
