@@ -341,3 +341,50 @@ func TestRestorePreviousLookConflict(t *testing.T) {
 		t.Fatalf("text %q", txt)
 	}
 }
+
+// failingLook fails the test if any API method is called.
+type failingLook struct {
+	LookAPI
+	t *testing.T
+}
+
+func (f failingLook) PublishLook(context.Context, string) (platform.Look, error) {
+	f.t.Fatal("PublishLook called without confirm")
+	return platform.Look{}, nil
+}
+
+func (f failingLook) RestorePreviousLook(context.Context, string) (platform.Look, error) {
+	f.t.Fatal("RestorePreviousLook called without confirm")
+	return platform.Look{}, nil
+}
+
+// Publish and restore, with confirm left out or false, refuse without calling the API.
+func TestLiveLookToolsRefuseWithoutConfirm(t *testing.T) {
+	api := failingLook{t: t}
+	for name, h := range map[string]mcp.ToolHandlerFor[ConfirmLookInput, platform.Look]{
+		"publish": publishLookHandler(api),
+		"restore": restorePreviousLookHandler(api),
+	} {
+		for _, in := range []ConfirmLookInput{{ProjectID: "p1"}, {ProjectID: "p1", Confirm: false}} {
+			res, _, err := h(t.Context(), nil, in)
+			if err != nil || !res.IsError || !strings.Contains(resultText(res), "confirm=true") {
+				t.Fatalf("%s: res=%q err=%v", name, resultText(res), err)
+			}
+		}
+	}
+	// Through a server, a call with no confirm argument at all is refused the same way.
+	l := newStubLook()
+	cs := lookSession(t, l)
+	for _, name := range []string{"skycloak_publish_look", "skycloak_restore_previous_look"} {
+		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: map[string]any{"project_id": "p1"}})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !res.IsError {
+			t.Fatalf("%s: no confirm was accepted", name)
+		}
+	}
+	if len(l.calls) != 0 {
+		t.Fatalf("the API was called without confirm: %v", l.calls)
+	}
+}
