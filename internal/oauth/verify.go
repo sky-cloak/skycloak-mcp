@@ -19,6 +19,7 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -354,17 +355,47 @@ func (v *Verifier) refetch(ctx context.Context) error {
 	return err
 }
 
+// discoveryURLs lists where the issuer may publish its metadata: the OIDC
+// document first, then the RFC 8414 authorization server document, which is
+// all an issuer that is not an OpenID provider serves. RFC 8414 puts the
+// well-known segment between the host and the issuer's path, so that form is
+// tried before the one appended to the issuer.
+func discoveryURLs(issuer string) []string {
+	const rfc8414 = "/.well-known/oauth-authorization-server"
+	urls := []string{issuer + "/.well-known/openid-configuration"}
+	if u, err := url.Parse(issuer); err == nil && u.Host != "" {
+		if path := strings.TrimRight(u.Path, "/"); path != "" {
+			inserted := *u
+			inserted.Path = rfc8414 + path
+			inserted.RawPath = ""
+			urls = append(urls, inserted.String())
+		}
+	}
+	return append(urls, issuer+rfc8414)
+}
+
+// discoverJWKSURI reads the issuer's metadata from the first location that
+// answers with a jwks_uri. A failure names the first location tried, which is
+// the one an operator expects to work.
 func (v *Verifier) discoverJWKSURI(ctx context.Context) (string, error) {
-	var doc struct {
-		JWKSURI string `json:"jwks_uri"`
+	var firstErr error
+	for _, u := range discoveryURLs(v.issuer) {
+		var doc struct {
+			JWKSURI string `json:"jwks_uri"`
+		}
+		err := getJSON(ctx, v.hc, u, &doc)
+		if err == nil && doc.JWKSURI == "" {
+			err = errors.New("issuer metadata declares no jwks_uri")
+		}
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		return doc.JWKSURI, nil
 	}
-	if err := getJSON(ctx, v.hc, v.issuer+"/.well-known/openid-configuration", &doc); err != nil {
-		return "", fmt.Errorf("discover issuer metadata: %w", err)
-	}
-	if doc.JWKSURI == "" {
-		return "", errors.New("issuer metadata declares no jwks_uri")
-	}
-	return doc.JWKSURI, nil
+	return "", fmt.Errorf("discover issuer metadata: %w", firstErr)
 }
 
 // jwk is the subset of a JSON Web Key we need. Only RSA keys are supported:
