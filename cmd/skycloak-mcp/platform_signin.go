@@ -97,7 +97,7 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 	endpoint := cfg.platformConfig("").Endpoint
 	verifier := oauth.NewVerifier(cfg.platformIssuer, nil)
 	exchanger := platform.NewExchanger(endpoint, nil)
-	sessions := newSessionManager(cfg.sessionLimit())
+	sessions := newSessionManager(cfg.sessionLimit(), cfg.sessionLimitPerOwner())
 	signInTools := cfg.platformSurface(platform.WithSignIn())
 
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {

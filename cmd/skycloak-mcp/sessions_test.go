@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -288,7 +289,7 @@ func TestSessionIsBoundToItsCredential(t *testing.T) {
 
 // Sessions are capped, and the ones the SDK has closed free their place.
 func TestSessionLimit(t *testing.T) {
-	sessions := newSessionManager(2)
+	sessions := newSessionManager(2, 2)
 	m := httpConfig{endpoint: newFakeUpstream(t).srv.URL, apiVersion: "v1", userAgent: "test", allowWrites: true}
 	surface := m.keySurface()
 
@@ -300,7 +301,7 @@ func TestSessionLimit(t *testing.T) {
 	if _, ok := open("sk_sc_a"); !ok {
 		t.Fatal("first session refused")
 	}
-	if sessions.full() {
+	if !sessions.room(resolvedCredential{apiKey: "sk_sc_b"}.owner()) {
 		t.Fatal("full after one of two sessions")
 	}
 
@@ -308,23 +309,99 @@ func TestSessionLimit(t *testing.T) {
 	now := time.Now()
 	sessions.now = func() time.Time { return now }
 	sessions.mu.Lock()
+	sessions.pending = make(map[*session]struct{})
 	for i := range 2 {
-		sessions.sessions[fmt.Sprint(i)] = &session{created: now}
+		sessions.sessions[fmt.Sprint(i)] = &session{owner: fmt.Sprint("o", i), created: now}
 	}
 	sessions.mu.Unlock()
-	if !sessions.full() {
-		t.Fatal("not full with two live sessions")
+	if sessions.room("key:other") {
+		t.Fatal("room with two live sessions")
 	}
 	if _, ok := open("sk_sc_b"); ok {
 		t.Fatal("a session opened past the limit")
 	}
 
 	now = now.Add(2 * sessionSetupGrace)
-	if sessions.full() {
+	if !sessions.room("key:other") {
 		t.Fatal("still full after the unconnected sessions were abandoned")
 	}
 	if _, ok := open("sk_sc_b"); !ok {
 		t.Fatal("a session was refused with room free")
+	}
+}
+
+// One owner cannot take every place: past its own cap it is refused while
+// another owner still gets a session.
+func TestSessionLimitPerOwner(t *testing.T) {
+	sessions := newSessionManager(10, 2)
+	m := httpConfig{endpoint: newFakeUpstream(t).srv.URL, apiVersion: "v1", userAgent: "test", allowWrites: true}
+	surface := m.keySurface()
+	open := func(key string) bool {
+		c := resolvedCredential{apiKey: key}
+		g := grantOf(c, true)
+		_, ok := sessions.open(c, g, keyServerOptions(g), surface)
+		return ok
+	}
+	if !open("sk_sc_a") || !open("sk_sc_a") {
+		t.Fatal("an owner was refused below its cap")
+	}
+	if open("sk_sc_a") {
+		t.Fatal("an owner opened a session past its cap")
+	}
+	if !open("sk_sc_b") {
+		t.Fatal("another owner was refused while the process had room")
+	}
+}
+
+// Concurrent opens that have not yet been entered under an id still count
+// against the limit.
+func TestSessionLimitHoldsUnderConcurrentOpens(t *testing.T) {
+	sessions := newSessionManager(3, 100)
+	m := httpConfig{endpoint: newFakeUpstream(t).srv.URL, apiVersion: "v1", userAgent: "test", allowWrites: true}
+	surface := m.keySurface()
+	var opened atomic.Int32
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c := resolvedCredential{apiKey: fmt.Sprint("sk_sc_", i)}
+			g := grantOf(c, true)
+			if _, ok := sessions.open(c, g, keyServerOptions(g), surface); ok {
+				opened.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := opened.Load(); got != 3 {
+		t.Fatalf("%d sessions opened with a limit of 3", got)
+	}
+}
+
+// At the owner's cap a new client is told to retry, while another owner is
+// still served.
+func TestInitializeAtOwnerLimitIsUnavailable(t *testing.T) {
+	cfg := httpConfig{endpoint: newFakeUpstream(t).srv.URL, apiVersion: "v1", userAgent: "test", allowWrites: true, maxSessions: 10, maxSessionsPerOwner: 2}
+	ts := httptest.NewServer(newHTTPHandler(cfg))
+	defer ts.Close()
+
+	for range 2 {
+		resp := mcpPost(t, ts.URL, "sk_sc_one", "", initBody)
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("initialize below the owner cap = %d", resp.StatusCode)
+		}
+	}
+	resp := mcpPost(t, ts.URL, "sk_sc_one", "", initBody)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") == "" {
+		t.Fatalf("initialize past the owner cap = %d, want 503 with Retry-After", resp.StatusCode)
+	}
+	resp = mcpPost(t, ts.URL, "sk_sc_two", "", initBody)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("another owner's initialize = %d, want 200", resp.StatusCode)
 	}
 }
 

@@ -39,11 +39,17 @@ import (
 //     A second replica would not know the id either, so the hosted deployment
 //     must route a client to one replica for the life of its session.
 //   - Sessions cost memory, and an API key is not checked upstream before the
-//     session opens, so the number of live sessions is capped and idle ones are
-//     closed.
+//     session opens, so the number of live sessions is capped, both for the
+//     process and for each owner, and idle ones are closed. The per-owner cap
+//     keeps one caller from taking every place; it does not stop a caller that
+//     presents a different unchecked key each time, which the process cap alone
+//     bounds.
 const (
 	// defaultMaxSessions bounds the live sessions in one process.
 	defaultMaxSessions = 1024
+	// defaultMaxSessionsPerOwner bounds the live sessions one owner holds, so a
+	// single caller cannot fill the process limit.
+	defaultMaxSessionsPerOwner = 16
 	// defaultSessionIdleTimeout closes a session that sent no request for this
 	// long. It matches how long an exchanged session key is worth keeping.
 	defaultSessionIdleTimeout = 30 * time.Minute
@@ -70,7 +76,7 @@ func grantOf(c resolvedCredential, allowWrites bool) grant {
 // fingerprint is a digest of the grant. A session whose grant produces another
 // fingerprint gets its tools replaced.
 func (g grant) fingerprint() string {
-	return cacheKey(g.apiKey, g.allowWrites, g.scopes, g.workspace)
+	return grantDigest(g.apiKey, g.allowWrites, g.scopes, g.workspace)
 }
 
 // owner identifies who a session belongs to, without keeping the credential. A
@@ -110,34 +116,44 @@ type registered struct {
 type sessionManager struct {
 	mu       sync.Mutex
 	sessions map[string]*session
+	// pending holds sessions that have taken a place but are not yet entered
+	// under an id, so concurrent opens cannot all pass the limit check.
+	pending  map[*session]struct{}
 	max      int
+	perOwner int
 	now      func() time.Time
 }
 
-func newSessionManager(maxSessions int) *sessionManager {
+func newSessionManager(maxSessions, perOwner int) *sessionManager {
 	return &sessionManager{
 		sessions: make(map[string]*session),
+		pending:  make(map[*session]struct{}),
 		max:      maxSessions,
+		perOwner: perOwner,
 		now:      time.Now,
 	}
 }
 
-// open builds the server for a new session. The session is entered under the id
-// the SDK asks for when it connects the server. ok is false when the process
-// holds too many live sessions.
+// open builds the server for a new session. The session takes its place before
+// the server is built and is entered under the id the SDK asks for when it
+// connects the server. ok is false when the process, or this owner, holds too
+// many live sessions.
 func (m *sessionManager) open(c resolvedCredential, g grant, serverOpts mcp.ServerOptions, s surface) (*mcp.Server, bool) {
+	sess := &session{surface: s, owner: c.owner(), fingerprint: g.fingerprint()}
 	m.mu.Lock()
 	m.pruneLocked()
-	full := len(m.sessions) >= m.max
-	m.mu.Unlock()
-	if full {
+	if !m.roomLocked(sess.owner) {
+		m.mu.Unlock()
 		return nil, false
 	}
+	sess.created = m.now()
+	m.pending[sess] = struct{}{}
+	m.mu.Unlock()
 
-	sess := &session{surface: s, owner: c.owner(), fingerprint: g.fingerprint(), created: m.now()}
 	serverOpts.GetSessionID = func() string {
 		id := rand.Text()
 		m.mu.Lock()
+		delete(m.pending, sess)
 		m.sessions[id] = sess
 		m.mu.Unlock()
 		return id
@@ -149,20 +165,45 @@ func (m *sessionManager) open(c resolvedCredential, g grant, serverOpts mcp.Serv
 	return server, true
 }
 
-// full reports whether no session can be opened now.
-func (m *sessionManager) full() bool {
+// roomLocked reports whether the process and the owner can each take one more
+// session. Pending sessions count.
+func (m *sessionManager) roomLocked(owner string) bool {
+	if len(m.sessions)+len(m.pending) >= m.max {
+		return false
+	}
+	held := 0
+	for _, s := range m.sessions {
+		if s.owner == owner {
+			held++
+		}
+	}
+	for s := range m.pending {
+		if s.owner == owner {
+			held++
+		}
+	}
+	return held < m.perOwner
+}
+
+// room reports whether owner can open a session now.
+func (m *sessionManager) room(owner string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.pruneLocked()
-	return len(m.sessions) >= m.max
+	return m.roomLocked(owner)
 }
 
 // pruneLocked forgets sessions the SDK has closed (an explicit DELETE, or the
-// idle timeout).
+// idle timeout) and pending ones that never got connected.
 func (m *sessionManager) pruneLocked() {
 	for id, s := range m.sessions {
 		if s.closed(m.now()) {
 			delete(m.sessions, id)
+		}
+	}
+	for s := range m.pending {
+		if m.now().Sub(s.created) > sessionSetupGrace {
+			delete(m.pending, s)
 		}
 	}
 }
@@ -186,7 +227,7 @@ func (s *session) closed(now time.Time) bool {
 func (m *sessionManager) admit(w http.ResponseWriter, r *http.Request, c resolvedCredential, g grant) bool {
 	id := r.Header.Get(sessionIDHeader)
 	if id == "" {
-		if r.Method == http.MethodPost && m.full() {
+		if r.Method == http.MethodPost && !m.room(c.owner()) {
 			w.Header().Set("Retry-After", "30")
 			http.Error(w, "too many open sessions, try again shortly", http.StatusServiceUnavailable)
 			return false
@@ -244,13 +285,13 @@ func listRegistered(server *mcp.Server) registered {
 	if err != nil {
 		return registered{}
 	}
-	defer serverSession.Close()
+	defer func() { _ = serverSession.Close() }()
 	client := mcp.NewClient(&mcp.Implementation{Name: "skycloak-mcp-catalog", Version: version}, nil)
 	clientSession, err := client.Connect(ctx, clientTransport, nil)
 	if err != nil {
 		return registered{}
 	}
-	defer clientSession.Close()
+	defer func() { _ = clientSession.Close() }()
 
 	var out registered
 	for t, err := range clientSession.Tools(ctx, nil) {
@@ -275,11 +316,11 @@ func listRegistered(server *mcp.Server) registered {
 	return out
 }
 
-// cacheKey digests a grant. The key is hashed so no credential is ever held
+// grantDigest digests a grant. The key is hashed so no credential is ever held
 // beyond the client that needs it, and the scope set and workspace are part of
 // it because they decide which tools the server carries and what its
 // instructions say.
-func cacheKey(apiKey string, allowWrites bool, scopes tools.Scopes, ws tools.Workspace) string {
+func grantDigest(apiKey string, allowWrites bool, scopes tools.Scopes, ws tools.Workspace) string {
 	sum := sha256.Sum256([]byte(apiKey))
 	wsSum := sha256.Sum256([]byte(ws.ID + "\x00" + ws.Name + "\x00" + ws.Reason))
 	return hex.EncodeToString(sum[:]) + "|" + strconv.FormatBool(allowWrites) + "|" + scopeKey(scopes) + "|" + hex.EncodeToString(wsSum[:8])

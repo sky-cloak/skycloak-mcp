@@ -278,6 +278,9 @@ type httpConfig struct {
 	// maxSessions overrides how many live sessions one handler holds; zero keeps
 	// the default. Tests use it.
 	maxSessions int
+	// maxSessionsPerOwner overrides how many live sessions one owner holds; zero
+	// keeps the default.
+	maxSessionsPerOwner int
 
 	// logger receives the diagnostic lines this transport writes. Nil is the
 	// standard logger, which is what the process uses; a test supplies its own to
@@ -291,6 +294,14 @@ func (c httpConfig) sessionLimit() int {
 		return c.maxSessions
 	}
 	return defaultMaxSessions
+}
+
+// sessionLimitPerOwner is how many live sessions one owner holds in a handler.
+func (c httpConfig) sessionLimitPerOwner() int {
+	if c.maxSessionsPerOwner > 0 {
+		return c.maxSessionsPerOwner
+	}
+	return defaultMaxSessionsPerOwner
 }
 
 // logf writes one diagnostic line. Nothing it is given may be a credential.
@@ -313,7 +324,7 @@ func (c httpConfig) logf(format string, args ...any) {
 // to the credential that opened it, which the SDK cannot do for a custom
 // credential header, and what a restart or a second replica means.
 func newHTTPHandler(cfg httpConfig) http.Handler {
-	sessions := newSessionManager(cfg.sessionLimit())
+	sessions := newSessionManager(cfg.sessionLimit(), cfg.sessionLimitPerOwner())
 	keyTools := cfg.keySurface()
 	bridge := newOAuthBridge(cfg)
 
@@ -384,9 +395,9 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 
 	// Probes cannot present a credential, so health lives outside the auth
 	// wrapper. Both report the same thing: the process is up. There is no
-	// readiness to gate on: the server holds no connection and no state, and a
-	// dependency check here would only turn a Skycloak API blip into a
-	// self-inflicted outage by failing every replica's probe at once.
+	// readiness to gate on: a dependency check here would only turn a Skycloak
+	// API blip into a self-inflicted outage by failing every replica's probe at
+	// once.
 	//
 	// Only the MCP endpoint is credential-gated, and it is registered as exact
 	// patterns rather than a catch-all, so every other path falls through to
