@@ -6,7 +6,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- The server advertises the tools, prompts and resources capabilities, each with `listChanged`, again next to logging and the skills extension.
+
 ### Changed
+- The hosted server keeps an MCP session per client, on `/mcp` and on the project sign-in path, instead of running stateless. When a later request in a session brings another grant (a sign-in or token exchange that now carries other scopes, or `readonly` switched), the session's tools are replaced and the server sends `notifications/tools/list_changed`, so clients fetch the list again. A session is bound to the credential that opened it: another credential presenting its id gets `403`. An unknown session id, such as one from before a restart or a new release, gets `404 session not found` so the client starts a new session. Replicas need a client to reach the same one for the life of its session. Idle sessions are closed after 30 minutes, the server holds at most 1024 sessions, and one caller holds at most 16: past that, the caller's oldest session is closed to make room instead of the request being refused with `503`.
 - The hosted server gives the session-key exchange 3 seconds (was 15) and answers a failed exchange at once: 502 reading "Skycloak couldn't start your session, try again" when it hangs, is reset or fails upstream, and 401 with the `WWW-Authenticate` challenge when the exchange refuses the token. A failed exchange is still never cached, and each failure logs its stage and cause. Token verification and the exchange share a 4 second budget, and the limit on an issuer's signing key lookup is now 3 seconds (was 10), so a slow issuer is refused sooner on the existing sign-in too.
 - Discovery of an issuer's signing keys now also checks that the metadata names the configured issuer and an https key set (plain http only for a loopback host), on the existing `/mcp` sign-in as well. An issuer that answered with a mismatched issuer or an http `jwks_uri` before is now refused. When no location answers, the error lists each one and why.
 - The hosted project path accepts tokens with no `openid` scope and advertises the scopes configured for it (none when unset) instead of the OpenID ones.

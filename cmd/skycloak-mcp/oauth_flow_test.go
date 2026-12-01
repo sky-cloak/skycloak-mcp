@@ -202,7 +202,10 @@ func TestOAuthTokenIsExchangedForASessionKey(t *testing.T) {
 		t.Fatalf("initialize = %d, want 200: %s", resp.StatusCode, truncate(body))
 	}
 
-	resp = mcpPost(t, st.ts.URL, token, "", listClustersBody)
+	id := resp.Header.Get("Mcp-Session-Id")
+	resp = mcpPost(t, st.ts.URL, token, id, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	_ = resp.Body.Close()
+	resp = mcpPost(t, st.ts.URL, token, id, listClustersBody)
 	body, _ = io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -239,11 +242,8 @@ func TestOAuthSessionScopesTailorTheToolList(t *testing.T) {
 			st := newOAuthStack(t, tt.scopes)
 			token := st.realm.token(t, "user-"+tt.name)
 
-			resp := mcpPost(t, st.ts.URL, token, "", initBody)
-			_, _ = io.Copy(io.Discard, resp.Body)
-			_ = resp.Body.Close()
-
-			resp = mcpPost(t, st.ts.URL, token, "", `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
+			id := startSession(t, st.ts.URL, token)
+			resp := mcpPost(t, st.ts.URL, token, id, `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
 			body, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
 
@@ -321,11 +321,8 @@ func TestOAuthRefusesATokenGrantedWithoutOpenIDAndReChallenges(t *testing.T) {
 func TestAPIKeysStillWorkWhenOAuthIsEnabled(t *testing.T) {
 	st := newOAuthStack(t, writeSessionScopes)
 
-	resp := mcpPost(t, st.ts.URL, "sk_sc_direct", "", initBody)
-	_, _ = io.Copy(io.Discard, resp.Body)
-	_ = resp.Body.Close()
-
-	resp = mcpPost(t, st.ts.URL, "sk_sc_direct", "", listClustersBody)
+	id := startSession(t, st.ts.URL, "sk_sc_direct")
+	resp := mcpPost(t, st.ts.URL, "sk_sc_direct", id, listClustersBody)
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -463,10 +460,8 @@ func TestOAuthSessionsAreIsolatedPerSubject(t *testing.T) {
 
 	for _, sub := range []string{"user-a", "user-b"} {
 		token := st.realm.token(t, sub)
-		resp := mcpPost(t, st.ts.URL, token, "", initBody)
-		_, _ = io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
-		resp = mcpPost(t, st.ts.URL, token, "", listClustersBody)
+		id := startSession(t, st.ts.URL, token)
+		resp := mcpPost(t, st.ts.URL, token, id, listClustersBody)
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 	}
@@ -493,13 +488,16 @@ func TestOAuthSessionNamesItsWorkspace(t *testing.T) {
 	resp := mcpPost(t, st.ts.URL, token, "", initBody)
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
+	id := resp.Header.Get("Mcp-Session-Id")
 	for _, want := range []string{`\"Acme\" (ws-1)`, "joined first"} {
 		if !strings.Contains(string(body), want) {
 			t.Fatalf("initialize instructions lack %q: %s", want, truncate(body))
 		}
 	}
 
-	resp = mcpPost(t, st.ts.URL, token, "", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"skycloak_get_workspace","arguments":{}}}`)
+	resp = mcpPost(t, st.ts.URL, token, id, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	_ = resp.Body.Close()
+	resp = mcpPost(t, st.ts.URL, token, id, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"skycloak_get_workspace","arguments":{}}}`)
 	body, _ = io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	for _, want := range []string{"workspace_name", "Acme", "ws-1", "oldest_membership"} {
@@ -512,7 +510,8 @@ func TestOAuthSessionNamesItsWorkspace(t *testing.T) {
 // An API key says nothing about its workspace, so there is no tool to offer.
 func TestAPIKeySessionHasNoWorkspaceTool(t *testing.T) {
 	st := newOAuthStack(t, writeSessionScopes)
-	resp := mcpPost(t, st.ts.URL, "sk_sc_test", "", `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
+	id := startSession(t, st.ts.URL, "sk_sc_test")
+	resp := mcpPost(t, st.ts.URL, "sk_sc_test", id, `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "skycloak_list_clusters") {

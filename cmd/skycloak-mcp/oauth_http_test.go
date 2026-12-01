@@ -262,9 +262,8 @@ func TestBearerIsAlwaysAKeyWhenOAuthIsOff(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	resp := mcpPost(t, ts.URL, "legacy-key-no-prefix", "", initBody)
-	_ = resp.Body.Close()
-	resp = mcpPost(t, ts.URL, "legacy-key-no-prefix", "", listClustersBody)
+	id := startSession(t, ts.URL, "legacy-key-no-prefix")
+	resp := mcpPost(t, ts.URL, "legacy-key-no-prefix", id, listClustersBody)
 	_ = resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
