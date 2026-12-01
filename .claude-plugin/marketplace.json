@@ -1,7 +1,7 @@
 {
   "name": "skycloak-mcp",
   "description": "Claude Code plugin for Skycloak: manage clusters, realms, applications, SSO and users through the hosted Skycloak MCP server.",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "owner": {
     "name": "Skycloak",
     "url": "https://skycloak.io"
