@@ -342,8 +342,10 @@ func TestSessionLimitPerOwner(t *testing.T) {
 		_, ok := sessions.open(c, g, keyServerOptions(g), surface)
 		return ok
 	}
-	if !open("sk_sc_a") || !open("sk_sc_a") {
-		t.Fatal("an owner was refused below its cap")
+	for range 2 {
+		if !open("sk_sc_a") {
+			t.Fatal("an owner was refused below its cap")
+		}
 	}
 	if open("sk_sc_a") {
 		t.Fatal("an owner opened a session past its cap")
