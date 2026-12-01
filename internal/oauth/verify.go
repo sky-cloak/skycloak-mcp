@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -381,11 +382,12 @@ func (v *Verifier) discoverJWKSURI(ctx context.Context) (string, error) {
 	var firstErr error
 	for _, u := range discoveryURLs(v.issuer) {
 		var doc struct {
+			Issuer  string `json:"issuer"`
 			JWKSURI string `json:"jwks_uri"`
 		}
 		err := getJSON(ctx, v.hc, u, &doc)
-		if err == nil && doc.JWKSURI == "" {
-			err = errors.New("issuer metadata declares no jwks_uri")
+		if err == nil {
+			err = checkMetadata(v.issuer, doc.Issuer, doc.JWKSURI)
 		}
 		if err != nil {
 			if firstErr == nil {
@@ -567,4 +569,36 @@ func checkSubjectAndExpiry(claims *brokerClaims) error {
 		return rejected(ReasonNoExpiry, "token carries no expiry")
 	}
 	return nil
+}
+
+// checkMetadata refuses metadata that does not belong to the configured
+// issuer. RFC 8414 requires the document's issuer to equal the issuer it was
+// fetched for, and the key set it points to must travel over https; plain http
+// is accepted only for a loopback host.
+func checkMetadata(want, issuer, jwksURI string) error {
+	if jwksURI == "" {
+		return errors.New("issuer metadata declares no jwks_uri")
+	}
+	if strings.TrimRight(issuer, "/") != want {
+		return errors.New("issuer metadata names a different issuer")
+	}
+	u, err := url.Parse(jwksURI)
+	if err != nil || u.Host == "" {
+		return errors.New("issuer metadata has an invalid jwks_uri")
+	}
+	if u.Scheme == "https" {
+		return nil
+	}
+	if u.Scheme == "http" && isLoopback(u.Hostname()) {
+		return nil
+	}
+	return errors.New("issuer metadata jwks_uri is not https")
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

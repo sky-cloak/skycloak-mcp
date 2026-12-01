@@ -104,3 +104,43 @@ func TestVerifyAudienceWithAnRFC8414OnlyIssuer(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckMetadata(t *testing.T) {
+	const iss = "https://auth.example.test/console"
+	cases := map[string]struct {
+		issuer, jwks string
+		ok           bool
+	}{
+		"exact":              {iss, "https://auth.example.test/jwks.json", true},
+		"trailing slash":     {iss + "/", "https://auth.example.test/jwks.json", true},
+		"different issuer":   {"https://elsewhere.example.test", "https://auth.example.test/jwks.json", false},
+		"missing issuer":     {"", "https://auth.example.test/jwks.json", false},
+		"plain http":         {iss, "http://auth.example.test/jwks.json", false},
+		"loopback http":      {iss, "http://127.0.0.1:8080/jwks.json", true},
+		"localhost http":     {iss, "http://localhost/jwks.json", true},
+		"no jwks_uri":        {iss, "", false},
+		"non http scheme":    {iss, "file:///etc/jwks.json", false},
+		"lookalike loopback": {iss, "http://127.0.0.1.example.com/jwks.json", false},
+	}
+	for name, tc := range cases {
+		err := checkMetadata(iss, tc.issuer, tc.jwks)
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: got %v, want ok=%v", name, err, tc.ok)
+		}
+	}
+}
+
+func TestVerifierRefusesMetadataNamingAnotherIssuer(t *testing.T) {
+	f, issuer := newRFC8414Issuer(t, "")
+	f.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"issuer": "https://elsewhere.example.test", "jwks_uri": issuer + "/jwks.json"})
+	})
+	v := NewVerifier(issuer, f.srv.Client())
+	tok := f.signedClaims(t, "console-1", jwt.MapClaims{
+		"iss": issuer, "sub": "a", "aud": "https://mcp.example.test/platform",
+		"exp": time.Now().Add(time.Minute).Unix(),
+	})
+	if _, err := v.VerifyAudience(context.Background(), tok, []string{"https://mcp.example.test/platform"}); err == nil {
+		t.Fatal("token accepted although the metadata names another issuer")
+	}
+}
