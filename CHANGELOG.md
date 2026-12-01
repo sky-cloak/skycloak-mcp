@@ -7,7 +7,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
-- Token verification finds an issuer's signing keys through its RFC 8414 authorization server metadata when it serves no OpenID configuration, so `SKYCLOAK_PLATFORM_ISSUER` can name an authorization server that is not an OpenID provider. The `/platform` metadata names that issuer, and tokens are still checked offline for signature (RS256), issuer, audience and expiry.
+- Token verification finds an issuer's signing keys through its RFC 8414 authorization server metadata when it serves no OpenID configuration, so the configured issuer can name an authorization server that is not an OpenID provider. The protected resource metadata names that issuer, and tokens are still checked offline for signature (RS256), issuer, audience and expiry.
 - The http transport tells an `sk_plt_` key from an `sk_sc_` key by its prefix. A caller with an `sk_plt_` key, as a bearer or `API-Key`, gets the project, app and sign-in tools against the configured project endpoint (default `https://api.skycloak.io`, logged at startup) using its own key, with write tools behind `--allow-writes`. Every other credential is served as before.
 
 ## [0.21.0] - 2026-11-30
