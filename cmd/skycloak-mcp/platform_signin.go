@@ -27,6 +27,10 @@ const (
 	envPlatformIssuer   = "SKYCLOAK_PLATFORM_ISSUER"
 	envPlatformAudience = "SKYCLOAK_PLATFORM_AUDIENCE"
 	envPlatformScopes   = "SKYCLOAK_PLATFORM_SCOPES"
+
+	// envConsoleIssuer, when set, makes /mcp take sign-ins from the console
+	// issuer only. Unset keeps the earlier sign-in on /mcp.
+	envConsoleIssuer = "SKYCLOAK_CONSOLE_ISSUER"
 )
 
 func (c httpConfig) platformSignInEnabled() bool { return c.platformIssuer != "" }
