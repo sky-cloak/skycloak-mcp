@@ -261,8 +261,21 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_delete_provider` | deletes a sign-in provider; needs `confirm=true` | yes |
 | `skycloak_get_broker_setting` | reads whether the project's broker is on: on, the sign-in page asks for an email first and follows the project's rules; off, it is the password sign-in page | no |
 | `skycloak_set_broker_setting` | turns the broker on or off; the Google button shows either way | yes |
+| `skycloak_get_look` | reads the live look of the project's hosted sign-in page and emails: colors, font, layout, corners, product name, links and logo | no |
+| `skycloak_get_look_draft` | reads the look draft, how many fields differ from the live look, its light and dark colors and how well they read | no |
+| `skycloak_list_look_changes` | lists each draft field that differs from the live look, with both values | no |
+| `skycloak_list_look_presets` | lists the presets a draft can start from: `classic`, `ink`, `paper`, `lagoon` and `bloom` | no |
+| `skycloak_save_look_draft` | changes draft fields (brand color, accent, background and text colors, font, layout, corners, product name, links) and keeps the rest; the logo is not part of the draft | yes |
+| `skycloak_revert_look_field` | sets one draft field back to its live value | yes |
+| `skycloak_discard_look_draft` | drops the draft, so it is the live look again | yes |
+| `skycloak_apply_look_preset` | writes a preset's colors and font into the draft | yes |
+| `skycloak_preview_look` | renders the sign-in page, another hosted page or an email with the draft and returns the HTML; saves nothing, but the API asks for the same access as a change | yes |
+| `skycloak_publish_look` | makes the draft the live look at once; needs `confirm=true`, given only after the person agrees | yes |
+| `skycloak_restore_previous_look` | puts back the look that was live before the last change; needs `confirm=true` | yes |
 
 Every create, add, delete and set tool is registered only when the server starts with `--allow-writes`; without it the group is read-only.
+
+The look tools work on a draft: nothing on the live sign-in page or in the emails changes until `skycloak_publish_look`, which asks for the person's go-ahead as `confirm=true`.
 
 An example flow, asking the assistant in plain words:
 

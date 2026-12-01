@@ -8,6 +8,7 @@ tags:
   - name: Projects
   - name: Apps
   - name: Settings
+  - name: Branding
 paths:
   /v1/workspaces:
     get:
@@ -410,6 +411,838 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AppCreate'
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding:
+    get:
+      operationId: ProjectBranding_read
+      description: Reads a project's branding.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+    put:
+      operationId: ProjectBranding_update
+      description: |-
+        Replaces a project's colors, font, layout, corners, product name and links, keeping its logo:
+        send every field, with `links` empty for none and `productName` left out for none; a
+        `layout` or `corners` left out is the default. A color that is not hex, an unknown font,
+        layout or corner style, a name too long, or a link with no label or with an address that is not
+        `https` answers 400 naming the field in `field`, and changes nothing. A project of another
+        workspace, or a deleted one, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Branding'
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/draft:
+    get:
+      operationId: ProjectBrandingDraft_read
+      description: |-
+        Reads a project's look draft: the look it would have once published, with the number of its
+        fields that differ from the live look in `changeCount`. A project with no draft answers its
+        live look with a `changeCount` of 0. A deleted project may be read. A project of another
+        workspace answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingDraft'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+    put:
+      operationId: ProjectBrandingDraft_save
+      description: |-
+        Saves a project's look draft, replacing the one it had: send every field, as a replacement
+        does, except the accent, background and text colors, which are optional overrides. The live
+        sign-in page and the emails do not change until the draft is published. A field a replacement
+        would refuse answers 400 naming it in `field`, and saves nothing. A project of another
+        workspace, or a deleted one, answers 404. `logoUrl` is the live logo.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingDraft'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BrandingDraftInput'
+    delete:
+      operationId: ProjectBrandingDraft_discard
+      description: |-
+        Discards a project's look draft, so its draft is the live look again, and answers it with a
+        `changeCount` of 0. A project of another workspace, or a deleted one, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingDraft'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/draft/changes:
+    get:
+      operationId: ProjectBrandingChanges_list
+      description: |-
+        Lists each field of the draft that differs from the live look, with both values, and their
+        count. Fields come in the order `primaryColor`, `accentColor`, `backgroundColor`,
+        `textColor`, `font`, `productName` and `links`. A project with no draft has no change.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingChanges'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/draft/revert:
+    post:
+      operationId: ProjectBrandingDraft_revert
+      description: |-
+        Sets one field of the draft back to its live value and answers the draft. An unknown field
+        answers 400 naming `field`. A project with no draft has nothing to revert. A project of
+        another workspace, or a deleted one, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingDraft'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BrandingRevert'
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/presets:
+    get:
+      operationId: ProjectBrandingPresets_list
+      description: |-
+        Lists the five presets, `classic`, `ink`, `paper`, `lagoon` and `bloom`, in that order, each
+        with the brand color, the accent, background and text colors and the font it sets. A project
+        of another workspace, or a deleted one, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingPresets'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/presets/apply:
+    post:
+      operationId: ProjectBrandingPresets_apply
+      description: |-
+        Writes a preset's colors and font into the project's look draft, over the draft it has or
+        the live look when it has none, and answers the draft. The logo, the product name and the
+        links stay as they are, and the live sign-in page and the emails do not change until the
+        draft is published. An unknown `presetId` answers 400 naming it in `field`. A project of
+        another workspace, or a deleted one, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingDraft'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BrandingPresetApply'
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/preview:
+    post:
+      operationId: ProjectBranding_preview
+      description: |-
+        Renders a project's hosted pages or one of its emails with draft branding and saves nothing,
+        so the console can show a change before it is saved. The API renders it in memory
+        from the hosted templates, with the email copy the engine and the API send and the project's
+        current logo: the draft's `logoUrl` is ignored, as a replacement ignores it. A draft a
+        replacement would refuse answers 400 naming the field. When the render fails or takes too long
+        the preview answers `503 engine_unavailable`. A project of another workspace, or a deleted one, answers 404. The
+        answer is a whole HTML document, sent with a policy that sandboxes it: show it in a
+        sandboxed frame, never in the console's own page. The optional `scheme` draws it light or dark
+        whatever the device is in, and the optional `locale` picks its language: only `en` is
+        available for now. A `scheme` or `locale` that is not listed answers 400 naming it.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 'The rendered page or email: one HTML document.'
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The preview could not be rendered. Nothing was saved.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BrandingPreview'
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/publish:
+    post:
+      operationId: ProjectBranding_publish
+      description: |-
+        Makes the draft the live look at once, on the hosted sign-in page and in the emails, and
+        keeps the look it replaces for a restore. The draft is then the live look again. A project
+        with no draft, or a draft that changes nothing, keeps its live look and its previous one.
+        Answers the live branding. A project of another workspace, or a deleted one, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/restore:
+    post:
+      operationId: ProjectBranding_restorePrevious
+      description: |-
+        Puts back the look that was live before the last publish, restore or replacement, and keeps
+        the look it replaces in its place, so a second restore returns to where it began. The draft
+        stays as it is. Goes one step back only. Answers the live branding. A project that never
+        replaced its look answers 409. A project of another workspace, or a deleted one, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The request clashes with the current state, for example a name already taken.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
   /v1/workspaces/{workspaceId}/projects/{projectId}/broker/providers:
     get:
       operationId: BrokerProviders_list
@@ -1286,6 +2119,408 @@ components:
           description: The client secret, absent for a public app. It is never shown again.
           readOnly: true
       description: An app with its client secret, answered only when it is created or its secret rotated.
+    Branding:
+      type: object
+      required:
+        - primaryColor
+        - accentColor
+        - backgroundColor
+        - textColor
+        - font
+        - layout
+        - corners
+        - links
+        - updatedAt
+      properties:
+        logoUrl:
+          type: string
+          format: uri
+          description: |-
+            The address the project's uploaded logo is served on, on the project's own sign-in address;
+            absent when it has none. Only the logo upload sets it, and a replacement of the branding
+            keeps it.
+          readOnly: true
+        primaryColor:
+          type: string
+          pattern: ^#[0-9a-fA-F]{6}$
+          description: 'The color of buttons and links, as `#` and six hex digits: `#1d64f2` by default.'
+        accentColor:
+          type: string
+          pattern: ^#[0-9a-fA-F]{6}$
+          description: 'The color of highlights and focus rings, as `#` and six hex digits: `#1d64f2` by default.'
+        backgroundColor:
+          type: string
+          pattern: ^#[0-9a-fA-F]{6}$
+          description: "The page's background color, as `#` and six hex digits: `#ffffff` by default."
+        textColor:
+          type: string
+          pattern: ^#[0-9a-fA-F]{6}$
+          description: 'The color of text, as `#` and six hex digits: `#18181b` by default.'
+        font:
+          allOf:
+            - $ref: '#/components/schemas/Font'
+          description: '`system` by default.'
+        layout:
+          allOf:
+            - $ref: '#/components/schemas/BrandingLayout'
+          description: '`card` by default. Left out of a replacement, it is the default.'
+        corners:
+          allOf:
+            - $ref: '#/components/schemas/BrandingCorners'
+          description: '`rounded` by default. Left out of a replacement, it is the default.'
+        productName:
+          type: string
+          maxLength: 60
+          description: |-
+            The name of the project's product, shown on the page and in the emails, at most 60
+            characters; absent by default. Absent, or only spaces, the branding has none.
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/BrandingLink'
+          maxItems: 5
+          description: The links shown at the foot of the page and the emails, at most five; none by default.
+        updatedAt:
+          type: string
+          format: date-time
+          readOnly: true
+      description: |-
+        How a project's hosted sign-in page and its code, reset and invite emails look. A project has
+        one live branding, which a replacement or a published draft sets and the page and the emails show
+        from then on, and may have a draft beside it that shows nowhere until published. A
+        project that never set it has the defaults each field names.
+    BrandingChange:
+      type: object
+      required:
+        - field
+        - live
+        - draft
+      properties:
+        field:
+          $ref: '#/components/schemas/BrandingField'
+        live:
+          nullable: true
+          description: |-
+            The live value: a string, the links for `links`, or null for a `productName` that is not
+            set.
+        draft:
+          description: The draft's value, of the same kind as `live`.
+      description: One field in which the draft differs from the live look.
+    BrandingChanges:
+      type: object
+      required:
+        - changeCount
+        - changes
+      properties:
+        changeCount:
+          type: integer
+          format: int32
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BrandingChange'
+      description: The fields of the draft that differ from the live look.
+    BrandingContrast:
+      type: object
+      required:
+        - mode
+        - foreground
+        - background
+        - ratio
+        - minimum
+        - passes
+      properties:
+        mode:
+          $ref: '#/components/schemas/BrandingPaletteMode'
+        foreground:
+          type: string
+          description: 'The color read: `text`, `link`, `focus`, or `buttonText`, the white or black on a button.'
+        background:
+          type: string
+          description: 'What it is read on: `page`, `card`, `button` or `hover`.'
+        ratio:
+          type: number
+          description: The contrast ratio, from 1 to 21, to two decimals.
+        minimum:
+          type: number
+          description: 'The ratio WCAG 2.1 level AA asks for this pair: 4.5, or 3 for the focus ring.'
+        passes:
+          type: boolean
+          description: Whether `ratio` reaches `minimum`.
+      description: The contrast of one color read on another, and whether it is enough.
+    BrandingCorners:
+      type: string
+      enum:
+        - square
+        - rounded
+        - pill
+      description: |-
+        The corner style of a project's hosted sign-in pages. Each sets a fixed radius for the card,
+        the inputs and the buttons.
+    BrandingDraft:
+      type: object
+      required:
+        - branding
+        - changeCount
+        - palette
+        - contrast
+      properties:
+        branding:
+          allOf:
+            - $ref: '#/components/schemas/Branding'
+          description: |-
+            The draft's fields, or the live look whole when the project has no draft. `logoUrl` is the
+            live logo.
+        changeCount:
+          type: integer
+          format: int32
+          description: How many fields of the draft differ from the live look.
+        palette:
+          allOf:
+            - $ref: '#/components/schemas/BrandingPalette'
+          description: |-
+            The colors the draft gives a sign-in page, derived from its `primaryColor`: a light and a
+            dark palette. `accentColor`, `backgroundColor` and `textColor` replace what the light
+            palette would derive, unless they are the default ones; the accent also seeds the dark link.
+            The hosted page shows the dark palette when the visitor's device is in dark mode.
+        contrast:
+          type: array
+          items:
+            $ref: '#/components/schemas/BrandingContrast'
+          description: |-
+            The contrast of each pair of palette colors read together, light palette first, in a fixed
+            order. A pair that fails shows in the answer and nothing is changed: a published page sets
+            aside an override that does not read.
+      description: A project's look draft, and how far it is from the live look.
+    BrandingDraftInput:
+      type: object
+      required:
+        - primaryColor
+        - font
+        - links
+      properties:
+        primaryColor:
+          type: string
+          pattern: ^#[0-9a-fA-F]{6}$
+          description: 'The brand color, as `#` and six hex digits: `#1d64f2` by default.'
+        accentColor:
+          type: string
+          pattern: ^#[0-9a-fA-F]{6}$
+          description: Replaces the derived color of links and focus rings.
+        backgroundColor:
+          type: string
+          pattern: ^#[0-9a-fA-F]{6}$
+          description: Replaces the derived page and card color of the light palette.
+        textColor:
+          type: string
+          pattern: ^#[0-9a-fA-F]{6}$
+          description: Replaces the derived text color of the light palette.
+        font:
+          allOf:
+            - $ref: '#/components/schemas/Font'
+          description: '`system` by default.'
+        layout:
+          allOf:
+            - $ref: '#/components/schemas/BrandingLayout'
+          description: '`card` by default; left out, it is the default.'
+        corners:
+          allOf:
+            - $ref: '#/components/schemas/BrandingCorners'
+          description: '`rounded` by default; left out, it is the default.'
+        productName:
+          type: string
+          maxLength: 60
+          description: As for a replacement.
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/BrandingLink'
+          maxItems: 5
+          description: As for a replacement.
+      description: |-
+        A look a draft is saved from: a branding whose accent, background and text colors are
+        optional overrides. One left out is the default, which counts as no override, so a draft with
+        only a brand color has its other colors derived from it. `logoUrl` and `updatedAt`, which a
+        branding read from the API carries, may be sent back and are ignored.
+    BrandingField:
+      type: string
+      enum:
+        - primaryColor
+        - accentColor
+        - backgroundColor
+        - textColor
+        - font
+        - productName
+        - links
+        - layout
+        - corners
+      description: The fields of a look a draft can differ in.
+    BrandingLayout:
+      type: string
+      enum:
+        - card
+        - split
+        - full
+      description: The shape of a project's hosted sign-in pages.
+    BrandingLink:
+      type: object
+      required:
+        - label
+        - url
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 40
+          description: The link's text, from 1 to 40 characters.
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: 'Where it leads: an `https` address of at most 2048 characters, with no user or password.'
+      description: A link at the foot of a project's hosted page and emails, such as its terms or its support.
+    BrandingPalette:
+      type: object
+      required:
+        - light
+        - dark
+      properties:
+        light:
+          $ref: '#/components/schemas/BrandingPaletteColors'
+        dark:
+          $ref: '#/components/schemas/BrandingPaletteColors'
+      description: The colors of a look in both modes.
+    BrandingPaletteColors:
+      type: object
+      required:
+        - page
+        - card
+        - text
+        - button
+        - hover
+        - link
+        - focus
+      properties:
+        page:
+          type: string
+          description: The page behind everything.
+        card:
+          type: string
+          description: The card the sign-in form sits on.
+        text:
+          type: string
+          description: The color of text.
+        button:
+          type: string
+          description: The fill of buttons.
+        hover:
+          type: string
+          description: The fill of a button under the pointer.
+        link:
+          type: string
+          description: The color of links.
+        focus:
+          type: string
+          description: The color of the focus ring.
+      description: One mode's seven colors, each as `#` and six hex digits.
+    BrandingPaletteMode:
+      type: string
+      enum:
+        - light
+        - dark
+      description: The mode of a palette.
+    BrandingPreset:
+      type: object
+      required:
+        - id
+        - name
+        - primaryColor
+        - accentColor
+        - backgroundColor
+        - textColor
+        - font
+      properties:
+        id:
+          allOf:
+            - $ref: '#/components/schemas/BrandingPresetId'
+          description: "The preset's name in calls: `classic`, `ink`, `paper`, `lagoon` or `bloom`."
+        name:
+          type: string
+          description: The preset's name for people to read.
+        primaryColor:
+          type: string
+          pattern: ^#[0-9a-fA-F]{6}$
+          description: The brand color, as `#` and six hex digits.
+        accentColor:
+          type: string
+          pattern: ^#[0-9a-fA-F]{6}$
+          description: The accent color; the default one when the preset derives it from the brand color.
+        backgroundColor:
+          type: string
+          pattern: ^#[0-9a-fA-F]{6}$
+          description: The page's background color; the default one when the preset derives it.
+        textColor:
+          type: string
+          pattern: ^#[0-9a-fA-F]{6}$
+          description: The color of text; the default one when the preset derives it.
+        font:
+          $ref: '#/components/schemas/Font'
+      description: A named look a draft can start from.
+    BrandingPresetApply:
+      type: object
+      required:
+        - presetId
+      properties:
+        presetId:
+          $ref: '#/components/schemas/BrandingPresetId'
+      description: The preset to write into the draft.
+    BrandingPresetId:
+      type: string
+      enum:
+        - classic
+        - ink
+        - paper
+        - lagoon
+        - bloom
+      description: The presets a draft can start from.
+    BrandingPresets:
+      type: object
+      required:
+        - presets
+      properties:
+        presets:
+          type: array
+          items:
+            $ref: '#/components/schemas/BrandingPreset'
+      description: The presets, in a fixed order.
+    BrandingPreview:
+      type: object
+      required:
+        - target
+        - branding
+      properties:
+        target:
+          $ref: '#/components/schemas/PreviewTarget'
+        branding:
+          allOf:
+            - $ref: '#/components/schemas/Branding'
+          description: 'The draft: every field a replacement takes, as it takes them.'
+        scheme:
+          allOf:
+            - $ref: '#/components/schemas/PreviewScheme'
+          description: Draws the preview light or dark. Left out, it follows the device, as the hosted page does.
+        locale:
+          type: string
+          description: The language of the preview. Left out, it is `en`, the only one for now.
+      description: 'A preview to render: what, and with which draft branding.'
+    BrandingRevert:
+      type: object
+      required:
+        - field
+      properties:
+        field:
+          $ref: '#/components/schemas/BrandingField'
+      description: The field of the draft to set back to its live value.
     BrokerProvider:
       type: object
       required:
@@ -1486,6 +2721,18 @@ components:
       description: |-
         Why a request failed: an RFC 9457 problem, with `code`, `message` and `field` as its extension
         members.
+    Font:
+      type: string
+      enum:
+        - system
+        - inter
+        - roboto
+        - lato
+        - montserrat
+        - merriweather
+      description: |-
+        The typeface of a project's hosted pages and emails. Each is bundled with the sign-in engine,
+        so the hosted page loads no font from another origin.
     GrantType:
       type: string
       enum:
@@ -1497,6 +2744,23 @@ components:
       type: string
       format: uuid
       description: A resource's identifier, assigned by the platform.
+    PreviewScheme:
+      type: string
+      enum:
+        - light
+        - dark
+      description: The color scheme a preview is drawn in.
+    PreviewTarget:
+      type: string
+      enum:
+        - page
+        - email_code
+        - email_reset
+        - email_invite
+        - sign_up
+        - two_step_code
+        - password_reset
+      description: What a branding preview renders.
     Project:
       type: object
       required:
