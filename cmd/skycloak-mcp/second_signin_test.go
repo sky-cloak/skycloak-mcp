@@ -112,6 +112,7 @@ func newSecondStack(t *testing.T, allowWrites bool) *secondStack {
 		publicURL:        secondResource,
 		platformEndpoint: st.api.srv.URL,
 		platformIssuer:   st.broker.srv.URL,
+		platformScopes:   []string{"projects:read", "projects:write"},
 		logger:           log.New(st.logs, "", 0),
 	}))
 	t.Cleanup(st.ts.Close)
@@ -124,7 +125,7 @@ func (st *secondStack) brokerToken(t *testing.T, mutate func(jwt.MapClaims)) str
 		"iss":   st.broker.srv.URL,
 		"sub":   "person-1",
 		"aud":   secondResource + secondPath,
-		"scope": "openid profile email",
+		"scope": "projects:read projects:write",
 		"exp":   time.Now().Add(time.Hour).Unix(),
 		"iat":   time.Now().Add(-time.Minute).Unix(),
 	}
@@ -216,7 +217,7 @@ func TestSecondPathChallengesForItsOwnMetadata(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = resp.Body.Close()
-		want := `Bearer realm="skycloak-mcp", resource_metadata="` + secondResource + resourceMetadataPath + secondPath + `", scope="openid profile email"`
+		want := `Bearer realm="skycloak-mcp", resource_metadata="` + secondResource + resourceMetadataPath + secondPath + `", scope="projects:read projects:write"`
 		if got := resp.Header.Get("WWW-Authenticate"); resp.StatusCode != http.StatusUnauthorized || got != want {
 			t.Fatalf("%s = %d %q, want 401 %q", path, resp.StatusCode, got, want)
 		}
@@ -234,7 +235,7 @@ func TestSecondPathChallengesForItsOwnMetadata(t *testing.T) {
 	if err := json.Unmarshal(body, &md); err != nil {
 		t.Fatal(err)
 	}
-	if md.Resource != secondResource+secondPath || !slices.Equal(md.AuthorizationServers, []string{st.broker.srv.URL}) || !slices.Contains(md.ScopesSupported, "email") {
+	if md.Resource != secondResource+secondPath || !slices.Equal(md.AuthorizationServers, []string{st.broker.srv.URL}) || !slices.Equal(md.ScopesSupported, []string{"projects:read", "projects:write"}) {
 		t.Fatalf("metadata = %+v", md)
 	}
 }
@@ -418,5 +419,20 @@ func TestSecondPathAcceptsTheConfiguredAudience(t *testing.T) {
 	}
 	if status, _, _ := postStatus(t, ts.URL+secondPath, broker.tokenWithClaims(t, claims(secondResource+secondPath))); status != http.StatusUnauthorized {
 		t.Fatalf("the resource address stood in for the configured audience: %d", status)
+	}
+}
+
+func TestSecondPathChallengeOmitsScopesWhenNoneAreSet(t *testing.T) {
+	broker := newFakeRealm(t)
+	ts := httptest.NewServer(newHTTPHandler(httpConfig{platformIssuer: broker.srv.URL, publicURL: secondResource}))
+	defer ts.Close()
+	resp, err := http.Post(ts.URL+secondPath, "application/json", strings.NewReader(initBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	want := `Bearer realm="skycloak-mcp", resource_metadata="` + secondResource + resourceMetadataPath + secondPath + `"`
+	if got := resp.Header.Get("WWW-Authenticate"); got != want {
+		t.Fatalf("challenge = %q, want %q", got, want)
 	}
 }

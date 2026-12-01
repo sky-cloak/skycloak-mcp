@@ -232,6 +232,7 @@ The hosted server and the local binary send the same headers to the Skycloak API
 | `SKYCLOAK_PLATFORM_ENDPOINT` | stdio: none (with `SKYCLOAK_PLATFORM_API_KEY`, turns on the project, app and sign-in tools below). http: `https://api.skycloak.io`, with no path, where callers holding an `sk_plt_` key are served from and logged at startup. Must be https, plain http only for localhost, 127.0.0.1 or an in-cluster service (a host ending in `.svc.cluster.local`) |
 | `SKYCLOAK_PLATFORM_ISSUER` | none (http only: turns on the signed-in `/platform` address and is the one authorization server its metadata names. Must be https, plain http only for a loopback host. Needs `SKYCLOAK_PUBLIC_URL` or `SKYCLOAK_PLATFORM_AUDIENCE`) |
 | `SKYCLOAK_PLATFORM_AUDIENCE` | `<SKYCLOAK_PUBLIC_URL>/platform` (the `aud` a token on `/platform` must carry; set it to the audience the exchange checks) |
+| `SKYCLOAK_PLATFORM_SCOPES` | none (space separated scopes that `/platform` names in its challenge and metadata; the issuer's tokens need no `openid` scope there) |
 | `SKYCLOAK_PLATFORM_API_KEY` | none (stdio only: a project API key, `sk_plt_...`; any other kind of key is refused at startup. The http transport never reads it) |
 | `OPENAI_APPS_CHALLENGE_TOKEN` | Serves OpenAI's plugin-directory verification token at `/.well-known/openai-apps-challenge`. Unset, that path 404s. |
 

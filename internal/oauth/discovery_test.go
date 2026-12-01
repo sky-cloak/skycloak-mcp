@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -142,5 +143,49 @@ func TestVerifierRefusesMetadataNamingAnotherIssuer(t *testing.T) {
 	})
 	if _, err := v.VerifyAudience(context.Background(), tok, []string{"https://mcp.example.test/platform"}); err == nil {
 		t.Fatal("token accepted although the metadata names another issuer")
+	}
+}
+
+// An issuer that is not an OpenID provider grants its own scopes, so a token
+// without openid is accepted for the audience check but not for a broker token.
+func TestVerifyAudienceDoesNotRequireOpenID(t *testing.T) {
+	f, issuer := newRFC8414Issuer(t, "")
+	v := NewVerifier(issuer, f.srv.Client())
+	const aud = "https://mcp.example.test/platform"
+	token := f.signedClaims(t, "console-1", jwt.MapClaims{
+		"iss": issuer, "sub": "acct-1", "aud": aud, "scope": "projects:read projects:write",
+		"exp": time.Now().Add(10 * time.Minute).Unix(),
+	})
+	if _, err := v.VerifyAudience(context.Background(), token, []string{aud}); err != nil {
+		t.Fatalf("console-style scope refused: %v", err)
+	}
+	_, err := v.VerifyBroker(context.Background(), token, []string{aud})
+	var ve *VerifyError
+	if !errors.As(err, &ve) || ve.Reason != ReasonNoOpenIDScope {
+		t.Fatalf("broker token without openid: got %v, want reason %s", err, ReasonNoOpenIDScope)
+	}
+}
+
+// The OpenID document behind an existing sign-in is held to the same checks as
+// the RFC 8414 one: its issuer must match and its key set must be https.
+func TestDiscoveryRefusesOpenIDMetadataOfAnotherIssuer(t *testing.T) {
+	mux := http.NewServeMux()
+	var base string
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"issuer": "https://elsewhere.example.test", "jwks_uri": base + "/jwks.json"})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	base = srv.URL
+	v := NewVerifier(base, srv.Client())
+	_, err := v.discoverJWKSURI(context.Background())
+	if err == nil {
+		t.Fatal("metadata of another issuer was accepted")
+	}
+	// Every location tried is named, not only the first.
+	for _, want := range []string{"/.well-known/openid-configuration", "/.well-known/oauth-authorization-server", "a different issuer"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %q", err, want)
+		}
 	}
 }

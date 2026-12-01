@@ -207,7 +207,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	if claims.ExpiresAt == nil {
 		return nil, rejected(ReasonNoExpiry, "token carries no expiry")
 	}
-	if err := checkAccessGrant(claims.Type, claims.Scope); err != nil {
+	if err := checkAccessGrant(claims.Type, claims.Scope, true); err != nil {
 		return nil, err
 	}
 	return &Claims{Subject: claims.Subject}, nil
@@ -215,7 +215,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 
 // checkAccessGrant refuses a token that is not an access token or was granted
 // without openid. Realm and broker tokens share it.
-func checkAccessGrant(typ string, scope *string) error {
+func checkAccessGrant(typ string, scope *string, requireOpenID bool) error {
 	// The realm signs more than access tokens, and they share an issuer and a
 	// signing key. An ID token in particular is handed to browser front-ends and
 	// handled far more loosely, so accepting one would let anything that can read
@@ -239,7 +239,7 @@ func checkAccessGrant(typ string, scope *string) error {
 	//
 	// Absence of the claim is allowed, for the same reason `typ` is: it is not
 	// part of the OAuth core, and no sign-in should hinge on a realm setting.
-	if scope != nil && !slices.Contains(strings.Fields(*scope), "openid") {
+	if requireOpenID && scope != nil && !slices.Contains(strings.Fields(*scope), "openid") {
 		return rejected(ReasonNoOpenIDScope, "token was granted without the openid scope")
 	}
 	return nil
@@ -376,10 +376,10 @@ func discoveryURLs(issuer string) []string {
 }
 
 // discoverJWKSURI reads the issuer's metadata from the first location that
-// answers with a jwks_uri. A failure names the first location tried, which is
-// the one an operator expects to work.
+// answers with a jwks_uri. When none does, the error names every location
+// tried and why it was refused.
 func (v *Verifier) discoverJWKSURI(ctx context.Context) (string, error) {
-	var firstErr error
+	var errs []error
 	for _, u := range discoveryURLs(v.issuer) {
 		var doc struct {
 			Issuer  string `json:"issuer"`
@@ -390,14 +390,12 @@ func (v *Verifier) discoverJWKSURI(ctx context.Context) (string, error) {
 			err = checkMetadata(v.issuer, doc.Issuer, doc.JWKSURI)
 		}
 		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
+			errs = append(errs, fmt.Errorf("%s: %w", u, err))
 			continue
 		}
 		return doc.JWKSURI, nil
 	}
-	return "", fmt.Errorf("discover issuer metadata: %w", firstErr)
+	return "", fmt.Errorf("discover issuer metadata: %w", errors.Join(errs...))
 }
 
 // jwk is the subset of a JSON Web Key we need. Only RSA keys are supported:
@@ -507,7 +505,7 @@ type brokerClaims struct {
 // also carry the `sides` claim, which the server reads and never decides: a
 // token without it did not come through the broker's rules.
 func (v *Verifier) VerifyBroker(ctx context.Context, raw string, audiences []string) (*Claims, error) {
-	claims, err := v.verifyIssuedFor(ctx, raw, audiences)
+	claims, err := v.verifyIssuedFor(ctx, raw, audiences, true)
 	if err != nil {
 		return nil, err
 	}
@@ -526,7 +524,7 @@ func (v *Verifier) VerifyBroker(ctx context.Context, raw string, audiences []str
 // nothing else, so a token is accepted or refused offline once the keys are
 // held.
 func (v *Verifier) VerifyAudience(ctx context.Context, raw string, audiences []string) (*Claims, error) {
-	claims, err := v.verifyIssuedFor(ctx, raw, audiences)
+	claims, err := v.verifyIssuedFor(ctx, raw, audiences, false)
 	if err != nil {
 		return nil, err
 	}
@@ -536,8 +534,10 @@ func (v *Verifier) VerifyAudience(ctx context.Context, raw string, audiences []s
 	return &Claims{Subject: claims.Subject}, nil
 }
 
-// verifyIssuedFor runs the checks VerifyBroker and VerifyAudience share.
-func (v *Verifier) verifyIssuedFor(ctx context.Context, raw string, audiences []string) (*brokerClaims, error) {
+// verifyIssuedFor runs the checks VerifyBroker and VerifyAudience share. Only a
+// broker token must carry openid; an issuer that is not an OpenID provider
+// grants its own scopes.
+func (v *Verifier) verifyIssuedFor(ctx context.Context, raw string, audiences []string, requireOpenID bool) (*brokerClaims, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, rejected(ReasonEmptyToken, "empty bearer token")
 	}
@@ -555,7 +555,7 @@ func (v *Verifier) verifyIssuedFor(ctx context.Context, raw string, audiences []
 	}) {
 		return nil, rejected(ReasonWrongAudience, "token was not issued for this server")
 	}
-	if err := checkAccessGrant(claims.Type, claims.Scope); err != nil {
+	if err := checkAccessGrant(claims.Type, claims.Scope, requireOpenID); err != nil {
 		return nil, err
 	}
 	return &claims, nil
