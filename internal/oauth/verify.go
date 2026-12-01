@@ -132,7 +132,7 @@ const minRSAModulusBits = 2048
 
 // discoveryTimeout bounds the calls to the realm. They sit in the request path,
 // so a hanging Keycloak must not hold the caller open.
-const discoveryTimeout = 10 * time.Second
+const discoveryTimeout = 3 * time.Second
 
 // Claims is what the server needs from a verified token: who the caller is.
 // Expiry is enforced during verification rather than returned, because every

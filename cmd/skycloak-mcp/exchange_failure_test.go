@@ -69,11 +69,11 @@ func TestHangingExchangeAnswers502InTime(t *testing.T) {
 	if !strings.Contains(body, exchangeFailureMessage) {
 		t.Fatalf("body %q does not read %q", body, exchangeFailureMessage)
 	}
-	if took >= 4*time.Second {
-		t.Fatalf("answered after %s, want under 4s", took)
+	if took >= 5*time.Second {
+		t.Fatalf("answered after %s, want under the 5s client probe", took)
 	}
-	if got := logs.String(); !strings.Contains(got, "stage=exchange") || !strings.Contains(got, "status=502") {
-		t.Fatalf("log %q does not name the stage and status", got)
+	if got := logs.String(); !strings.Contains(got, "stage=exchange") || !strings.Contains(got, "status=502") || strings.Contains(got, token) {
+		t.Fatalf("log %q must name the stage and status and never carry the token", got)
 	}
 }
 
@@ -134,7 +134,7 @@ func TestRefusedExchangeTokenIsChallenged(t *testing.T) {
 // A failed exchange is not remembered: the next request asks again.
 func TestFailedExchangeIsNotCached(t *testing.T) {
 	var calls atomic.Int32
-	realm, ts, _ := exchangeStack(t, func(w http.ResponseWriter, _ *http.Request) {
+	realm, ts, logs := exchangeStack(t, func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
 		http.Error(w, `{"error":"boom"}`, http.StatusInternalServerError)
 	})
@@ -147,5 +147,8 @@ func TestFailedExchangeIsNotCached(t *testing.T) {
 	}
 	if n := calls.Load(); n != 2 {
 		t.Fatalf("the exchange was tried %d times for 2 requests, want 2", n)
+	}
+	if got := logs.String(); !strings.Contains(got, "stage=exchange") || strings.Contains(got, token) {
+		t.Fatalf("log %q must name the stage and never carry the token", got)
 	}
 }
