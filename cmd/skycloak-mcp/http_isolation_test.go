@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -174,4 +175,53 @@ func truncate(b []byte) string {
 		return string(b[:400]) + "..."
 	}
 	return string(b)
+}
+
+// initialize on the hosted server must advertise the tools, prompts and
+// resources capabilities with listChanged next to logging and the skills
+// extension, and report the release version as the server version.
+func TestHTTPHandlerInitializeAdvertisesCapabilitiesAndVersion(t *testing.T) {
+	upstream := newFakeUpstream(t)
+	ts := httptest.NewServer(newHTTPHandler(httpConfig{
+		endpoint: upstream.srv.URL, apiVersion: "v1", userAgent: "test", allowWrites: true,
+	}))
+	defer ts.Close()
+
+	old := version
+	version = "9.9.9"
+	defer func() { version = old }()
+
+	resp := mcpPost(t, ts.URL, "sk_sc_test", "", initBody)
+	raw, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+
+	// The response may be framed as an event stream; take the JSON payload.
+	payload := string(raw)
+	if i := strings.Index(payload, "{"); i >= 0 {
+		payload = payload[i:]
+	}
+	var msg struct {
+		Result struct {
+			Capabilities map[string]json.RawMessage `json:"capabilities"`
+			ServerInfo   struct {
+				Version string `json:"version"`
+			} `json:"serverInfo"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(payload), &msg); err != nil {
+		t.Fatalf("decode initialize result: %v: %s", err, truncate(raw))
+	}
+	for _, name := range []string{"tools", "prompts", "resources"} {
+		if got := string(msg.Result.Capabilities[name]); got != `{"listChanged":true}` {
+			t.Errorf("capabilities.%s = %s, want {\"listChanged\":true}", name, got)
+		}
+	}
+	for _, name := range []string{"logging", "extensions"} {
+		if _, ok := msg.Result.Capabilities[name]; !ok {
+			t.Errorf("capabilities.%s missing", name)
+		}
+	}
+	if msg.Result.ServerInfo.Version != "9.9.9" {
+		t.Errorf("serverInfo.version = %q, want 9.9.9", msg.Result.ServerInfo.Version)
+	}
 }
