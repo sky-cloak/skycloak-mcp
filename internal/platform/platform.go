@@ -361,7 +361,7 @@ type CreatedApp struct {
 
 // appGrants are the grants a new app may use: the code flow, and refresh
 // tokens so a signed-in user is not sent back to sign in again.
-var appGrants = []platformclient.GrantType{platformclient.AuthorizationCode, platformclient.RefreshToken}
+var appGrants = []platformclient.GrantType{platformclient.GrantTypeAuthorizationCode, platformclient.GrantTypeRefreshToken}
 
 // ListApps returns every app of one project, newest first.
 func (c *Client) ListApps(ctx context.Context, projectID string) ([]App, error) {

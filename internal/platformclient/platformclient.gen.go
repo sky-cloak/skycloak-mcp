@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oapi-codegen/nullable"
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
@@ -28,6 +29,48 @@ const (
 	AppProtocolSaml AppProtocol = "saml"
 )
 
+// Defines values for BrandingCorners.
+const (
+	BrandingCornersPill    BrandingCorners = "pill"
+	BrandingCornersRounded BrandingCorners = "rounded"
+	BrandingCornersSquare  BrandingCorners = "square"
+)
+
+// Defines values for BrandingField.
+const (
+	BrandingFieldAccentColor     BrandingField = "accentColor"
+	BrandingFieldBackgroundColor BrandingField = "backgroundColor"
+	BrandingFieldCorners         BrandingField = "corners"
+	BrandingFieldFont            BrandingField = "font"
+	BrandingFieldLayout          BrandingField = "layout"
+	BrandingFieldLinks           BrandingField = "links"
+	BrandingFieldPrimaryColor    BrandingField = "primaryColor"
+	BrandingFieldProductName     BrandingField = "productName"
+	BrandingFieldTextColor       BrandingField = "textColor"
+)
+
+// Defines values for BrandingLayout.
+const (
+	BrandingLayoutCard  BrandingLayout = "card"
+	BrandingLayoutFull  BrandingLayout = "full"
+	BrandingLayoutSplit BrandingLayout = "split"
+)
+
+// Defines values for BrandingPaletteMode.
+const (
+	BrandingPaletteModeDark  BrandingPaletteMode = "dark"
+	BrandingPaletteModeLight BrandingPaletteMode = "light"
+)
+
+// Defines values for BrandingPresetId.
+const (
+	BrandingPresetIdBloom   BrandingPresetId = "bloom"
+	BrandingPresetIdClassic BrandingPresetId = "classic"
+	BrandingPresetIdInk     BrandingPresetId = "ink"
+	BrandingPresetIdLagoon  BrandingPresetId = "lagoon"
+	BrandingPresetIdPaper   BrandingPresetId = "paper"
+)
+
 // Defines values for BrokerProviderType.
 const (
 	BrokerProviderTypeGithub BrokerProviderType = "github"
@@ -37,22 +80,49 @@ const (
 
 // Defines values for ClientType.
 const (
-	Confidential ClientType = "confidential"
-	Public       ClientType = "public"
+	ClientTypeConfidential ClientType = "confidential"
+	ClientTypePublic       ClientType = "public"
 )
 
 // Defines values for Environment.
 const (
-	Development Environment = "development"
-	Production  Environment = "production"
-	Staging     Environment = "staging"
+	EnvironmentDevelopment Environment = "development"
+	EnvironmentProduction  Environment = "production"
+	EnvironmentStaging     Environment = "staging"
+)
+
+// Defines values for Font.
+const (
+	FontInter        Font = "inter"
+	FontLato         Font = "lato"
+	FontMerriweather Font = "merriweather"
+	FontMontserrat   Font = "montserrat"
+	FontRoboto       Font = "roboto"
+	FontSystem       Font = "system"
 )
 
 // Defines values for GrantType.
 const (
-	AuthorizationCode GrantType = "authorization_code"
-	ClientCredentials GrantType = "client_credentials"
-	RefreshToken      GrantType = "refresh_token"
+	GrantTypeAuthorizationCode GrantType = "authorization_code"
+	GrantTypeClientCredentials GrantType = "client_credentials"
+	GrantTypeRefreshToken      GrantType = "refresh_token"
+)
+
+// Defines values for PreviewScheme.
+const (
+	PreviewSchemeDark  PreviewScheme = "dark"
+	PreviewSchemeLight PreviewScheme = "light"
+)
+
+// Defines values for PreviewTarget.
+const (
+	PreviewTargetEmailCode     PreviewTarget = "email_code"
+	PreviewTargetEmailInvite   PreviewTarget = "email_invite"
+	PreviewTargetEmailReset    PreviewTarget = "email_reset"
+	PreviewTargetPage          PreviewTarget = "page"
+	PreviewTargetPasswordReset PreviewTarget = "password_reset"
+	PreviewTargetSignUp        PreviewTarget = "sign_up"
+	PreviewTargetTwoStepCode   PreviewTarget = "two_step_code"
 )
 
 // Defines values for ProjectState.
@@ -64,15 +134,15 @@ const (
 
 // Defines values for Region.
 const (
-	Eu Region = "eu"
-	Us Region = "us"
+	RegionEu Region = "eu"
+	RegionUs Region = "us"
 )
 
 // Defines values for Role.
 const (
-	Admin  Role = "admin"
-	Owner  Role = "owner"
-	Viewer Role = "viewer"
+	RoleAdmin  Role = "admin"
+	RoleOwner  Role = "owner"
+	RoleViewer Role = "viewer"
 )
 
 // Defines values for SamlProfileField.
@@ -85,9 +155,9 @@ const (
 
 // Defines values for TwoStep.
 const (
-	Off      TwoStep = "off"
-	Optional TwoStep = "optional"
-	Required TwoStep = "required"
+	TwoStepOff      TwoStep = "off"
+	TwoStepOptional TwoStep = "optional"
+	TwoStepRequired TwoStep = "required"
 )
 
 // Defines values for WorkspaceStatus.
@@ -313,6 +383,255 @@ type AppWithSecret struct {
 	RequirePar *bool `json:"requirePar,omitempty"`
 }
 
+// Branding How a project's hosted sign-in page and its code, reset and invite emails look. A project has
+// one live branding, which a replacement or a published draft sets and the page and the emails show
+// from then on, and may have a draft beside it that shows nowhere until published. A
+// project that never set it has the defaults each field names.
+type Branding struct {
+	// AccentColor The color of highlights and focus rings, as `#` and six hex digits: `#1d64f2` by default.
+	AccentColor string `json:"accentColor"`
+
+	// BackgroundColor The page's background color, as `#` and six hex digits: `#ffffff` by default.
+	BackgroundColor string `json:"backgroundColor"`
+
+	// Corners `rounded` by default. Left out of a replacement, it is the default.
+	Corners BrandingCorners `json:"corners"`
+
+	// Font `system` by default.
+	Font Font `json:"font"`
+
+	// Layout `card` by default. Left out of a replacement, it is the default.
+	Layout BrandingLayout `json:"layout"`
+
+	// Links The links shown at the foot of the page and the emails, at most five; none by default.
+	Links []BrandingLink `json:"links"`
+
+	// LogoUrl The address the project's uploaded logo is served on, on the project's own sign-in address;
+	// absent when it has none. Only the logo upload sets it, and a replacement of the branding
+	// keeps it.
+	LogoUrl *string `json:"logoUrl,omitempty"`
+
+	// PrimaryColor The color of buttons and links, as `#` and six hex digits: `#1d64f2` by default.
+	PrimaryColor string `json:"primaryColor"`
+
+	// ProductName The name of the project's product, shown on the page and in the emails, at most 60
+	// characters; absent by default. Absent, or only spaces, the branding has none.
+	ProductName *string `json:"productName,omitempty"`
+
+	// TextColor The color of text, as `#` and six hex digits: `#18181b` by default.
+	TextColor string     `json:"textColor"`
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+}
+
+// BrandingChange One field in which the draft differs from the live look.
+type BrandingChange struct {
+	// Draft The draft's value, of the same kind as `live`.
+	Draft interface{} `json:"draft"`
+
+	// Field The fields of a look a draft can differ in.
+	Field BrandingField `json:"field"`
+
+	// Live The live value: a string, the links for `links`, or null for a `productName` that is not
+	// set.
+	Live nullable.Nullable[interface{}] `json:"live"`
+}
+
+// BrandingChanges The fields of the draft that differ from the live look.
+type BrandingChanges struct {
+	ChangeCount int32            `json:"changeCount"`
+	Changes     []BrandingChange `json:"changes"`
+}
+
+// BrandingContrast The contrast of one color read on another, and whether it is enough.
+type BrandingContrast struct {
+	// Background What it is read on: `page`, `card`, `button` or `hover`.
+	Background string `json:"background"`
+
+	// Foreground The color read: `text`, `link`, `focus`, or `buttonText`, the white or black on a button.
+	Foreground string `json:"foreground"`
+
+	// Minimum The ratio WCAG 2.1 level AA asks for this pair: 4.5, or 3 for the focus ring.
+	Minimum float32 `json:"minimum"`
+
+	// Mode The mode of a palette.
+	Mode BrandingPaletteMode `json:"mode"`
+
+	// Passes Whether `ratio` reaches `minimum`.
+	Passes bool `json:"passes"`
+
+	// Ratio The contrast ratio, from 1 to 21, to two decimals.
+	Ratio float32 `json:"ratio"`
+}
+
+// BrandingCorners The corner style of a project's hosted sign-in pages. Each sets a fixed radius for the card,
+// the inputs and the buttons.
+type BrandingCorners string
+
+// BrandingDraft A project's look draft, and how far it is from the live look.
+type BrandingDraft struct {
+	// Branding The draft's fields, or the live look whole when the project has no draft. `logoUrl` is the
+	// live logo.
+	Branding Branding `json:"branding"`
+
+	// ChangeCount How many fields of the draft differ from the live look.
+	ChangeCount int32 `json:"changeCount"`
+
+	// Contrast The contrast of each pair of palette colors read together, light palette first, in a fixed
+	// order. A pair that fails shows in the answer and nothing is changed: a published page sets
+	// aside an override that does not read.
+	Contrast []BrandingContrast `json:"contrast"`
+
+	// Palette The colors the draft gives a sign-in page, derived from its `primaryColor`: a light and a
+	// dark palette. `accentColor`, `backgroundColor` and `textColor` replace what the light
+	// palette would derive, unless they are the default ones; the accent also seeds the dark link.
+	// The hosted page shows the dark palette when the visitor's device is in dark mode.
+	Palette BrandingPalette `json:"palette"`
+}
+
+// BrandingDraftInput A look a draft is saved from: a branding whose accent, background and text colors are
+// optional overrides. One left out is the default, which counts as no override, so a draft with
+// only a brand color has its other colors derived from it. `logoUrl` and `updatedAt`, which a
+// branding read from the API carries, may be sent back and are ignored.
+type BrandingDraftInput struct {
+	// AccentColor Replaces the derived color of links and focus rings.
+	AccentColor *string `json:"accentColor,omitempty"`
+
+	// BackgroundColor Replaces the derived page and card color of the light palette.
+	BackgroundColor *string `json:"backgroundColor,omitempty"`
+
+	// Corners `rounded` by default; left out, it is the default.
+	Corners *BrandingCorners `json:"corners,omitempty"`
+
+	// Font `system` by default.
+	Font Font `json:"font"`
+
+	// Layout `card` by default; left out, it is the default.
+	Layout *BrandingLayout `json:"layout,omitempty"`
+
+	// Links As for a replacement.
+	Links []BrandingLink `json:"links"`
+
+	// PrimaryColor The brand color, as `#` and six hex digits: `#1d64f2` by default.
+	PrimaryColor string `json:"primaryColor"`
+
+	// ProductName As for a replacement.
+	ProductName *string `json:"productName,omitempty"`
+
+	// TextColor Replaces the derived text color of the light palette.
+	TextColor *string `json:"textColor,omitempty"`
+}
+
+// BrandingField The fields of a look a draft can differ in.
+type BrandingField string
+
+// BrandingLayout The shape of a project's hosted sign-in pages.
+type BrandingLayout string
+
+// BrandingLink A link at the foot of a project's hosted page and emails, such as its terms or its support.
+type BrandingLink struct {
+	// Label The link's text, from 1 to 40 characters.
+	Label string `json:"label"`
+
+	// Url Where it leads: an `https` address of at most 2048 characters, with no user or password.
+	Url string `json:"url"`
+}
+
+// BrandingPalette The colors of a look in both modes.
+type BrandingPalette struct {
+	// Dark One mode's seven colors, each as `#` and six hex digits.
+	Dark BrandingPaletteColors `json:"dark"`
+
+	// Light One mode's seven colors, each as `#` and six hex digits.
+	Light BrandingPaletteColors `json:"light"`
+}
+
+// BrandingPaletteColors One mode's seven colors, each as `#` and six hex digits.
+type BrandingPaletteColors struct {
+	// Button The fill of buttons.
+	Button string `json:"button"`
+
+	// Card The card the sign-in form sits on.
+	Card string `json:"card"`
+
+	// Focus The color of the focus ring.
+	Focus string `json:"focus"`
+
+	// Hover The fill of a button under the pointer.
+	Hover string `json:"hover"`
+
+	// Link The color of links.
+	Link string `json:"link"`
+
+	// Page The page behind everything.
+	Page string `json:"page"`
+
+	// Text The color of text.
+	Text string `json:"text"`
+}
+
+// BrandingPaletteMode The mode of a palette.
+type BrandingPaletteMode string
+
+// BrandingPreset A named look a draft can start from.
+type BrandingPreset struct {
+	// AccentColor The accent color; the default one when the preset derives it from the brand color.
+	AccentColor string `json:"accentColor"`
+
+	// BackgroundColor The page's background color; the default one when the preset derives it.
+	BackgroundColor string `json:"backgroundColor"`
+
+	// Font The typeface of a project's hosted pages and emails. Each is bundled with the sign-in engine,
+	// so the hosted page loads no font from another origin.
+	Font Font `json:"font"`
+
+	// Id The preset's name in calls: `classic`, `ink`, `paper`, `lagoon` or `bloom`.
+	Id BrandingPresetId `json:"id"`
+
+	// Name The preset's name for people to read.
+	Name string `json:"name"`
+
+	// PrimaryColor The brand color, as `#` and six hex digits.
+	PrimaryColor string `json:"primaryColor"`
+
+	// TextColor The color of text; the default one when the preset derives it.
+	TextColor string `json:"textColor"`
+}
+
+// BrandingPresetApply The preset to write into the draft.
+type BrandingPresetApply struct {
+	// PresetId The presets a draft can start from.
+	PresetId BrandingPresetId `json:"presetId"`
+}
+
+// BrandingPresetId The presets a draft can start from.
+type BrandingPresetId string
+
+// BrandingPresets The presets, in a fixed order.
+type BrandingPresets struct {
+	Presets []BrandingPreset `json:"presets"`
+}
+
+// BrandingPreview A preview to render: what, and with which draft branding.
+type BrandingPreview struct {
+	// Branding The draft: every field a replacement takes, as it takes them.
+	Branding Branding `json:"branding"`
+
+	// Locale The language of the preview. Left out, it is `en`, the only one for now.
+	Locale *string `json:"locale,omitempty"`
+
+	// Scheme Draws the preview light or dark. Left out, it follows the device, as the hosted page does.
+	Scheme *PreviewScheme `json:"scheme,omitempty"`
+
+	// Target What a branding preview renders.
+	Target PreviewTarget `json:"target"`
+}
+
+// BrandingRevert The field of the draft to set back to its live value.
+type BrandingRevert struct {
+	// Field The fields of a look a draft can differ in.
+	Field BrandingField `json:"field"`
+}
+
 // BrokerProvider A sign-in provider a project's sign-in can send people to. An `oidc` provider finds its
 // endpoints from the issuer's discovery document, so the issuer must serve one over HTTPS. A
 // `google` or `github` provider needs only an OAuth ID and a client secret: the issuer and
@@ -433,11 +752,21 @@ type Error struct {
 	Type string `json:"type"`
 }
 
+// Font The typeface of a project's hosted pages and emails. Each is bundled with the sign-in engine,
+// so the hosted page loads no font from another origin.
+type Font string
+
 // GrantType An OAuth 2.1 grant an app may use.
 type GrantType string
 
 // Id A resource's identifier, assigned by the platform.
 type Id = openapi_types.UUID
+
+// PreviewScheme The color scheme a preview is drawn in.
+type PreviewScheme string
+
+// PreviewTarget What a branding preview renders.
+type PreviewTarget string
 
 // Project A project: one isolated sign-in space with its own apps, users and settings, served at
 // `{name}.{region}.skycloakid.com`. That address is the project's token issuer and is
@@ -756,6 +1085,21 @@ type ProjectsCreateJSONRequestBody = Project
 // AppsCreateJSONRequestBody defines body for AppsCreate for application/json ContentType.
 type AppsCreateJSONRequestBody = AppCreate
 
+// ProjectBrandingUpdateJSONRequestBody defines body for ProjectBrandingUpdate for application/json ContentType.
+type ProjectBrandingUpdateJSONRequestBody = Branding
+
+// ProjectBrandingDraftSaveJSONRequestBody defines body for ProjectBrandingDraftSave for application/json ContentType.
+type ProjectBrandingDraftSaveJSONRequestBody = BrandingDraftInput
+
+// ProjectBrandingDraftRevertJSONRequestBody defines body for ProjectBrandingDraftRevert for application/json ContentType.
+type ProjectBrandingDraftRevertJSONRequestBody = BrandingRevert
+
+// ProjectBrandingPresetsApplyJSONRequestBody defines body for ProjectBrandingPresetsApply for application/json ContentType.
+type ProjectBrandingPresetsApplyJSONRequestBody = BrandingPresetApply
+
+// ProjectBrandingPreviewJSONRequestBody defines body for ProjectBrandingPreview for application/json ContentType.
+type ProjectBrandingPreviewJSONRequestBody = BrandingPreview
+
 // BrokerProvidersCreateJSONRequestBody defines body for BrokerProvidersCreate for application/json ContentType.
 type BrokerProvidersCreateJSONRequestBody = BrokerProviderCreate
 
@@ -922,6 +1266,52 @@ type ClientInterface interface {
 
 	AppsCreate(ctx context.Context, workspaceId Id, projectId Id, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ProjectBrandingRead request
+	ProjectBrandingRead(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingUpdateWithBody request with any body
+	ProjectBrandingUpdateWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ProjectBrandingUpdate(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingDraftDiscard request
+	ProjectBrandingDraftDiscard(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingDraftRead request
+	ProjectBrandingDraftRead(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingDraftSaveWithBody request with any body
+	ProjectBrandingDraftSaveWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ProjectBrandingDraftSave(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftSaveJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingChangesList request
+	ProjectBrandingChangesList(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingDraftRevertWithBody request with any body
+	ProjectBrandingDraftRevertWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ProjectBrandingDraftRevert(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftRevertJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingPresetsList request
+	ProjectBrandingPresetsList(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingPresetsApplyWithBody request with any body
+	ProjectBrandingPresetsApplyWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ProjectBrandingPresetsApply(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingPresetsApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingPreviewWithBody request with any body
+	ProjectBrandingPreviewWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ProjectBrandingPreview(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingPublish request
+	ProjectBrandingPublish(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingRestorePrevious request
+	ProjectBrandingRestorePrevious(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// BrokerProvidersList request
 	BrokerProvidersList(ctx context.Context, workspaceId Id, projectId Id, params *BrokerProvidersListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1036,6 +1426,210 @@ func (c *Client) AppsCreateWithBody(ctx context.Context, workspaceId Id, project
 
 func (c *Client) AppsCreate(ctx context.Context, workspaceId Id, projectId Id, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAppsCreateRequest(c.Server, workspaceId, projectId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingRead(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingReadRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingUpdateWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingUpdateRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingUpdate(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingUpdateRequest(c.Server, workspaceId, projectId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingDraftDiscard(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingDraftDiscardRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingDraftRead(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingDraftReadRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingDraftSaveWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingDraftSaveRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingDraftSave(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftSaveJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingDraftSaveRequest(c.Server, workspaceId, projectId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingChangesList(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingChangesListRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingDraftRevertWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingDraftRevertRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingDraftRevert(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftRevertJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingDraftRevertRequest(c.Server, workspaceId, projectId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingPresetsList(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingPresetsListRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingPresetsApplyWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingPresetsApplyRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingPresetsApply(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingPresetsApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingPresetsApplyRequest(c.Server, workspaceId, projectId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingPreviewWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingPreviewRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingPreview(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingPreviewRequest(c.Server, workspaceId, projectId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingPublish(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingPublishRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingRestorePrevious(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingRestorePreviousRequest(c.Server, workspaceId, projectId)
 	if err != nil {
 		return nil, err
 	}
@@ -1556,6 +2150,563 @@ func NewAppsCreateRequestWithBody(server string, workspaceId Id, projectId Id, c
 	return req, nil
 }
 
+// NewProjectBrandingReadRequest generates requests for ProjectBrandingRead
+func NewProjectBrandingReadRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewProjectBrandingUpdateRequest calls the generic ProjectBrandingUpdate builder with application/json body
+func NewProjectBrandingUpdateRequest(server string, workspaceId Id, projectId Id, body ProjectBrandingUpdateJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectBrandingUpdateRequestWithBody(server, workspaceId, projectId, "application/json", bodyReader)
+}
+
+// NewProjectBrandingUpdateRequestWithBody generates requests for ProjectBrandingUpdate with any type of body
+func NewProjectBrandingUpdateRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectBrandingDraftDiscardRequest generates requests for ProjectBrandingDraftDiscard
+func NewProjectBrandingDraftDiscardRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/draft", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewProjectBrandingDraftReadRequest generates requests for ProjectBrandingDraftRead
+func NewProjectBrandingDraftReadRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/draft", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewProjectBrandingDraftSaveRequest calls the generic ProjectBrandingDraftSave builder with application/json body
+func NewProjectBrandingDraftSaveRequest(server string, workspaceId Id, projectId Id, body ProjectBrandingDraftSaveJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectBrandingDraftSaveRequestWithBody(server, workspaceId, projectId, "application/json", bodyReader)
+}
+
+// NewProjectBrandingDraftSaveRequestWithBody generates requests for ProjectBrandingDraftSave with any type of body
+func NewProjectBrandingDraftSaveRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/draft", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectBrandingChangesListRequest generates requests for ProjectBrandingChangesList
+func NewProjectBrandingChangesListRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/draft/changes", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewProjectBrandingDraftRevertRequest calls the generic ProjectBrandingDraftRevert builder with application/json body
+func NewProjectBrandingDraftRevertRequest(server string, workspaceId Id, projectId Id, body ProjectBrandingDraftRevertJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectBrandingDraftRevertRequestWithBody(server, workspaceId, projectId, "application/json", bodyReader)
+}
+
+// NewProjectBrandingDraftRevertRequestWithBody generates requests for ProjectBrandingDraftRevert with any type of body
+func NewProjectBrandingDraftRevertRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/draft/revert", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectBrandingPresetsListRequest generates requests for ProjectBrandingPresetsList
+func NewProjectBrandingPresetsListRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/presets", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewProjectBrandingPresetsApplyRequest calls the generic ProjectBrandingPresetsApply builder with application/json body
+func NewProjectBrandingPresetsApplyRequest(server string, workspaceId Id, projectId Id, body ProjectBrandingPresetsApplyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectBrandingPresetsApplyRequestWithBody(server, workspaceId, projectId, "application/json", bodyReader)
+}
+
+// NewProjectBrandingPresetsApplyRequestWithBody generates requests for ProjectBrandingPresetsApply with any type of body
+func NewProjectBrandingPresetsApplyRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/presets/apply", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectBrandingPreviewRequest calls the generic ProjectBrandingPreview builder with application/json body
+func NewProjectBrandingPreviewRequest(server string, workspaceId Id, projectId Id, body ProjectBrandingPreviewJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectBrandingPreviewRequestWithBody(server, workspaceId, projectId, "application/json", bodyReader)
+}
+
+// NewProjectBrandingPreviewRequestWithBody generates requests for ProjectBrandingPreview with any type of body
+func NewProjectBrandingPreviewRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/preview", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectBrandingPublishRequest generates requests for ProjectBrandingPublish
+func NewProjectBrandingPublishRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/publish", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewProjectBrandingRestorePreviousRequest generates requests for ProjectBrandingRestorePrevious
+func NewProjectBrandingRestorePreviousRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/restore", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewBrokerProvidersListRequest generates requests for BrokerProvidersList
 func NewBrokerProvidersListRequest(server string, workspaceId Id, projectId Id, params *BrokerProvidersListParams) (*http.Request, error) {
 	var err error
@@ -1992,6 +3143,52 @@ type ClientWithResponsesInterface interface {
 
 	AppsCreateWithResponse(ctx context.Context, workspaceId Id, projectId Id, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error)
 
+	// ProjectBrandingReadWithResponse request
+	ProjectBrandingReadWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingReadResponse, error)
+
+	// ProjectBrandingUpdateWithBodyWithResponse request with any body
+	ProjectBrandingUpdateWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUpdateResponse, error)
+
+	ProjectBrandingUpdateWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingUpdateResponse, error)
+
+	// ProjectBrandingDraftDiscardWithResponse request
+	ProjectBrandingDraftDiscardWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftDiscardResponse, error)
+
+	// ProjectBrandingDraftReadWithResponse request
+	ProjectBrandingDraftReadWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftReadResponse, error)
+
+	// ProjectBrandingDraftSaveWithBodyWithResponse request with any body
+	ProjectBrandingDraftSaveWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftSaveResponse, error)
+
+	ProjectBrandingDraftSaveWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftSaveJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftSaveResponse, error)
+
+	// ProjectBrandingChangesListWithResponse request
+	ProjectBrandingChangesListWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingChangesListResponse, error)
+
+	// ProjectBrandingDraftRevertWithBodyWithResponse request with any body
+	ProjectBrandingDraftRevertWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftRevertResponse, error)
+
+	ProjectBrandingDraftRevertWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftRevertJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftRevertResponse, error)
+
+	// ProjectBrandingPresetsListWithResponse request
+	ProjectBrandingPresetsListWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingPresetsListResponse, error)
+
+	// ProjectBrandingPresetsApplyWithBodyWithResponse request with any body
+	ProjectBrandingPresetsApplyWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingPresetsApplyResponse, error)
+
+	ProjectBrandingPresetsApplyWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingPresetsApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingPresetsApplyResponse, error)
+
+	// ProjectBrandingPreviewWithBodyWithResponse request with any body
+	ProjectBrandingPreviewWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingPreviewResponse, error)
+
+	ProjectBrandingPreviewWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingPreviewResponse, error)
+
+	// ProjectBrandingPublishWithResponse request
+	ProjectBrandingPublishWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingPublishResponse, error)
+
+	// ProjectBrandingRestorePreviousWithResponse request
+	ProjectBrandingRestorePreviousWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingRestorePreviousResponse, error)
+
 	// BrokerProvidersListWithResponse request
 	BrokerProvidersListWithResponse(ctx context.Context, workspaceId Id, projectId Id, params *BrokerProvidersListParams, reqEditors ...RequestEditorFn) (*BrokerProvidersListResponse, error)
 
@@ -2178,6 +3375,331 @@ func (r AppsCreateResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r AppsCreateResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingReadResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingReadResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingReadResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingUpdateResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingUpdateResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingUpdateResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingDraftDiscardResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *BrandingDraft
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingDraftDiscardResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingDraftDiscardResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingDraftReadResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *BrandingDraft
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingDraftReadResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingDraftReadResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingDraftSaveResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *BrandingDraft
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingDraftSaveResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingDraftSaveResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingChangesListResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *BrandingChanges
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingChangesListResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingChangesListResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingDraftRevertResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *BrandingDraft
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingDraftRevertResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingDraftRevertResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingPresetsListResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *BrandingPresets
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingPresetsListResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingPresetsListResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingPresetsApplyResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *BrandingDraft
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingPresetsApplyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingPresetsApplyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingPreviewResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+	ApplicationproblemJSON503 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingPreviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingPreviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingPublishResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingPublishResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingPublishResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingRestorePreviousResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON409 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingRestorePreviousResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingRestorePreviousResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -2442,6 +3964,154 @@ func (c *ClientWithResponses) AppsCreateWithResponse(ctx context.Context, worksp
 		return nil, err
 	}
 	return ParseAppsCreateResponse(rsp)
+}
+
+// ProjectBrandingReadWithResponse request returning *ProjectBrandingReadResponse
+func (c *ClientWithResponses) ProjectBrandingReadWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingReadResponse, error) {
+	rsp, err := c.ProjectBrandingRead(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingReadResponse(rsp)
+}
+
+// ProjectBrandingUpdateWithBodyWithResponse request with arbitrary body returning *ProjectBrandingUpdateResponse
+func (c *ClientWithResponses) ProjectBrandingUpdateWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUpdateResponse, error) {
+	rsp, err := c.ProjectBrandingUpdateWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingUpdateResponse(rsp)
+}
+
+func (c *ClientWithResponses) ProjectBrandingUpdateWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingUpdateResponse, error) {
+	rsp, err := c.ProjectBrandingUpdate(ctx, workspaceId, projectId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingUpdateResponse(rsp)
+}
+
+// ProjectBrandingDraftDiscardWithResponse request returning *ProjectBrandingDraftDiscardResponse
+func (c *ClientWithResponses) ProjectBrandingDraftDiscardWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftDiscardResponse, error) {
+	rsp, err := c.ProjectBrandingDraftDiscard(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingDraftDiscardResponse(rsp)
+}
+
+// ProjectBrandingDraftReadWithResponse request returning *ProjectBrandingDraftReadResponse
+func (c *ClientWithResponses) ProjectBrandingDraftReadWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftReadResponse, error) {
+	rsp, err := c.ProjectBrandingDraftRead(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingDraftReadResponse(rsp)
+}
+
+// ProjectBrandingDraftSaveWithBodyWithResponse request with arbitrary body returning *ProjectBrandingDraftSaveResponse
+func (c *ClientWithResponses) ProjectBrandingDraftSaveWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftSaveResponse, error) {
+	rsp, err := c.ProjectBrandingDraftSaveWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingDraftSaveResponse(rsp)
+}
+
+func (c *ClientWithResponses) ProjectBrandingDraftSaveWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftSaveJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftSaveResponse, error) {
+	rsp, err := c.ProjectBrandingDraftSave(ctx, workspaceId, projectId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingDraftSaveResponse(rsp)
+}
+
+// ProjectBrandingChangesListWithResponse request returning *ProjectBrandingChangesListResponse
+func (c *ClientWithResponses) ProjectBrandingChangesListWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingChangesListResponse, error) {
+	rsp, err := c.ProjectBrandingChangesList(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingChangesListResponse(rsp)
+}
+
+// ProjectBrandingDraftRevertWithBodyWithResponse request with arbitrary body returning *ProjectBrandingDraftRevertResponse
+func (c *ClientWithResponses) ProjectBrandingDraftRevertWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftRevertResponse, error) {
+	rsp, err := c.ProjectBrandingDraftRevertWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingDraftRevertResponse(rsp)
+}
+
+func (c *ClientWithResponses) ProjectBrandingDraftRevertWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftRevertJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftRevertResponse, error) {
+	rsp, err := c.ProjectBrandingDraftRevert(ctx, workspaceId, projectId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingDraftRevertResponse(rsp)
+}
+
+// ProjectBrandingPresetsListWithResponse request returning *ProjectBrandingPresetsListResponse
+func (c *ClientWithResponses) ProjectBrandingPresetsListWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingPresetsListResponse, error) {
+	rsp, err := c.ProjectBrandingPresetsList(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingPresetsListResponse(rsp)
+}
+
+// ProjectBrandingPresetsApplyWithBodyWithResponse request with arbitrary body returning *ProjectBrandingPresetsApplyResponse
+func (c *ClientWithResponses) ProjectBrandingPresetsApplyWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingPresetsApplyResponse, error) {
+	rsp, err := c.ProjectBrandingPresetsApplyWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingPresetsApplyResponse(rsp)
+}
+
+func (c *ClientWithResponses) ProjectBrandingPresetsApplyWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingPresetsApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingPresetsApplyResponse, error) {
+	rsp, err := c.ProjectBrandingPresetsApply(ctx, workspaceId, projectId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingPresetsApplyResponse(rsp)
+}
+
+// ProjectBrandingPreviewWithBodyWithResponse request with arbitrary body returning *ProjectBrandingPreviewResponse
+func (c *ClientWithResponses) ProjectBrandingPreviewWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingPreviewResponse, error) {
+	rsp, err := c.ProjectBrandingPreviewWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingPreviewResponse(rsp)
+}
+
+func (c *ClientWithResponses) ProjectBrandingPreviewWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingPreviewResponse, error) {
+	rsp, err := c.ProjectBrandingPreview(ctx, workspaceId, projectId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingPreviewResponse(rsp)
+}
+
+// ProjectBrandingPublishWithResponse request returning *ProjectBrandingPublishResponse
+func (c *ClientWithResponses) ProjectBrandingPublishWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingPublishResponse, error) {
+	rsp, err := c.ProjectBrandingPublish(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingPublishResponse(rsp)
+}
+
+// ProjectBrandingRestorePreviousWithResponse request returning *ProjectBrandingRestorePreviousResponse
+func (c *ClientWithResponses) ProjectBrandingRestorePreviousWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingRestorePreviousResponse, error) {
+	rsp, err := c.ProjectBrandingRestorePrevious(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingRestorePreviousResponse(rsp)
 }
 
 // BrokerProvidersListWithResponse request returning *BrokerProvidersListResponse
@@ -2863,6 +4533,745 @@ func ParseAppsCreateResponse(rsp *http.Response) (*AppsCreateResponse, error) {
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingReadResponse parses an HTTP response from a ProjectBrandingReadWithResponse call
+func ParseProjectBrandingReadResponse(rsp *http.Response) (*ProjectBrandingReadResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingReadResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingUpdateResponse parses an HTTP response from a ProjectBrandingUpdateWithResponse call
+func ParseProjectBrandingUpdateResponse(rsp *http.Response) (*ProjectBrandingUpdateResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingUpdateResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingDraftDiscardResponse parses an HTTP response from a ProjectBrandingDraftDiscardWithResponse call
+func ParseProjectBrandingDraftDiscardResponse(rsp *http.Response) (*ProjectBrandingDraftDiscardResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingDraftDiscardResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BrandingDraft
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingDraftReadResponse parses an HTTP response from a ProjectBrandingDraftReadWithResponse call
+func ParseProjectBrandingDraftReadResponse(rsp *http.Response) (*ProjectBrandingDraftReadResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingDraftReadResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BrandingDraft
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingDraftSaveResponse parses an HTTP response from a ProjectBrandingDraftSaveWithResponse call
+func ParseProjectBrandingDraftSaveResponse(rsp *http.Response) (*ProjectBrandingDraftSaveResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingDraftSaveResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BrandingDraft
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingChangesListResponse parses an HTTP response from a ProjectBrandingChangesListWithResponse call
+func ParseProjectBrandingChangesListResponse(rsp *http.Response) (*ProjectBrandingChangesListResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingChangesListResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BrandingChanges
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingDraftRevertResponse parses an HTTP response from a ProjectBrandingDraftRevertWithResponse call
+func ParseProjectBrandingDraftRevertResponse(rsp *http.Response) (*ProjectBrandingDraftRevertResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingDraftRevertResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BrandingDraft
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingPresetsListResponse parses an HTTP response from a ProjectBrandingPresetsListWithResponse call
+func ParseProjectBrandingPresetsListResponse(rsp *http.Response) (*ProjectBrandingPresetsListResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingPresetsListResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BrandingPresets
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingPresetsApplyResponse parses an HTTP response from a ProjectBrandingPresetsApplyWithResponse call
+func ParseProjectBrandingPresetsApplyResponse(rsp *http.Response) (*ProjectBrandingPresetsApplyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingPresetsApplyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BrandingDraft
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingPreviewResponse parses an HTTP response from a ProjectBrandingPreviewWithResponse call
+func ParseProjectBrandingPreviewResponse(rsp *http.Response) (*ProjectBrandingPreviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingPreviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingPublishResponse parses an HTTP response from a ProjectBrandingPublishWithResponse call
+func ParseProjectBrandingPublishResponse(rsp *http.Response) (*ProjectBrandingPublishResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingPublishResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingRestorePreviousResponse parses an HTTP response from a ProjectBrandingRestorePreviousWithResponse call
+func ParseProjectBrandingRestorePreviousResponse(rsp *http.Response) (*ProjectBrandingRestorePreviousResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingRestorePreviousResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest Error
