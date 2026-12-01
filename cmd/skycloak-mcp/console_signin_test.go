@@ -27,6 +27,7 @@ func newConsoleStack(t *testing.T) (*oauthStack, *fakeRealm) {
 		upstream: newFakeUpstream(t),
 		logs:     &safeBuffer{},
 	}
+	st.dash.issuer = st.realm.srv.URL
 	st.ts = httptest.NewServer(newHTTPHandler(httpConfig{
 		endpoint:      st.upstream.srv.URL,
 		apiVersion:    "v1",
@@ -104,7 +105,10 @@ func TestConsoleTokensAreVerifiedLikeThePlatformPath(t *testing.T) {
 		status int
 	}{
 		{"with a Managed Keycloak organization", nil, http.StatusOK},
-		{"without one", func(c jwt.MapClaims) { delete(c, "mk_org") }, http.StatusOK},
+		{"without one", func(c jwt.MapClaims) { delete(c, "mk_org") }, http.StatusForbidden},
+		{"with an empty one", func(c jwt.MapClaims) { c["mk_org"] = "" }, http.StatusForbidden},
+		{"no issued-at time", func(c jwt.MapClaims) { delete(c, "iat") }, http.StatusUnauthorized},
+		{"issued in the future", func(c jwt.MapClaims) { c["iat"] = time.Now().Add(time.Hour).Unix() }, http.StatusUnauthorized},
 		{"with a workspace", func(c jwt.MapClaims) { c["workspace_id"] = "ws-1" }, http.StatusOK},
 		{"address with the MCP path", func(c jwt.MapClaims) { c["aud"] = consoleResource + "/mcp" }, http.StatusOK},
 		{"other audience", func(c jwt.MapClaims) { c["aud"] = "https://elsewhere.example.test" }, http.StatusUnauthorized},
@@ -161,5 +165,137 @@ func TestConsoleIssuerSettingValidation(t *testing.T) {
 	plain.consoleIssuer = "http://console.example.test"
 	if err := plain.validate(); err == nil {
 		t.Error("console issuer over plain http on a public host was accepted")
+	}
+}
+
+func TestConsoleTokenWithoutOrganizationNeverReachesTheExchange(t *testing.T) {
+	st, _ := newConsoleStack(t)
+	token := consoleToken(t, st.realm, func(c jwt.MapClaims) {
+		delete(c, "mk_org")
+		c["workspace_id"] = "ws-1"
+	})
+	resp := mcpPost(t, st.ts.URL, token, "", initBody)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("initialize = %d, want 403", resp.StatusCode)
+	}
+	if calls, _, _ := st.dash.snapshot(); calls != 0 {
+		t.Errorf("session key exchange was called %d times for a token with no organization", calls)
+	}
+}
+
+func TestConsoleExchangeIsBoundToTheClaimedOrganization(t *testing.T) {
+	st, _ := newConsoleStack(t)
+	for _, org := range []string{"org-1", "org-2"} {
+		token := consoleToken(t, st.realm, func(c jwt.MapClaims) { c["mk_org"] = org })
+		resp := mcpPost(t, st.ts.URL, token, "", initBody)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("initialize for %s = %d, want 200", org, resp.StatusCode)
+		}
+	}
+	// Same person, two organizations: two exchanges, each naming its own.
+	if got := st.dash.organizations(); len(got) != 2 || got[0] != "org-1" || got[1] != "org-2" {
+		t.Errorf("exchange organizations = %v, want [org-1 org-2]", got)
+	}
+}
+
+func TestConsoleToolsAreRegisteredForATokenWithAnOrganization(t *testing.T) {
+	st, _ := newConsoleStack(t)
+	resp := mcpPost(t, st.ts.URL, consoleToken(t, st.realm, nil), "", initBody)
+	sid := resp.Header.Get("Mcp-Session-Id")
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("initialize = %d, want 200", resp.StatusCode)
+	}
+	list := mcpPost(t, st.ts.URL, consoleToken(t, st.realm, nil), sid, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	body, _ := io.ReadAll(list.Body)
+	_ = list.Body.Close()
+	if !strings.Contains(string(body), "list_clusters") {
+		t.Errorf("tools/list carries no Managed Keycloak tool: %s", body)
+	}
+}
+
+func TestConsoleTokenSignatureAndKeyChecks(t *testing.T) {
+	st, _ := newConsoleStack(t)
+	base := func() jwt.MapClaims {
+		return jwt.MapClaims{
+			"iss": st.realm.srv.URL, "sub": "account-1", "aud": consoleResource, "grant_id": "grant-1",
+			"scope": "mcp", "mk_org": "org-1",
+			"exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Add(-time.Minute).Unix(),
+		}
+	}
+	sign := func(method jwt.SigningMethod, kid string) string {
+		tok := jwt.NewWithClaims(method, base())
+		if kid != "" {
+			tok.Header["kid"] = kid
+		}
+		signed, err := tok.SignedString(st.realm.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signed
+	}
+	for name, token := range map[string]string{
+		"RS384":               sign(jwt.SigningMethodRS384, "test-kid"),
+		"unknown key id":      sign(jwt.SigningMethodRS256, "other-kid"),
+		"no key id":           sign(jwt.SigningMethodRS256, ""),
+		"unsigned":            mustUnsigned(t, base()),
+		"signed by other key": consoleToken(t, newFakeRealm(t), func(c jwt.MapClaims) { c["iss"] = st.realm.srv.URL }),
+	} {
+		resp := mcpPost(t, st.ts.URL, token, "", initBody)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("%s: initialize = %d, want 401", name, resp.StatusCode)
+		}
+	}
+	if resp := mcpPost(t, st.ts.URL, sign(jwt.SigningMethodRS256, "test-kid"), "", initBody); resp.StatusCode != http.StatusOK {
+		t.Errorf("RS256 with a published key id = %d, want 200", resp.StatusCode)
+	} else {
+		_ = resp.Body.Close()
+	}
+}
+
+func mustUnsigned(t *testing.T, claims jwt.MapClaims) string {
+	t.Helper()
+	signed, err := jwt.NewWithClaims(jwt.SigningMethodNone, claims).SignedString(jwt.UnsafeAllowNoneSignatureType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signed
+}
+
+// The dashboard check is the one the real exchange makes: a bearer from
+// another issuer is refused with 401, which is what would send a client round
+// the sign-in again.
+func TestSessionKeyFakeChecksTheIssuer(t *testing.T) {
+	st, earlier := newConsoleStack(t)
+	req, _ := http.NewRequest(http.MethodPost, st.dash.srv.URL+"/api/mcp/session-key", strings.NewReader(`{"mk_org":"org-1"}`))
+	req.Header.Set("Authorization", "Bearer "+consoleToken(t, earlier, nil))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("session key for another issuer's token = %d, want 401", resp.StatusCode)
+	}
+}
+
+// A token from today's sign-in works with the setting off and is refused with
+// the setting on, where the client is sent through the console sign-in again.
+func TestEarlierSignInTokenWithTheSettingOffAndOn(t *testing.T) {
+	off := newOAuthStack(t, writeSessionScopes)
+	resp := mcpPost(t, off.ts.URL, off.realm.token(t, "user-1"), "", initBody)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("setting off: initialize = %d, want 200", resp.StatusCode)
+	}
+
+	on, earlier := newConsoleStack(t)
+	resp = mcpPost(t, on.ts.URL, earlier.token(t, "user-1"), "", initBody)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(resp.Header.Get("WWW-Authenticate"), resourceMetadataPath) {
+		t.Fatalf("setting on: initialize = %d %q, want 401 with the challenge", resp.StatusCode, resp.Header.Get("WWW-Authenticate"))
 	}
 }

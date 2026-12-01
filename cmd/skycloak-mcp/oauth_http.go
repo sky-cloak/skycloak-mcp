@@ -193,6 +193,10 @@ var errNoScopes = errors.New("your Skycloak role grants no access to this worksp
 // Managed Keycloak account, so there is nothing here to act on.
 var errNoSide = errors.New("this sign-in does not cover a Managed Keycloak account")
 
+// errNoOrganization means a console token carries no Managed Keycloak
+// organization, so there is nothing on this path to act on.
+var errNoOrganization = errors.New("this sign-in does not cover a Managed Keycloak organization")
+
 // errBrokerNeedsPublicURL is returned when a broker is configured without the
 // address clients reach this server on.
 var errBrokerNeedsPublicURL = errors.New("SKYCLOAK_BROKER_URL requires SKYCLOAK_PUBLIC_URL")
@@ -314,7 +318,7 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 	var err error
 	switch {
 	case b.console:
-		claims, err = b.verifier.VerifyAudience(ctx, token, audiences)
+		claims, err = b.verifier.VerifyConsole(ctx, token, audiences)
 	case b.broker:
 		claims, err = b.verifier.VerifyBroker(ctx, token, audiences)
 	default:
@@ -329,7 +333,13 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 	if b.broker && !claims.HasSide(oauth.SideManagedKeycloak) {
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoSide}
 	}
-	session, err := b.exchanger.Session(ctx, token, claims.Subject, workspaceID)
+	// The tools this server registers call the Managed Keycloak API, so a console
+	// token without `mk_org` has nothing to act on here. Refusing it before the
+	// exchange means no session key is ever asked for without an organization.
+	if b.console && claims.Organization == "" {
+		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoOrganization}
+	}
+	session, err := b.exchanger.SessionFor(ctx, token, claims.Subject, workspaceID, claims.Organization)
 	if err != nil {
 		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: err}
 	}
@@ -368,7 +378,7 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 		// The caller asked for something that does not parse, typically a bad
 		// ?workspace= value. Their request to fix, not their permissions.
 		status, body = http.StatusBadRequest, err.Error()
-	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, oauth.ErrNotPermitted):
+	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, errNoOrganization), errors.Is(err, oauth.ErrNotPermitted):
 		status, body = http.StatusForbidden, err.Error()
 	default:
 		// The exchange itself failed. That is our dependency, not the caller's
