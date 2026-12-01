@@ -23,15 +23,32 @@ import (
 type fakeRealm struct {
 	srv *httptest.Server
 	key *rsa.PrivateKey
+	// kid names key in the published set.
+	kid string
+	// otherKey is a second RSA key, published under otherKID next to key.
+	otherKey *rsa.PrivateKey
 }
 
+const otherKID = "other-rsa-kid"
+
 func newFakeRealm(t *testing.T) *fakeRealm {
+	t.Helper()
+	return newFakeRealmWithKID(t, "test-kid")
+}
+
+// newFakeRealmWithKID is newFakeRealm with its signing key published under kid.
+// The set also holds a second RSA key under otherKID.
+func newFakeRealmWithKID(t *testing.T, kid string) *fakeRealm {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
 	}
-	f := &fakeRealm{key: key}
+	other, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	f := &fakeRealm{key: key, kid: kid, otherKey: other}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
@@ -41,11 +58,16 @@ func newFakeRealm(t *testing.T) *fakeRealm {
 		})
 	})
 	mux.HandleFunc("/certs", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{{
-			"kty": "RSA", "kid": "test-kid", "alg": "RS256", "use": "sig",
-			"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
-			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
-		}}})
+		jwk := func(kid string, k *rsa.PrivateKey) map[string]string {
+			return map[string]string{
+				"kty": "RSA", "kid": kid, "alg": "RS256", "use": "sig",
+				"n": base64.RawURLEncoding.EncodeToString(k.N.Bytes()),
+				"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(k.E)).Bytes()),
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{
+			jwk(f.kid, key), jwk(otherKID, other),
+		}})
 	})
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -65,7 +87,7 @@ func (f *fakeRealm) token(t *testing.T, subject string) string {
 func (f *fakeRealm) tokenWithClaims(t *testing.T, claims jwt.MapClaims) string {
 	t.Helper()
 	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-	tok.Header["kid"] = "test-kid"
+	tok.Header["kid"] = f.kid
 	signed, err := tok.SignedString(f.key)
 	if err != nil {
 		t.Fatalf("sign: %v", err)

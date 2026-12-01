@@ -35,7 +35,7 @@ func newConsoleStackWith(t *testing.T, exchangeReady bool) (*oauthStack, *fakeRe
 	t.Helper()
 	earlier := newFakeRealm(t)
 	st := &oauthStack{
-		realm:    newFakeRealm(t),
+		realm:    newFakeRealmWithKID(t, "mcp-test-kid"),
 		dash:     newFakeSessionKeyAPI(t, writeSessionScopes),
 		upstream: newFakeUpstream(t),
 		logs:     &safeBuffer{},
@@ -253,12 +253,22 @@ func TestConsoleTokenSignatureAndKeyChecks(t *testing.T) {
 		}
 		return signed
 	}
+	otherKeyToken := func() string {
+		tok := jwt.NewWithClaims(jwt.SigningMethodRS256, base())
+		tok.Header["kid"] = otherKID
+		signed, err := tok.SignedString(st.realm.otherKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signed
+	}
 	for name, token := range map[string]string{
-		"RS384":               sign(jwt.SigningMethodRS384, "test-kid"),
-		"unknown key id":      sign(jwt.SigningMethodRS256, "other-kid"),
-		"no key id":           sign(jwt.SigningMethodRS256, ""),
-		"unsigned":            mustUnsigned(t, base()),
-		"signed by other key": consoleToken(t, newFakeRealm(t), func(c jwt.MapClaims) { c["iss"] = st.realm.srv.URL }),
+		"RS384":                           sign(jwt.SigningMethodRS384, "mcp-test-kid"),
+		"unknown key id":                  sign(jwt.SigningMethodRS256, "other-kid"),
+		"RSA key without the mcp- prefix": otherKeyToken(),
+		"no key id":                       sign(jwt.SigningMethodRS256, ""),
+		"unsigned":                        mustUnsigned(t, base()),
+		"signed by other key":             consoleToken(t, newFakeRealm(t), func(c jwt.MapClaims) { c["iss"] = st.realm.srv.URL }),
 	} {
 		resp := mcpPost(t, st.ts.URL, token, "", initBody)
 		_ = resp.Body.Close()
@@ -266,7 +276,7 @@ func TestConsoleTokenSignatureAndKeyChecks(t *testing.T) {
 			t.Errorf("%s: initialize = %d, want 401", name, resp.StatusCode)
 		}
 	}
-	if resp := mcpPost(t, st.ts.URL, sign(jwt.SigningMethodRS256, "test-kid"), "", initBody); resp.StatusCode != http.StatusOK {
+	if resp := mcpPost(t, st.ts.URL, sign(jwt.SigningMethodRS256, "mcp-test-kid"), "", initBody); resp.StatusCode != http.StatusOK {
 		t.Errorf("RS256 with a published key id = %d, want 200", resp.StatusCode)
 	} else {
 		_ = resp.Body.Close()
@@ -352,5 +362,31 @@ func TestSessionKeyFakeRefusesConsoleTokensToday(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("session key for a console token = %d, want 401", resp.StatusCode)
+	}
+}
+
+func TestConsoleRefusalOfAnotherRSAKeyIsLoggedWithoutTheToken(t *testing.T) {
+	st, _ := newConsoleStackWithExchange(t)
+	claims := jwt.MapClaims{
+		"iss": st.realm.srv.URL, "sub": "account-1", "aud": consoleResource, "scope": "mcp", "mk_org": "org-1",
+		"exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Add(-time.Minute).Unix(),
+	}
+	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+	tok.Header["kid"] = otherKID
+	signed, err := tok.SignedString(st.realm.otherKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := mcpPost(t, st.ts.URL, signed, "", initBody)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("initialize = %d, want 401", resp.StatusCode)
+	}
+	logs := st.logs.String()
+	if !strings.Contains(logs, "reason=unknown_key_id") {
+		t.Errorf("log does not name the unknown key id reason: %s", logs)
+	}
+	if strings.Contains(logs, signed) {
+		t.Error("log holds the token")
 	}
 }
