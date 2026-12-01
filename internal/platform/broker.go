@@ -25,6 +25,7 @@ type Provider struct {
 	OAuthID   string `json:"oauth_id,omitempty" jsonschema:"the OAuth ID the project holds at the provider"`
 	Issuer    string `json:"issuer,omitempty" jsonschema:"the provider's issuer"`
 	CreatedAt string `json:"created_at,omitempty" jsonschema:"when the provider was added"`
+	DevKeys   bool   `json:"dev_keys,omitempty" jsonschema:"whether the provider uses Skycloak dev keys instead of the project's own OAuth client"`
 }
 
 // BrokerSetting is whether a project's sign-in uses its providers.
@@ -61,6 +62,7 @@ func providerFromAPI(p *platformclient.BrokerProvider) Provider {
 		Name:    deref(p.Name),
 		OAuthID: deref(p.OauthId),
 		Issuer:  deref(p.Issuer),
+		DevKeys: p.DevKeys != nil && *p.DevKeys,
 	}
 	if p.Id != nil {
 		out.ID = p.Id.String()
@@ -133,8 +135,8 @@ func (c *Client) AddGoogleProvider(ctx context.Context, projectID, oauthID, clie
 	typ := platformclient.BrokerProviderTypeGoogle
 	resp, err := c.gen.BrokerProvidersCreateWithResponse(ctx, ws, pid, platformclient.BrokerProviderCreate{
 		Type:         &typ,
-		OauthId:      oauthID,
-		ClientSecret: clientSecret,
+		OauthId:      &oauthID,
+		ClientSecret: &clientSecret,
 	})
 	if err != nil {
 		return Provider{}, "", err
@@ -143,6 +145,31 @@ func (c *Client) AddGoogleProvider(ctx context.Context, projectID, oauthID, clie
 		return Provider{}, "", c.statusError(resp.HTTPResponse, resp.Body)
 	}
 	return providerFromAPI(resp.JSON201), CallbackURL(address), nil
+}
+
+// AddGoogleDevKeysProvider adds the Google provider with Skycloak dev keys, so
+// no OAuth client is needed. The API allows it on development projects only.
+func (c *Client) AddGoogleDevKeysProvider(ctx context.Context, projectID string) (Provider, error) {
+	pid, err := parseID("project_id", projectID)
+	if err != nil {
+		return Provider{}, err
+	}
+	ws, err := c.workspace(ctx)
+	if err != nil {
+		return Provider{}, err
+	}
+	typ, yes := platformclient.BrokerProviderTypeGoogle, true
+	resp, err := c.gen.BrokerProvidersCreateWithResponse(ctx, ws, pid, platformclient.BrokerProviderCreate{
+		Type:    &typ,
+		DevKeys: &yes,
+	})
+	if err != nil {
+		return Provider{}, err
+	}
+	if resp.JSON201 == nil {
+		return Provider{}, c.statusError(resp.HTTPResponse, resp.Body)
+	}
+	return providerFromAPI(resp.JSON201), nil
 }
 
 // DeleteProvider removes a provider from a project.

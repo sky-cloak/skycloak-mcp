@@ -316,12 +316,18 @@ type AppWithSecret struct {
 // BrokerProvider A sign-in provider a project's sign-in can send people to. An `oidc` provider finds its
 // endpoints from the issuer's discovery document, so the issuer must serve one over HTTPS. A
 // `google` or `github` provider needs only an OAuth ID and a client secret: the issuer and
-// endpoints are fixed, and a project holds at most one provider of each.
+// endpoints are fixed, and a project holds at most one provider of each. A `google`
+// provider of a development project may use Skycloak dev keys instead of its own OAuth ID and
+// client secret.
 type BrokerProvider struct {
 	// AuthorizationEndpoint The provider's authorization endpoint, from discovery or fixed by its type.
 	AuthorizationEndpoint *string    `json:"authorizationEndpoint,omitempty"`
 	CreatedAt             *time.Time `json:"createdAt,omitempty"`
-	Id                    *Id        `json:"id,omitempty"`
+
+	// DevKeys Whether the provider signs people in with Skycloak dev keys instead of the project's own OAuth
+	// ID and client secret.
+	DevKeys *bool `json:"devKeys,omitempty"`
+	Id      *Id   `json:"id,omitempty"`
 
 	// Issuer The provider's issuer: an `https` address, fixed for a `google` or `github` provider.
 	Issuer *string `json:"issuer,omitempty"`
@@ -332,7 +338,7 @@ type BrokerProvider struct {
 	// Name A name for the provider, 1 to 100 characters, for the project's admins.
 	Name *string `json:"name,omitempty"`
 
-	// OauthId The OAuth ID the project holds at the provider.
+	// OauthId The OAuth ID the project holds at the provider. It is empty when `devKeys` is true.
 	OauthId *string `json:"oauthId,omitempty"`
 
 	// TokenEndpoint The provider's token endpoint, from discovery or fixed by its type.
@@ -344,10 +350,19 @@ type BrokerProvider struct {
 
 // BrokerProviderCreate What a project sends to add a provider. Without a `type` the provider is `oidc`, and it needs
 // a name and an issuer. A `google` or `github` provider sends an OAuth ID and a client secret
-// only; sending an issuer is refused, and a project holds at most one provider of each.
+// only; sending an issuer is refused, and a project holds at most one provider of each. A `google`
+// provider of a development project may send `devKeys` instead of an OAuth ID and a client
+// secret.
 type BrokerProviderCreate struct {
 	// ClientSecret The client secret the project holds at the provider. It is kept sealed and never answered.
-	ClientSecret string `json:"clientSecret"`
+	// Required unless `devKeys` is true, and then left out.
+	ClientSecret *string `json:"clientSecret,omitempty"`
+
+	// DevKeys Sign people in with Skycloak dev keys instead of the project's own OAuth ID and client secret.
+	// Only a `google` provider of a development project may, and it sends no `oauthId` and no
+	// `clientSecret`. Dev keys are for testing: a project that is not a development project signs in
+	// with its own keys.
+	DevKeys *bool `json:"devKeys,omitempty"`
 
 	// Issuer The provider's issuer: an `https` address without a query or fragment, at most 2048
 	// characters. Required for an `oidc` provider and left out on a `google` or `github` one.
@@ -357,8 +372,9 @@ type BrokerProviderCreate struct {
 	// `oidc` provider; left out on a `google` or `github` provider, it is `Google` or `GitHub`.
 	Name *string `json:"name,omitempty"`
 
-	// OauthId The OAuth ID the project holds at the provider, 1 to 512 characters.
-	OauthId string `json:"oauthId"`
+	// OauthId The OAuth ID the project holds at the provider, 1 to 512 characters. Required unless `devKeys`
+	// is true, and then left out.
+	OauthId *string `json:"oauthId,omitempty"`
 
 	// Type The kind of provider. Left out, it is `oidc`.
 	Type *BrokerProviderType `json:"type,omitempty"`
