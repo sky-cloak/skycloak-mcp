@@ -143,8 +143,8 @@ func TestBrokerTokenSidesDecideWhatIsServed(t *testing.T) {
 				t.Errorf("the dashboard was called %d times for a sign-in that covers no Managed Keycloak account", calls)
 			}
 			if tt.status == http.StatusOK {
-				id := startSession(t, st.ts.URL, token)
-				resp = mcpPost(t, st.ts.URL, token, id, listClustersBody)
+				initializeClient(t, st.ts.URL, token)
+				resp = mcpPost(t, st.ts.URL, token, "", listClustersBody)
 				_, _ = io.Copy(io.Discard, resp.Body)
 				_ = resp.Body.Close()
 				if len(st.upstream.seenKeys()) == 0 {
@@ -215,8 +215,8 @@ func TestManagedKeycloakSignInIsUnchangedWithNoBroker(t *testing.T) {
 	}
 
 	list := func(base, token string) string {
-		id := startSession(t, base, token)
-		resp := mcpPost(t, base, token, id, `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
+		initializeClient(t, base, token)
+		resp := mcpPost(t, base, token, "", `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
 		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("tools/list = %d", resp.StatusCode)

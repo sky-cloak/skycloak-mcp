@@ -304,10 +304,9 @@ func (c httpConfig) logf(format string, args ...any) {
 // newHTTPHandler serves MCP over streamable HTTP, authenticating every request
 // individually.
 //
-// It runs stateless. A session held in memory is known only to the replica
-// that issued it, so a second replica or a rollout answers the client 404
-// "session not found". Stateless, every request carries its own credential and
-// is served the tools of its own grant, so any replica serves any request.
+// It runs stateless: no client state is kept between requests. Every request
+// carries its own credential and is served the tools of its own grant, so any
+// replica serves any request.
 func newHTTPHandler(cfg httpConfig) http.Handler {
 	servers := newSurfaceCache(keyServerOptions, cfg.keySurface())
 	bridge := newOAuthBridge(cfg)
@@ -520,7 +519,7 @@ func (c httpConfig) keySurface() surface {
 	}
 }
 
-// keyServerOptions are what a new session's server starts with: a Platform key
+// keyServerOptions are what a grant's server starts with: a Platform key
 // gets none of the Managed Keycloak instructions or skills.
 func keyServerOptions(g grant) mcp.ServerOptions {
 	if strings.HasPrefix(g.apiKey, platform.KeyPrefix) {
@@ -538,7 +537,7 @@ func credentialFromRequest(r *http.Request) (string, error) {
 	return value, nil
 }
 
-// workspaceParam returns the workspace the caller asked this session to act on,
+// workspaceParam returns the workspace the caller asked this request to act on,
 // or "" for the caller's only workspace.
 //
 // The shape is checked here rather than left to the dashboard because this
@@ -561,7 +560,7 @@ func workspaceParam(r *http.Request) (string, error) {
 }
 
 // httpAllowWrites returns true if the server is configured to allow writes and
-// the session is not in readonly mode.
+// the request is not in readonly mode.
 func httpAllowWrites(serverAllowWrites, readonly bool) bool {
 	return serverAllowWrites && !readonly
 }

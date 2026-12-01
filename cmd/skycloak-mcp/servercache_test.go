@@ -221,3 +221,18 @@ func TestServerCacheSeparatesWorkspaces(t *testing.T) {
 		t.Fatalf("workspace not part of the cache key: a==b %v, a==again %v", a == b, a == again)
 	}
 }
+
+// A signed-in server renews keys for one person and workspace, so those are
+// part of the key: the same session key for another subject or requested
+// workspace must not reuse it.
+func TestServerCacheSeparatesSubjectAndRequestedWorkspace(t *testing.T) {
+	var calls int
+	c := newServerCache(64, time.Minute, countingBuilder(&calls))
+	a := c.get(grant{apiKey: "k", subject: "p1"})
+	b := c.get(grant{apiKey: "k", subject: "p2"})
+	w := c.get(grant{apiKey: "k", subject: "p1", requestedWorkspace: "w1"})
+	again := c.get(grant{apiKey: "k", subject: "p1"})
+	if a == b || a == w || a != again || calls != 3 {
+		t.Fatalf("subject or requested workspace not part of the cache key (builds %d)", calls)
+	}
+}

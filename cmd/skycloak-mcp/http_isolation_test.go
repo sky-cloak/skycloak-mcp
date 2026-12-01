@@ -61,10 +61,9 @@ func mcpPost(t *testing.T, url, cred, sessionID, body string) *http.Response {
 	return resp
 }
 
-// startSession initializes for cred and sends the initialized notification.
-// The server is stateless, so it issues no session id and the id returned is
-// always empty; callers pass it on unchanged.
-func startSession(t *testing.T, url, cred string) string {
+// initializeClient initializes for cred and sends the initialized
+// notification. The server is stateless, so it must issue no session id.
+func initializeClient(t *testing.T, url, cred string) {
 	t.Helper()
 	resp := mcpPost(t, url, cred, "", initBody)
 	_, _ = io.Copy(io.Discard, resp.Body)
@@ -79,7 +78,6 @@ func startSession(t *testing.T, url, cred string) string {
 	if resp.StatusCode != http.StatusAccepted {
 		t.Fatalf("initialized notification = %d, want 202", resp.StatusCode)
 	}
-	return id
 }
 
 const initBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`

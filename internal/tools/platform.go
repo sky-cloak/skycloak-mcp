@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -70,6 +71,9 @@ func listProjectsHandler(api PlatformAPI) mcp.ToolHandlerFor[NoInput, ListProjec
 // refusal keeps the API's status, code and message, with a hint for the
 // statuses a caller can act on.
 func platformToolError(err error) *mcp.CallToolResult {
+	if errors.Is(err, platform.ErrConnectAgain) {
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: platform.ErrConnectAgain.Error()}}}
+	}
 	msg := err.Error()
 	if apiErr, ok := platform.AsAPIError(err); ok {
 		switch apiErr.StatusCode {

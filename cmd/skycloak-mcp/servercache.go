@@ -20,7 +20,7 @@ import (
 // server registers every tool and infers a JSON schema per tool, so servers
 // are cached per grant instead of being built on every call.
 const (
-	defaultServerCacheSize = 64
+	defaultServerCacheSize = 512
 	defaultServerCacheTTL  = 30 * time.Minute
 )
 
@@ -30,6 +30,10 @@ type grant struct {
 	allowWrites bool
 	scopes      tools.Scopes // nil when the credential's grant is not enumerable
 	workspace   tools.Workspace
+	// subject and requestedWorkspace are set on the signed-in path only, where
+	// the server renews a refused key for that person and workspace.
+	subject            string
+	requestedWorkspace string
 }
 
 func grantOf(c resolvedCredential, allowWrites bool) grant {
@@ -38,7 +42,8 @@ func grantOf(c resolvedCredential, allowWrites bool) grant {
 
 // fingerprint is a digest of the grant, never the credential itself.
 func (g grant) fingerprint() string {
-	return grantDigest(g.apiKey, g.allowWrites, g.scopes, g.workspace)
+	who := sha256.Sum256([]byte(g.subject + "\x00" + g.requestedWorkspace))
+	return grantDigest(g.apiKey, g.allowWrites, g.scopes, g.workspace) + "|" + hex.EncodeToString(who[:8])
 }
 
 // surface registers the tools a grant is allowed on a server. One that cannot

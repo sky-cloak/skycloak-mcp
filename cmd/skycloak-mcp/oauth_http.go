@@ -165,6 +165,8 @@ type resolvedCredential struct {
 	// workspace is what the session exchange reported about the workspace the
 	// key acts on. Zero for an API key, which does not say.
 	workspace tools.Workspace
+	// subject is the signed-in person's token subject, empty for an API key.
+	subject string
 	// readOnly is true when the exchange said the person's role only reads, so
 	// no write tool is served whatever the server allows.
 	readOnly bool
