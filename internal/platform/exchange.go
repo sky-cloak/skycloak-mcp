@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"golang.org/x/sync/singleflight"
+
+	"github.com/sky-cloak/skycloak-mcp/internal/grant"
 )
 
 // ExchangePath is where the API swaps a sign-in of its broker tenant for a
@@ -96,12 +98,18 @@ func orText(s, fallback string) string {
 	return fallback
 }
 
+// ErrConnectAgain means the sign-in behind a connection has ended, so no new
+// key can be had for it: the person has to connect again.
+var ErrConnectAgain = errors.New("the sign-in for this connection has ended: reconnect this server in your AI tool to sign in again")
+
 // Exchanger swaps a verified sign-in for a session key and keeps it until it
-// lapses. The cache is keyed by a digest of the token's subject and the named
-// workspace, never by the token or the key.
+// lapses. The cache is keyed by a digest of the token's subject, the named
+// workspace and the token's grant, never by the token or the key: a key minted
+// for a grant that has ended is never served to the next one.
 type Exchanger struct {
 	endpoint string
 	hc       *http.Client
+	logf     func(format string, args ...any)
 
 	mu       sync.Mutex
 	sessions map[string]*Session
@@ -123,11 +131,33 @@ func NewExchanger(endpoint string, hc *http.Client) *Exchanger {
 	}
 }
 
+// SetLogger sets where exchange results and evictions are logged. Nothing it
+// is given is a credential.
+func (e *Exchanger) SetLogger(logf func(format string, args ...any)) { e.logf = logf }
+
+type requestIDKey struct{}
+
+// WithRequestID names the request an exchange runs for, in its log lines.
+func WithRequestID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, requestIDKey{}, id)
+}
+
+func requestID(ctx context.Context) string {
+	id, _ := ctx.Value(requestIDKey{}).(string)
+	return orText(id, "-")
+}
+
+func (e *Exchanger) log(format string, args ...any) {
+	if e.logf != nil {
+		e.logf(format, args...)
+	}
+}
+
 // Session returns the key subject's session runs on in workspaceID, or in
 // their only workspace when workspaceID is empty, exchanging token for one when
 // none is held.
 func (e *Exchanger) Session(ctx context.Context, token, subject, workspaceID string) (*Session, error) {
-	key := sessionDigest(subject, workspaceID)
+	key := sessionDigest(subject, workspaceID, grant.Key(token))
 	if s := e.cached(key); s != nil {
 		return s, nil
 	}
@@ -138,8 +168,15 @@ func (e *Exchanger) Session(ctx context.Context, token, subject, workspaceID str
 		// Detached: the result serves every caller waiting on this flight.
 		s, err := e.request(context.WithoutCancel(ctx), token, workspaceID)
 		if err != nil {
+			status := 0
+			var refusal *ExchangeError
+			if errors.As(err, &refusal) {
+				status = refusal.Status
+			}
+			e.log("session key exchange: request=%s grant=%q workspace=%q result=refused status=%d", requestID(ctx), grant.Label(token), workspaceID, status)
 			return nil, err
 		}
+		e.log("session key exchange: request=%s grant=%q workspace=%q result=ok key=%s expires=%s", requestID(ctx), grant.Label(token), s.WorkspaceID, keyID(s.APIKey), s.ExpiresAt.UTC().Format(time.RFC3339))
 		e.mu.Lock()
 		e.evictLocked(e.clock())
 		e.sessions[key] = s
@@ -150,6 +187,29 @@ func (e *Exchanger) Session(ctx context.Context, token, subject, workspaceID str
 		return nil, err
 	}
 	return result.(*Session), nil
+}
+
+// Renew is Session after the API refused stale, a key this sign-in was
+// served: every cached entry holding it is dropped and, unless another call
+// already replaced it, the token is exchanged again. A refusal of that exchange
+// is ErrConnectAgain.
+func (e *Exchanger) Renew(ctx context.Context, token, subject, workspaceID, stale string) (*Session, error) {
+	dropped := 0
+	e.mu.Lock()
+	for k, s := range e.sessions {
+		if s.APIKey == stale {
+			delete(e.sessions, k)
+			dropped++
+		}
+	}
+	e.mu.Unlock()
+	e.log("session key evicted after an API 401: request=%s grant=%q key=%s entries=%d", requestID(ctx), grant.Label(token), keyID(stale), dropped)
+	s, err := e.Session(ctx, token, subject, workspaceID)
+	var refusal *ExchangeError
+	if errors.As(err, &refusal) && (refusal.Status == http.StatusUnauthorized || refusal.Status == http.StatusForbidden) {
+		return nil, fmt.Errorf("%w (%s)", ErrConnectAgain, refusal.Error())
+	}
+	return s, err
 }
 
 func (e *Exchanger) cached(key string) *Session {
@@ -237,7 +297,13 @@ func (e *Exchanger) request(ctx context.Context, token, workspaceID string) (*Se
 	}, nil
 }
 
-func sessionDigest(subject, workspaceID string) string {
-	sum := sha256.Sum256([]byte(subject + "\x00" + workspaceID))
+func sessionDigest(subject, workspaceID, grantKey string) string {
+	sum := sha256.Sum256([]byte(subject + "\x00" + workspaceID + "\x00" + grantKey))
 	return hex.EncodeToString(sum[:])
+}
+
+// keyID is a short digest that tells session keys apart in logs.
+func keyID(apiKey string) string {
+	sum := sha256.Sum256([]byte(apiKey))
+	return hex.EncodeToString(sum[:6])
 }

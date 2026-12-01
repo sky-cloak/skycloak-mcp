@@ -1,8 +1,10 @@
 package platform
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,6 +24,8 @@ type stubExchange struct {
 	status int
 	body   any
 	expiry time.Time
+	// keys, when set, is the key each successful exchange answers with, in turn.
+	keys []string
 }
 
 func newStubExchange(t *testing.T) *stubExchange {
@@ -37,6 +41,10 @@ func newStubExchange(t *testing.T) *stubExchange {
 		s.auth = append(s.auth, r.Header.Get("Authorization"))
 		s.query = append(s.query, r.URL.RawQuery)
 		status, body, expiry := s.status, s.body, s.expiry
+		key := "sk_plt_session"
+		if n := s.calls - 1; n < len(s.keys) {
+			key = s.keys[n]
+		}
 		s.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if status != 0 {
@@ -45,7 +53,7 @@ func newStubExchange(t *testing.T) *stubExchange {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"api_key": "sk_plt_session", "workspace_id": "3f1c2a7e-0000-4000-8000-000000000001",
+			"api_key": key, "workspace_id": "3f1c2a7e-0000-4000-8000-000000000001",
 			"workspace_name": "Acme", "pick_reason": "only_workspace",
 			"expires_at": expiry.UTC().Format(time.RFC3339), "scopes": []string{"projects:read"},
 			"read_only": true, "note": "read only",
@@ -155,5 +163,111 @@ func TestExchangeRefusesAnAnswerThatIsNotASessionKey(t *testing.T) {
 				t.Fatal("accepted")
 			}
 		})
+	}
+}
+
+// grantToken is a JWT-shaped token of one grant; n makes each one distinct.
+func grantToken(grantID string, n int) string {
+	enc := base64.RawURLEncoding.EncodeToString
+	payload := fmt.Sprintf(`{"sub":"person-1","iat":%d}`, n)
+	if grantID != "" {
+		payload = fmt.Sprintf(`{"sub":"person-1","grant_id":%q,"iat":%d}`, grantID, n)
+	}
+	return enc([]byte(`{"alg":"RS256"}`)) + "." + enc([]byte(payload)) + ".sig"
+}
+
+func TestAReconnectGetsAFreshKey(t *testing.T) {
+	s := newStubExchange(t)
+	s.keys = []string{"sk_plt_old", "sk_plt_new"}
+	e := NewExchanger(s.srv.URL, s.srv.Client())
+
+	old, err := e.Session(t.Context(), grantToken("grant-1", 1), "person-1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A refreshed token of the same grant keeps the key.
+	if again, _ := e.Session(t.Context(), grantToken("grant-1", 2), "person-1", ""); again != old || s.calls != 1 {
+		t.Fatalf("same grant: calls = %d", s.calls)
+	}
+	fresh, err := e.Session(t.Context(), grantToken("grant-2", 1), "person-1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.APIKey != "sk_plt_new" || s.calls != 2 {
+		t.Fatalf("the new grant got %q after %d exchanges, want a fresh key", fresh.APIKey, s.calls)
+	}
+}
+
+func TestTwoGrantsOfOnePersonAreSeparateEntries(t *testing.T) {
+	s := newStubExchange(t)
+	s.keys = []string{"sk_plt_a", "sk_plt_b"}
+	e := NewExchanger(s.srv.URL, s.srv.Client())
+
+	a, _ := e.Session(t.Context(), grantToken("grant-a", 1), "person-1", "")
+	b, _ := e.Session(t.Context(), grantToken("grant-b", 1), "person-1", "")
+	a2, _ := e.Session(t.Context(), grantToken("grant-a", 2), "person-1", "")
+	b2, _ := e.Session(t.Context(), grantToken("grant-b", 2), "person-1", "")
+	if a.APIKey != "sk_plt_a" || b.APIKey != "sk_plt_b" || a2 != a || b2 != b || s.calls != 2 {
+		t.Fatalf("a=%q b=%q calls=%d", a.APIKey, b.APIKey, s.calls)
+	}
+	// With no grant claim, each token is its own entry.
+	_, _ = e.Session(t.Context(), grantToken("", 1), "person-1", "")
+	_, _ = e.Session(t.Context(), grantToken("", 2), "person-1", "")
+	if s.calls != 4 {
+		t.Fatalf("calls = %d, want 4", s.calls)
+	}
+}
+
+func TestRenewDropsTheRefusedKeyAndExchangesOnce(t *testing.T) {
+	s := newStubExchange(t)
+	s.keys = []string{"sk_plt_revoked", "sk_plt_renewed"}
+	var logs []string
+	e := NewExchanger(s.srv.URL, s.srv.Client())
+	e.SetLogger(func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) })
+	tok := grantToken("grant-1", 1)
+	ctx := WithRequestID(t.Context(), "req-7")
+
+	if _, err := e.Session(ctx, tok, "person-1", ""); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.Renew(ctx, tok, "person-1", "", "sk_plt_revoked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.APIKey != "sk_plt_renewed" || s.calls != 2 {
+		t.Fatalf("renewed to %q after %d exchanges", got.APIKey, s.calls)
+	}
+	// The cache now serves the renewed key; renewing a key already replaced
+	// takes the new one without another exchange.
+	if again, _ := e.Session(ctx, tok, "person-1", ""); again.APIKey != "sk_plt_renewed" {
+		t.Fatalf("cache serves %q", again.APIKey)
+	}
+	if again, _ := e.Renew(ctx, tok, "person-1", "", "sk_plt_revoked"); again.APIKey != "sk_plt_renewed" || s.calls != 2 {
+		t.Fatalf("a second renewal exchanged again: calls = %d", s.calls)
+	}
+	joined := strings.Join(logs, "\n")
+	for _, want := range []string{"request=req-7", `grant="grant-1"`, "evicted"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("logs lack %q:\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, tok) || strings.Contains(joined, "sk_plt_") {
+		t.Fatalf("a credential reached the log:\n%s", joined)
+	}
+}
+
+func TestARefusedRenewalSaysConnectAgain(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		s := newStubExchange(t)
+		e := NewExchanger(s.srv.URL, s.srv.Client())
+		tok := grantToken("grant-1", 1)
+		if _, err := e.Session(t.Context(), tok, "person-1", ""); err != nil {
+			t.Fatal(err)
+		}
+		s.set(status, map[string]any{"error": "grant ended"})
+		_, err := e.Renew(t.Context(), tok, "person-1", "", "sk_plt_session")
+		if !errors.Is(err, ErrConnectAgain) || s.calls != 2 {
+			t.Fatalf("status %d: err = %v after %d exchanges", status, err, s.calls)
+		}
 	}
 }

@@ -7,6 +7,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+- After a person reconnects on the hosted project sign-in path, tool calls no longer fail with "the API key is invalid or revoked" until the cached key lapses. Session keys are cached per sign-in grant (the token's `grant_id`, or a digest of the token), on `/mcp` too, so a new grant never reuses the key of the one it replaced. When the API refuses a cached key with 401, the call drops it, exchanges its token again once and retries once; if that exchange is refused, the call says to reconnect.
 - The server advertises the tools, prompts and resources capabilities, each with `listChanged`, again next to logging and the skills extension.
 
 ### Changed

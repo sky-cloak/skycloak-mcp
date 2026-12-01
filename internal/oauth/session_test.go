@@ -1,8 +1,10 @@
 package oauth
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -478,5 +480,37 @@ func TestSessionReadsTheWorkspaceNameAndPickReason(t *testing.T) {
 	}
 	if s.WorkspaceName != "" || s.PickReason != "" {
 		t.Fatalf("name %q reason %q, want both empty", s.WorkspaceName, s.PickReason)
+	}
+}
+
+// grantToken is a JWT-shaped token of one grant; n makes each one distinct.
+func grantToken(grantID string, n int) string {
+	enc := base64.RawURLEncoding.EncodeToString
+	payload := fmt.Sprintf(`{"sub":"user-1","grant_id":%q,"iat":%d}`, grantID, n)
+	return enc([]byte(`{"alg":"RS256"}`)) + "." + enc([]byte(payload)) + ".sig"
+}
+
+func TestSessionsAreKeptPerGrant(t *testing.T) {
+	dash := newFakeDashboard(t)
+	dash.keyFor = func(n int) map[string]any {
+		return map[string]any{
+			"api_key": fmt.Sprintf("sk_sc_minted_%d", n), "workspace_id": "11111111-1111-1111-1111-111111111111",
+			"expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339), "scopes": []string{"clusters:read"},
+		}
+	}
+	ex := NewExchanger(dash.srv.URL, dash.srv.Client())
+
+	old, _ := ex.SessionFor(t.Context(), grantToken("grant-1", 1), "user-1", "", "org-1")
+	refreshed, _ := ex.SessionFor(t.Context(), grantToken("grant-1", 2), "user-1", "", "org-1")
+	if refreshed != old {
+		t.Fatal("a refreshed token of the same grant got another key")
+	}
+	// A reconnect is a new grant: it must not be served the old grant's key.
+	fresh, _ := ex.SessionFor(t.Context(), grantToken("grant-2", 1), "user-1", "", "org-1")
+	if fresh.APIKey == old.APIKey {
+		t.Fatalf("the new grant reused %q", old.APIKey)
+	}
+	if calls, _, _ := dash.snapshot(); calls != 2 {
+		t.Fatalf("exchanges = %d, want 2", calls)
 	}
 }
