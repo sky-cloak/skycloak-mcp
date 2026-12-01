@@ -6,7 +6,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- Discovery of an issuer's signing keys now also checks that the metadata names the configured issuer and an https key set (plain http only for a loopback host), on the existing `/mcp` sign-in as well. An issuer that answered with a mismatched issuer or an http `jwks_uri` before is now refused. When no location answers, the error lists each one and why.
+- The hosted project path accepts tokens with no `openid` scope and advertises the scopes configured for it (none when unset) instead of the OpenID ones.
+
 ### Added
+- Token verification finds an issuer's signing keys through its RFC 8414 authorization server metadata when it serves no OpenID configuration, so the configured issuer can name an authorization server that is not an OpenID provider. The protected resource metadata names that issuer, and tokens are still checked offline for signature (RS256), issuer, audience and expiry.
 - The http transport tells an `sk_plt_` key from an `sk_sc_` key by its prefix. A caller with an `sk_plt_` key, as a bearer or `API-Key`, gets the project, app and sign-in tools against the configured project endpoint (default `https://api.skycloak.io`, logged at startup) using its own key, with write tools behind `--allow-writes`. Every other credential is served as before.
 
 ## [0.21.0] - 2026-11-30

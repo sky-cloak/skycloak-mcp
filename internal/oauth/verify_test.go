@@ -426,8 +426,10 @@ func TestVerifyDoesNotHammerAnIssuerThatIsFailing(t *testing.T) {
 		other.addKey(t, kid)
 		_, _ = v.Verify(t.Context(), other.token(t, kid, down.URL, "u", time.Now().Add(time.Hour)))
 	}
-	if got := calls.Load(); got > 1 {
-		t.Fatalf("a failing issuer was called %d times for 10 requests, want at most 1", got)
+	// One refetch tries each discovery location once, so the floor holds when
+	// the calls stay within that, however many requests arrive.
+	if got, most := calls.Load(), int64(len(discoveryURLs(down.URL))); got > most {
+		t.Fatalf("a failing issuer was called %d times for 10 requests, want at most %d", got, most)
 	}
 }
 

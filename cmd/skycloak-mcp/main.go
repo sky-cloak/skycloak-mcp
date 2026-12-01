@@ -179,6 +179,7 @@ func runServer(ctx context.Context, args []string) {
 			brokerURL:        os.Getenv("SKYCLOAK_BROKER_URL"),
 			platformIssuer:   strings.TrimSpace(os.Getenv(envPlatformIssuer)),
 			platformAudience: strings.TrimSpace(os.Getenv(envPlatformAudience)),
+			platformScopes:   strings.Fields(os.Getenv(envPlatformScopes)),
 
 			openAIChallenge: os.Getenv("OPENAI_APPS_CHALLENGE_TOKEN"),
 		}
@@ -235,6 +236,9 @@ type httpConfig struct {
 	// the path's own address under publicURL.
 	platformIssuer   string
 	platformAudience string
+	// platformScopes are the scopes the path advertises, from a space separated
+	// setting. Empty advertises none.
+	platformScopes []string
 
 	// issuer and dashboardURL turn on the OAuth path: callers may present a
 	// Keycloak access token instead of a Skycloak API key. Both empty means the

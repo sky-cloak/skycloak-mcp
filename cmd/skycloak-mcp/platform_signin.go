@@ -26,6 +26,7 @@ const secondPath = "/platform"
 const (
 	envPlatformIssuer   = "SKYCLOAK_PLATFORM_ISSUER"
 	envPlatformAudience = "SKYCLOAK_PLATFORM_AUDIENCE"
+	envPlatformScopes   = "SKYCLOAK_PLATFORM_SCOPES"
 )
 
 func (c httpConfig) platformSignInEnabled() bool { return c.platformIssuer != "" }
@@ -63,19 +64,22 @@ func platformAudiences(cfg httpConfig) []string {
 }
 
 func platformChallenge(cfg httpConfig, r *http.Request) string {
-	return `Bearer realm="skycloak-mcp", resource_metadata="` + publicBaseURL(cfg.publicURL, r) + resourceMetadataPath + secondPath +
-		`", scope="` + strings.Join(oauth.OIDCScopes, " ") + `"`
+	challenge := `Bearer realm="skycloak-mcp", resource_metadata="` + publicBaseURL(cfg.publicURL, r) + resourceMetadataPath + secondPath + `"`
+	if len(cfg.platformScopes) > 0 {
+		challenge += `, scope="` + strings.Join(cfg.platformScopes, " ") + `"`
+	}
+	return challenge
 }
 
 // platformMetadataHandler names the broker tenant as the one authorization
-// server of the signed-in path. The scopes include email: the exchange matches
-// the person to a workspace by their verified address.
+// server of the signed-in path. The scopes are those the issuer grants, as configured; an
+// issuer that is not an OpenID provider is not asked for openid.
 func platformMetadataHandler(cfg httpConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		md := &oauthex.ProtectedResourceMetadata{
 			Resource:               publicBaseURL(cfg.publicURL, r) + secondPath,
 			AuthorizationServers:   []string{strings.TrimRight(cfg.platformIssuer, "/")},
-			ScopesSupported:        oauth.OIDCScopes,
+			ScopesSupported:        cfg.platformScopes,
 			BearerMethodsSupported: []string{"header"},
 			ResourceName:           "Skycloak MCP",
 			ResourceDocumentation:  "https://skycloak.io/docs/mcp/",

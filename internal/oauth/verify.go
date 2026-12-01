@@ -18,7 +18,9 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -205,7 +207,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	if claims.ExpiresAt == nil {
 		return nil, rejected(ReasonNoExpiry, "token carries no expiry")
 	}
-	if err := checkAccessGrant(claims.Type, claims.Scope); err != nil {
+	if err := checkAccessGrant(claims.Type, claims.Scope, true); err != nil {
 		return nil, err
 	}
 	return &Claims{Subject: claims.Subject}, nil
@@ -213,7 +215,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 
 // checkAccessGrant refuses a token that is not an access token or was granted
 // without openid. Realm and broker tokens share it.
-func checkAccessGrant(typ string, scope *string) error {
+func checkAccessGrant(typ string, scope *string, requireOpenID bool) error {
 	// The realm signs more than access tokens, and they share an issuer and a
 	// signing key. An ID token in particular is handed to browser front-ends and
 	// handled far more loosely, so accepting one would let anything that can read
@@ -237,7 +239,7 @@ func checkAccessGrant(typ string, scope *string) error {
 	//
 	// Absence of the claim is allowed, for the same reason `typ` is: it is not
 	// part of the OAuth core, and no sign-in should hinge on a realm setting.
-	if scope != nil && !slices.Contains(strings.Fields(*scope), "openid") {
+	if requireOpenID && scope != nil && !slices.Contains(strings.Fields(*scope), "openid") {
 		return rejected(ReasonNoOpenIDScope, "token was granted without the openid scope")
 	}
 	return nil
@@ -354,17 +356,46 @@ func (v *Verifier) refetch(ctx context.Context) error {
 	return err
 }
 
+// discoveryURLs lists where the issuer may publish its metadata: the OIDC
+// document first, then the RFC 8414 authorization server document, which is
+// all an issuer that is not an OpenID provider serves. RFC 8414 puts the
+// well-known segment between the host and the issuer's path, so that form is
+// tried before the one appended to the issuer.
+func discoveryURLs(issuer string) []string {
+	const rfc8414 = "/.well-known/oauth-authorization-server"
+	urls := []string{issuer + "/.well-known/openid-configuration"}
+	if u, err := url.Parse(issuer); err == nil && u.Host != "" {
+		if path := strings.TrimRight(u.Path, "/"); path != "" {
+			inserted := *u
+			inserted.Path = rfc8414 + path
+			inserted.RawPath = ""
+			urls = append(urls, inserted.String())
+		}
+	}
+	return append(urls, issuer+rfc8414)
+}
+
+// discoverJWKSURI reads the issuer's metadata from the first location that
+// answers with a jwks_uri. When none does, the error names every location
+// tried and why it was refused.
 func (v *Verifier) discoverJWKSURI(ctx context.Context) (string, error) {
-	var doc struct {
-		JWKSURI string `json:"jwks_uri"`
+	var errs []error
+	for _, u := range discoveryURLs(v.issuer) {
+		var doc struct {
+			Issuer  string `json:"issuer"`
+			JWKSURI string `json:"jwks_uri"`
+		}
+		err := getJSON(ctx, v.hc, u, &doc)
+		if err == nil {
+			err = checkMetadata(v.issuer, doc.Issuer, doc.JWKSURI)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", u, err))
+			continue
+		}
+		return doc.JWKSURI, nil
 	}
-	if err := getJSON(ctx, v.hc, v.issuer+"/.well-known/openid-configuration", &doc); err != nil {
-		return "", fmt.Errorf("discover issuer metadata: %w", err)
-	}
-	if doc.JWKSURI == "" {
-		return "", errors.New("issuer metadata declares no jwks_uri")
-	}
-	return doc.JWKSURI, nil
+	return "", fmt.Errorf("discover issuer metadata: %w", errors.Join(errs...))
 }
 
 // jwk is the subset of a JSON Web Key we need. Only RSA keys are supported:
@@ -474,7 +505,7 @@ type brokerClaims struct {
 // also carry the `sides` claim, which the server reads and never decides: a
 // token without it did not come through the broker's rules.
 func (v *Verifier) VerifyBroker(ctx context.Context, raw string, audiences []string) (*Claims, error) {
-	claims, err := v.verifyIssuedFor(ctx, raw, audiences)
+	claims, err := v.verifyIssuedFor(ctx, raw, audiences, true)
 	if err != nil {
 		return nil, err
 	}
@@ -493,7 +524,7 @@ func (v *Verifier) VerifyBroker(ctx context.Context, raw string, audiences []str
 // nothing else, so a token is accepted or refused offline once the keys are
 // held.
 func (v *Verifier) VerifyAudience(ctx context.Context, raw string, audiences []string) (*Claims, error) {
-	claims, err := v.verifyIssuedFor(ctx, raw, audiences)
+	claims, err := v.verifyIssuedFor(ctx, raw, audiences, false)
 	if err != nil {
 		return nil, err
 	}
@@ -503,8 +534,10 @@ func (v *Verifier) VerifyAudience(ctx context.Context, raw string, audiences []s
 	return &Claims{Subject: claims.Subject}, nil
 }
 
-// verifyIssuedFor runs the checks VerifyBroker and VerifyAudience share.
-func (v *Verifier) verifyIssuedFor(ctx context.Context, raw string, audiences []string) (*brokerClaims, error) {
+// verifyIssuedFor runs the checks VerifyBroker and VerifyAudience share. Only a
+// broker token must carry openid; an issuer that is not an OpenID provider
+// grants its own scopes.
+func (v *Verifier) verifyIssuedFor(ctx context.Context, raw string, audiences []string, requireOpenID bool) (*brokerClaims, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, rejected(ReasonEmptyToken, "empty bearer token")
 	}
@@ -522,7 +555,7 @@ func (v *Verifier) verifyIssuedFor(ctx context.Context, raw string, audiences []
 	}) {
 		return nil, rejected(ReasonWrongAudience, "token was not issued for this server")
 	}
-	if err := checkAccessGrant(claims.Type, claims.Scope); err != nil {
+	if err := checkAccessGrant(claims.Type, claims.Scope, requireOpenID); err != nil {
 		return nil, err
 	}
 	return &claims, nil
@@ -536,4 +569,36 @@ func checkSubjectAndExpiry(claims *brokerClaims) error {
 		return rejected(ReasonNoExpiry, "token carries no expiry")
 	}
 	return nil
+}
+
+// checkMetadata refuses metadata that does not belong to the configured
+// issuer. RFC 8414 requires the document's issuer to equal the issuer it was
+// fetched for, and the key set it points to must travel over https; plain http
+// is accepted only for a loopback host.
+func checkMetadata(want, issuer, jwksURI string) error {
+	if jwksURI == "" {
+		return errors.New("issuer metadata declares no jwks_uri")
+	}
+	if strings.TrimRight(issuer, "/") != want {
+		return errors.New("issuer metadata names a different issuer")
+	}
+	u, err := url.Parse(jwksURI)
+	if err != nil || u.Host == "" {
+		return errors.New("issuer metadata has an invalid jwks_uri")
+	}
+	if u.Scheme == "https" {
+		return nil
+	}
+	if u.Scheme == "http" && isLoopback(u.Hostname()) {
+		return nil
+	}
+	return errors.New("issuer metadata jwks_uri is not https")
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
