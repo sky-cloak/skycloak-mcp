@@ -55,6 +55,7 @@ const (
 	ReasonNoOpenIDScope  VerifyReason = "no_openid_scope"
 	ReasonNoSubject      VerifyReason = "no_subject"
 	ReasonNoExpiry       VerifyReason = "no_expiry"
+	ReasonNoIssuedAt     VerifyReason = "no_issued_at"
 	ReasonWrongAudience  VerifyReason = "wrong_audience"
 	ReasonNoSides        VerifyReason = "no_sides"
 	ReasonRejected       VerifyReason = "rejected"
@@ -143,6 +144,15 @@ type Claims struct {
 	// Sides is what the broker's `sides` claim says the sign-in covers. Only
 	// VerifyBroker sets it.
 	Sides []string
+	// Organization is the console token's `mk_org` claim: the Managed Keycloak
+	// organization the sign-in covers, empty when the claim is absent. Only
+	// VerifyConsole sets it.
+	Organization string
+	// WorkspaceID is the console token's `workspace_id` claim, empty when no
+	// Platform workspace was picked. Only VerifyConsole sets it.
+	WorkspaceID string
+	// Scope is the console token's `scope` claim. Only VerifyConsole sets it.
+	Scope string
 }
 
 // Verifier validates realm-issued access tokens against the realm's published
@@ -493,6 +503,9 @@ type brokerClaims struct {
 	Sides *[]string `json:"sides"`
 	Type  string    `json:"typ"`
 	Scope *string   `json:"scope"`
+	// Organization and WorkspaceID are the console issuer's claims.
+	Organization string `json:"mk_org"`
+	WorkspaceID  string `json:"workspace_id"`
 }
 
 // VerifyBroker checks an access token issued by the Platform's broker for this
@@ -532,6 +545,49 @@ func (v *Verifier) VerifyAudience(ctx context.Context, raw string, audiences []s
 		return nil, err
 	}
 	return &Claims{Subject: claims.Subject}, nil
+}
+
+// VerifyConsole checks an access token of the console issuer for this server.
+// It holds the token to what VerifyAudience does and more: RS256 only, a key id
+// that is in the issuer's published key set, and an issued-at time that is
+// present and not in the future. The claims the console puts in the token
+// (`mk_org`, `workspace_id`, `scope`) are returned for the caller to act on.
+func (v *Verifier) VerifyConsole(ctx context.Context, raw string, audiences []string) (*Claims, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, rejected(ReasonEmptyToken, "empty bearer token")
+	}
+	var claims brokerClaims
+	// The later pin replaces the wider one in parserOptions.
+	opts := append(parserOptions(v.issuer),
+		jwt.WithValidMethods([]string{"RS256"}),
+		jwt.WithIssuedAt(),
+	)
+	_, err := jwt.ParseWithClaims(raw, &claims,
+		func(t *jwt.Token) (any, error) { return v.keyFor(ctx, t) },
+		opts...,
+	)
+	if err != nil {
+		return nil, rejected(classify(err), err.Error())
+	}
+	if !slices.ContainsFunc(claims.Audience, func(a string) bool {
+		return slices.Contains(audiences, strings.TrimRight(a, "/"))
+	}) {
+		return nil, rejected(ReasonWrongAudience, "token was not issued for this server")
+	}
+	if err := checkAccessGrant(claims.Type, claims.Scope, false); err != nil {
+		return nil, err
+	}
+	if err := checkSubjectAndExpiry(&claims); err != nil {
+		return nil, err
+	}
+	if claims.IssuedAt == nil {
+		return nil, rejected(ReasonNoIssuedAt, "token carries no issued-at time")
+	}
+	out := &Claims{Subject: claims.Subject, Organization: claims.Organization, WorkspaceID: claims.WorkspaceID}
+	if claims.Scope != nil {
+		out.Scope = *claims.Scope
+	}
+	return out, nil
 }
 
 // verifyIssuedFor runs the checks VerifyBroker and VerifyAudience share. Only a

@@ -177,6 +177,7 @@ func runServer(ctx context.Context, args []string) {
 			dashboardURL:     authCfg.DashboardURL,
 			publicURL:        os.Getenv("SKYCLOAK_PUBLIC_URL"),
 			brokerURL:        os.Getenv("SKYCLOAK_BROKER_URL"),
+			consoleIssuer:    strings.TrimSpace(os.Getenv(envConsoleIssuer)),
 			platformIssuer:   strings.TrimSpace(os.Getenv(envPlatformIssuer)),
 			platformAudience: strings.TrimSpace(os.Getenv(envPlatformAudience)),
 			platformScopes:   strings.Fields(os.Getenv(envPlatformScopes)),
@@ -258,8 +259,18 @@ type httpConfig struct {
 	// metadata names and the issuer tokens are verified against; tokens must
 	// then be issued for this address and say which side they cover. Empty
 	// keeps the sign-in against issuer unchanged.
-	brokerURL    string
-	dashboardURL string
+	brokerURL string
+	// consoleIssuer, when set, replaces both of the above: it is the one
+	// authorization server the metadata names, and tokens must be signed by its
+	// key set and issued for this server's address. Tokens from any other
+	// issuer are answered with 401. Empty keeps the sign-in unchanged.
+	consoleIssuer string
+	// consoleExchangeReady says the dashboard's session-key exchange accepts
+	// console tokens. It does not yet, so this stays false outside tests and a
+	// verified console token is refused with 503 rather than forwarded to an
+	// exchange that would answer 401 and loop the sign-in.
+	consoleExchangeReady bool
+	dashboardURL         string
 	// exchangeTimeout overrides the limit on one session-key exchange; zero keeps
 	// the default. Tests use it.
 	exchangeTimeout time.Duration

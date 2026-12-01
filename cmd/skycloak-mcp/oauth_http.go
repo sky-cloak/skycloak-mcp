@@ -28,13 +28,17 @@ const resourceMetadataPath = "/.well-known/oauth-protected-resource"
 // them at; without either, the server is API-key only. A broker stands in for
 // the issuer when one is configured.
 func (c httpConfig) oauthEnabled() bool {
-	return (c.issuer != "" || c.brokerURL != "") && c.dashboardURL != ""
+	return (c.issuer != "" || c.brokerURL != "" || c.consoleIssuer != "") && c.dashboardURL != ""
 }
 
 // authorizationServer is the one authorization server the metadata names. With
-// a broker configured it is the broker and nothing else; with none it is the
-// login realm, which keeps today's sign-in as it was.
+// a console issuer configured it is that issuer and nothing else; with a broker
+// it is the broker; with neither it is the login realm, which keeps today's
+// sign-in as it was.
 func (c httpConfig) authorizationServer() string {
+	if c.consoleIssuer != "" {
+		return strings.TrimRight(c.consoleIssuer, "/")
+	}
 	if c.brokerURL != "" {
 		return strings.TrimRight(c.brokerURL, "/")
 	}
@@ -102,13 +106,22 @@ func protectedResourceMetadataHandler(cfg httpConfig, resourceSuffix string) htt
 		md := &oauthex.ProtectedResourceMetadata{
 			Resource:               publicBaseURL(cfg.publicURL, r) + resourceSuffix,
 			AuthorizationServers:   []string{cfg.authorizationServer()},
-			ScopesSupported:        oauth.OIDCScopes,
+			ScopesSupported:        cfg.advertisedScopes(),
 			BearerMethodsSupported: []string{"header"},
 			ResourceName:           "Skycloak MCP",
 			ResourceDocumentation:  "https://skycloak.io/docs/mcp/",
 		}
 		auth.ProtectedResourceMetadataHandler(md).ServeHTTP(w, r)
 	})
+}
+
+// advertisedScopes are the scopes the sign-in is asked for. The console issuer
+// grants its own scopes, so none are named for it.
+func (c httpConfig) advertisedScopes() []string {
+	if c.consoleIssuer != "" {
+		return nil
+	}
+	return oauth.OIDCScopes
 }
 
 // challengeHeader builds the WWW-Authenticate value for an unauthenticated
@@ -126,7 +139,9 @@ func challengeHeader(cfg httpConfig, r *http.Request) string {
 	challenge := `Bearer realm="skycloak-mcp"`
 	if cfg.oauthEnabled() {
 		challenge += `, resource_metadata="` + publicBaseURL(cfg.publicURL, r) + resourceMetadataPath + metadataSuffixFor(r) + `"`
-		challenge += `, scope="` + strings.Join(oauth.OIDCScopes, " ") + `"`
+		if scopes := cfg.advertisedScopes(); len(scopes) > 0 {
+			challenge += `, scope="` + strings.Join(scopes, " ") + `"`
+		}
 	}
 	return challenge
 }
@@ -178,6 +193,15 @@ var errNoScopes = errors.New("your Skycloak role grants no access to this worksp
 // Managed Keycloak account, so there is nothing here to act on.
 var errNoSide = errors.New("this sign-in does not cover a Managed Keycloak account")
 
+// errNoOrganization means a console token carries no Managed Keycloak
+// organization, so there is nothing on this path to act on.
+var errNoOrganization = errors.New("this sign-in does not cover a Managed Keycloak organization")
+
+// errConsoleExchangeUnavailable means a console token was verified but the
+// dashboard's exchange does not take console tokens yet. It is answered with
+// 503 and no challenge, so the client does not loop through sign-in again.
+var errConsoleExchangeUnavailable = errors.New("console sign-in is not available on this server yet, ask your Skycloak admin to turn it off")
+
 // errBrokerNeedsPublicURL is returned when a broker is configured without the
 // address clients reach this server on.
 var errBrokerNeedsPublicURL = errors.New("SKYCLOAK_BROKER_URL requires SKYCLOAK_PUBLIC_URL")
@@ -187,6 +211,15 @@ var errBrokerNeedsPublicURL = errors.New("SKYCLOAK_BROKER_URL requires SKYCLOAK_
 func (c httpConfig) validate() error {
 	if c.brokerURL != "" && strings.TrimSpace(c.publicURL) == "" {
 		return errBrokerNeedsPublicURL
+	}
+	if c.consoleIssuer != "" {
+		if strings.TrimSpace(c.publicURL) == "" {
+			return fmt.Errorf("%s requires SKYCLOAK_PUBLIC_URL", envConsoleIssuer)
+		}
+		u, err := url.Parse(c.consoleIssuer)
+		if err != nil || u.Host == "" || (u.Scheme != "https" && (u.Scheme != "http" || !isLoopbackHost(u.Host))) {
+			return fmt.Errorf("%s must be an https URL (plain http only for a loopback host)", envConsoleIssuer)
+		}
 	}
 	if c.platformEndpoint != "" {
 		if err := platform.ValidateEndpoint(c.platformEndpoint); err != nil {
@@ -216,6 +249,11 @@ type oauthBridge struct {
 	// broker is true when tokens come from the Platform's broker rather than
 	// the login realm, which adds the audience and sides checks.
 	broker bool
+	// console is true when tokens come from the console issuer: signature,
+	// issuer, audience and expiry are checked, as on the signed-in path.
+	console bool
+	// consoleExchange is true once the exchange accepts console tokens.
+	consoleExchange bool
 }
 
 func newExchanger(cfg httpConfig) *oauth.Exchanger {
@@ -231,9 +269,11 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 		return nil
 	}
 	return &oauthBridge{
-		verifier:  oauth.NewVerifier(cfg.authorizationServer(), nil),
-		exchanger: newExchanger(cfg),
-		broker:    cfg.brokerURL != "",
+		verifier:        oauth.NewVerifier(cfg.authorizationServer(), nil),
+		exchanger:       newExchanger(cfg),
+		broker:          cfg.consoleIssuer == "" && cfg.brokerURL != "",
+		console:         cfg.consoleIssuer != "",
+		consoleExchange: cfg.consoleExchangeReady,
 	}
 }
 
@@ -284,9 +324,12 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 	defer cancel()
 	var claims *oauth.Claims
 	var err error
-	if b.broker {
+	switch {
+	case b.console:
+		claims, err = b.verifier.VerifyConsole(ctx, token, audiences)
+	case b.broker:
 		claims, err = b.verifier.VerifyBroker(ctx, token, audiences)
-	} else {
+	default:
 		claims, err = b.verifier.Verify(ctx, token)
 	}
 	if err != nil {
@@ -298,7 +341,16 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 	if b.broker && !claims.HasSide(oauth.SideManagedKeycloak) {
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoSide}
 	}
-	session, err := b.exchanger.Session(ctx, token, claims.Subject, workspaceID)
+	// The tools this server registers call the Managed Keycloak API, so a console
+	// token without `mk_org` has nothing to act on here. Refusing it before the
+	// exchange means no session key is ever asked for without an organization.
+	if b.console && claims.Organization == "" {
+		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoOrganization}
+	}
+	if b.console && !b.consoleExchange {
+		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: errConsoleExchangeUnavailable}
+	}
+	session, err := b.exchanger.SessionFor(ctx, token, claims.Subject, workspaceID, claims.Organization)
 	if err != nil {
 		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: err}
 	}
@@ -331,13 +383,15 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 		// how it learns to start the flow again.
 		w.Header().Set("WWW-Authenticate", challengeHeader(cfg, r))
 		status, body = http.StatusUnauthorized, "the access token was not accepted; sign in again"
+	case errors.Is(err, errConsoleExchangeUnavailable):
+		status, body = http.StatusServiceUnavailable, err.Error()
 	case errors.As(err, &ambiguous):
 		status, body = http.StatusBadRequest, ambiguous.Error()
 	case errors.Is(err, oauth.ErrBadRequest):
 		// The caller asked for something that does not parse, typically a bad
 		// ?workspace= value. Their request to fix, not their permissions.
 		status, body = http.StatusBadRequest, err.Error()
-	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, oauth.ErrNotPermitted):
+	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, errNoOrganization), errors.Is(err, oauth.ErrNotPermitted):
 		status, body = http.StatusForbidden, err.Error()
 	default:
 		// The exchange itself failed. That is our dependency, not the caller's
@@ -416,8 +470,8 @@ func logStartupConfig(cfg httpConfig) {
 	if publicURL == "" {
 		publicURL = "(derived per request)"
 	}
-	cfg.logf("http config: oauth=%t issuer=%s broker=%s dashboard=%s public_url=%s endpoint=%s platform_endpoint=%s platform_issuer=%s platform_audience=%s allow_writes=%t",
-		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.platformConfig("").Endpoint,
+	cfg.logf("http config: oauth=%t issuer=%s broker=%s console_issuer=%s dashboard=%s public_url=%s endpoint=%s platform_endpoint=%s platform_issuer=%s platform_audience=%s allow_writes=%t",
+		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), orNone(cfg.consoleIssuer), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.platformConfig("").Endpoint,
 		orNone(cfg.platformIssuer), orNone(strings.Join(platformAudiences(cfg), ",")), cfg.allowWrites)
 }
 
