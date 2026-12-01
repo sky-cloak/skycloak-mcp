@@ -46,8 +46,10 @@ const (
 	// refreshSkew mints a replacement before the current key lapses, so a tool
 	// call started just under the wire does not 401 halfway through.
 	refreshSkew = 5 * time.Minute
-	// exchangeTimeout bounds the dashboard call, which sits in the request path.
-	exchangeTimeout = 15 * time.Second
+	// exchangeTimeout bounds the whole dashboard call, which sits in the request
+	// path and must answer inside a client's short initialize probe. There is no
+	// retry inside the request.
+	exchangeTimeout = 3 * time.Second
 	// maxSessions bounds the cache. Entries are small, but the map is keyed by
 	// something a caller influences, so it needs a ceiling.
 	maxSessions = 512
@@ -102,6 +104,8 @@ type Session struct {
 type Exchanger struct {
 	dashboardURL string
 	hc           *http.Client
+	// timeout bounds one exchange call; exchangeTimeout unless changed.
+	timeout time.Duration
 
 	mu       sync.Mutex
 	sessions map[string]*Session
@@ -122,10 +126,14 @@ func NewExchanger(dashboardURL string, hc *http.Client) *Exchanger {
 	return &Exchanger{
 		dashboardURL: strings.TrimRight(dashboardURL, "/"),
 		hc:           hc,
+		timeout:      exchangeTimeout,
 		sessions:     map[string]*Session{},
 		clock:        time.Now,
 	}
 }
+
+// SetTimeout changes the limit on one exchange call. It is meant for tests.
+func (e *Exchanger) SetTimeout(d time.Duration) { e.timeout = d }
 
 // Session returns the API key this caller's MCP session runs on, minting one if
 // there is no live key for the (subject, workspace) pair.
@@ -153,7 +161,16 @@ func (e *Exchanger) Session(ctx context.Context, token, subject, workspaceID str
 		// Detached from the initiating request: its result serves every caller
 		// waiting on this flight, so one client hanging up must not fail them
 		// all. exchangeTimeout still bounds it.
-		minted, err := e.request(context.WithoutCancel(ctx), token, workspaceID)
+		// The caller's deadline is kept, so a request that has already spent part
+		// of its budget on token verification leaves the exchange only the rest.
+		deadline, hasDeadline := ctx.Deadline()
+		detached := context.WithoutCancel(ctx)
+		if hasDeadline {
+			var cancel context.CancelFunc
+			detached, cancel = context.WithDeadline(detached, deadline)
+			defer cancel()
+		}
+		minted, err := e.request(detached, token, workspaceID)
 		if err != nil {
 			// Deliberately not cached: a dashboard blip must not lock the caller
 			// out for the rest of the key's lifetime.
@@ -218,7 +235,7 @@ type sessionKeyResponse struct {
 }
 
 func (e *Exchanger) request(ctx context.Context, token, workspaceID string) (*Session, error) {
-	ctx, cancel := context.WithTimeout(ctx, exchangeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, e.timeout)
 	defer cancel()
 
 	body := struct {

@@ -420,7 +420,7 @@ func TestDashboardRefusalsKeepTheirStatus(t *testing.T) {
 	}{
 		{"not permitted", http.StatusForbidden, map[string]string{"error": "Email verification required"}, http.StatusForbidden, "Email verification required"},
 		{"bad workspace id", http.StatusBadRequest, map[string]string{"error": "Invalid workspace ID"}, http.StatusBadRequest, "Invalid workspace ID"},
-		{"dashboard down", http.StatusInternalServerError, map[string]string{"error": "boom"}, http.StatusBadGateway, "session key"},
+		{"dashboard down", http.StatusInternalServerError, map[string]string{"error": "boom"}, http.StatusBadGateway, "couldn't start your session"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			st := newOAuthStack(t, writeSessionScopes)

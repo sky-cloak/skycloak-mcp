@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
@@ -213,16 +214,32 @@ type oauthBridge struct {
 	broker bool
 }
 
+func newExchanger(cfg httpConfig) *oauth.Exchanger {
+	ex := oauth.NewExchanger(cfg.dashboardURL, nil)
+	if cfg.exchangeTimeout > 0 {
+		ex.SetTimeout(cfg.exchangeTimeout)
+	}
+	return ex
+}
+
 func newOAuthBridge(cfg httpConfig) *oauthBridge {
 	if !cfg.oauthEnabled() {
 		return nil
 	}
 	return &oauthBridge{
 		verifier:  oauth.NewVerifier(cfg.authorizationServer(), nil),
-		exchanger: oauth.NewExchanger(cfg.dashboardURL, nil),
+		exchanger: newExchanger(cfg),
 		broker:    cfg.brokerURL != "",
 	}
 }
+
+// resolveBudget bounds token verification and the session-key exchange together,
+// under the 5 second probe an MCP client gives initialize.
+const resolveBudget = 4 * time.Second
+
+// exchangeUnavailableMessage is what a client is told when the session key
+// exchange did not complete: it hung, was reset, or the dashboard failed.
+const exchangeUnavailableMessage = "Skycloak couldn't start your session, try again"
 
 // oauthStage names the step a request was refused at. The three fail for
 // entirely different reasons and are answered with statuses that overlap, so
@@ -257,6 +274,10 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 		// this server can make sense of.
 		return resolvedCredential{}, &oauthFailure{stage: stageVerify, workspace: workspaceID, err: oauth.ErrInvalidToken}
 	}
+	// Verification and the exchange share one budget, so a slow key lookup cannot
+	// push the exchange past a client's short initialize probe.
+	ctx, cancel := context.WithTimeout(ctx, resolveBudget)
+	defer cancel()
 	var claims *oauth.Claims
 	var err error
 	if b.broker {
@@ -295,10 +316,12 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 // and records why. The body deliberately says little, so the log line is the
 // only place a rejected sign-in leaves a trace.
 func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err error) {
-	status, body := http.StatusBadGateway, "could not obtain a Skycloak session key; try again shortly"
+	status, body := http.StatusBadGateway, exchangeUnavailableMessage
 	var ambiguous *oauth.AmbiguousWorkspaceError
+	var dashStatus *oauth.StatusError
 	switch {
-	case errors.Is(err, oauth.ErrInvalidToken):
+	case errors.Is(err, oauth.ErrInvalidToken),
+		errors.As(err, &dashStatus) && dashStatus.Status == http.StatusUnauthorized:
 		// Re-challenge: the client's token is stale or wrong, and the challenge is
 		// how it learns to start the flow again.
 		w.Header().Set("WWW-Authenticate", challengeHeader(cfg, r))
