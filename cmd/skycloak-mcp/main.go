@@ -208,15 +208,25 @@ func runServer(ctx context.Context, args []string) {
 // ws is the workspace the session acts on, when it is known: it goes into the
 // connect instructions and behind skycloak_get_workspace.
 func newMCPServer(api tools.API, allowWrites bool, scopes tools.Scopes, ws tools.Workspace) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "skycloak-mcp", Version: version}, &mcp.ServerOptions{
+	server := mcp.NewServer(&mcp.Implementation{Name: "skycloak-mcp", Version: version}, managedServerOptions(ws))
+	registerManagedTools(server, api, allowWrites, scopes, ws)
+	return server
+}
+
+// managedServerOptions are the options of a Managed Keycloak server.
+func managedServerOptions(ws tools.Workspace) *mcp.ServerOptions {
+	return &mcp.ServerOptions{
 		// Declares the SEP-2640 skills extension; the skills themselves are
 		// registered by tools.Register under the session's gating.
 		Capabilities: tools.Capabilities(),
 		Instructions: ws.Instructions(),
-	})
+	}
+}
+
+// registerManagedTools registers what a Managed Keycloak credential may use.
+func registerManagedTools(server *mcp.Server, api tools.API, allowWrites bool, scopes tools.Scopes, ws tools.Workspace) {
 	tools.Register(server, api, allowWrites, scopes)
 	tools.RegisterWorkspace(server, ws)
-	return server
 }
 
 // httpConfig holds what the HTTP transport needs to build a per-caller client.
@@ -265,10 +275,22 @@ type httpConfig struct {
 	// than one that 404s.
 	openAIChallenge string
 
+	// maxSessions overrides how many live sessions one handler holds; zero keeps
+	// the default. Tests use it.
+	maxSessions int
+
 	// logger receives the diagnostic lines this transport writes. Nil is the
 	// standard logger, which is what the process uses; a test supplies its own to
 	// read back what a rejected request recorded.
 	logger *log.Logger
+}
+
+// sessionLimit is how many live sessions one handler holds.
+func (c httpConfig) sessionLimit() int {
+	if c.maxSessions > 0 {
+		return c.maxSessions
+	}
+	return defaultMaxSessions
 }
 
 // logf writes one diagnostic line. Nothing it is given may be a credential.
@@ -283,32 +305,16 @@ func (c httpConfig) logf(format string, args ...any) {
 // newHTTPHandler serves MCP over streamable HTTP, authenticating every request
 // individually.
 //
-// It runs stateless. Otherwise the SDK caches a session, and the server built
-// for it, under the client-supplied Mcp-Session-Id, consulting the credential
-// only when that session is first created, so anyone replaying the id would act
-// with the original caller's key. The SDK's own guard binds sessions to
-// auth.TokenInfo, which only its bearer middleware can populate, so a custom
-// credential header leaves the guard permanently disarmed. Holding no session
-// state removes the attack surface, and lets any replica serve any request
-// without sticky sessions.
+// Each client gets a session, held in memory under the Mcp-Session-Id the
+// server issues, and the session owns its server. A later request in the
+// session may bring another grant (a sign-in that now carries other scopes, or
+// readonly switched): the session's tools are then replaced and the SDK sends
+// notifications/tools/list_changed. sessions.go explains how a session is bound
+// to the credential that opened it, which the SDK cannot do for a custom
+// credential header, and what a restart or a second replica means.
 func newHTTPHandler(cfg httpConfig) http.Handler {
-	cache := newServerCache(defaultServerCacheSize, defaultServerCacheTTL,
-		func(apiKey string, allowWrites bool, scopes tools.Scopes, ws tools.Workspace) *mcp.Server {
-			// The key's own prefix picks the surface, so a Platform caller never
-			// reaches the Managed Keycloak client or the other way round.
-			if strings.HasPrefix(apiKey, platform.KeyPrefix) {
-				server, err := newPlatformServer(cfg.platformConfig(apiKey), cfg.userAgent, allowWrites)
-				if err != nil {
-					// Unreachable once validate has passed: the endpoint was checked
-					// at startup. An empty server is safer than a Managed Keycloak one.
-					cfg.logf("platform client: %v", err)
-					return mcp.NewServer(&mcp.Implementation{Name: "skycloak-mcp", Version: version}, nil)
-				}
-				return server
-			}
-			api := skycloak.New(cfg.endpoint, apiKey, cfg.apiVersion, skycloak.WithUserAgent(cfg.userAgent))
-			return newMCPServer(api, allowWrites, scopes, ws)
-		})
+	sessions := newSessionManager(cfg.sessionLimit())
+	keyTools := cfg.keySurface()
 	bridge := newOAuthBridge(cfg)
 
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
@@ -322,8 +328,13 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 		if err != nil {
 			return nil
 		}
-		return cache.get(resolved.apiKey, httpAllowWrites(cfg.allowWrites, readonly), resolved.scopes, resolved.workspace)
-	}, &mcp.StreamableHTTPOptions{Stateless: true})
+		g := grantOf(resolved, httpAllowWrites(cfg.allowWrites, readonly))
+		server, ok := sessions.open(resolved, g, keyServerOptions(g), keyTools)
+		if !ok {
+			return nil
+		}
+		return server
+	}, &mcp.StreamableHTTPOptions{SessionTimeout: defaultSessionIdleTimeout})
 
 	authed := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Credential first: an unauthenticated caller gets 401 whatever else is
@@ -363,6 +374,10 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 				writeOAuthError(w, r, cfg, err)
 				return
 			}
+		}
+		readonly, _ := readonlyMode(r) // validated above
+		if !sessions.admit(w, r, resolved, grantOf(resolved, httpAllowWrites(cfg.allowWrites, readonly))) {
+			return
 		}
 		handler.ServeHTTP(w, r.WithContext(withResolvedCredential(r.Context(), resolved)))
 	})
@@ -488,16 +503,45 @@ func (c httpConfig) platformConfig(apiKey string) platform.Config {
 	return platform.Config{Endpoint: endpoint, APIKey: apiKey}
 }
 
-// newPlatformServer builds the server a Platform key sees: the Platform tools
-// and nothing of Managed Keycloak. Write tools need allowWrites, as elsewhere.
-func newPlatformServer(cfg platform.Config, userAgent string, allowWrites bool, opts ...platform.Option) (*mcp.Server, error) {
-	client, err := platform.New(cfg, append([]platform.Option{platform.WithUserAgent(userAgent)}, opts...)...)
-	if err != nil {
-		return nil, err
+// platformSurface registers what a Platform key sees: the Platform tools and
+// nothing of Managed Keycloak. Write tools need allowWrites, as elsewhere. A
+// signed-in session's key can change between requests, so the client is built
+// from the grant each time the tools are registered.
+func (c httpConfig) platformSurface(opts ...platform.Option) surface {
+	return func(server *mcp.Server, g grant) {
+		client, err := platform.New(c.platformConfig(g.apiKey), append([]platform.Option{platform.WithUserAgent(c.userAgent)}, opts...)...)
+		if err != nil {
+			// Unreachable once validate has passed: the endpoint was checked
+			// at startup. An empty server is safer than a Managed Keycloak one.
+			c.logf("platform client: %v", err)
+			return
+		}
+		tools.RegisterPlatform(server, client, g.allowWrites)
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: "skycloak-mcp", Version: version}, nil)
-	tools.RegisterPlatform(server, client, allowWrites)
-	return server, nil
+}
+
+// keySurface registers the tools for a credential sent to /mcp. The key's own
+// prefix picks the surface, so a Platform caller never reaches the Managed
+// Keycloak client or the other way round.
+func (c httpConfig) keySurface() surface {
+	platformTools := c.platformSurface()
+	return func(server *mcp.Server, g grant) {
+		if strings.HasPrefix(g.apiKey, platform.KeyPrefix) {
+			platformTools(server, g)
+			return
+		}
+		api := skycloak.New(c.endpoint, g.apiKey, c.apiVersion, skycloak.WithUserAgent(c.userAgent))
+		registerManagedTools(server, api, g.allowWrites, g.scopes, g.workspace)
+	}
+}
+
+// keyServerOptions are what a new session's server starts with: a Platform key
+// gets none of the Managed Keycloak instructions or skills.
+func keyServerOptions(g grant) mcp.ServerOptions {
+	if strings.HasPrefix(g.apiKey, platform.KeyPrefix) {
+		return mcp.ServerOptions{}
+	}
+	return *managedServerOptions(g.workspace)
 }
 
 // credentialFromRequest extracts the caller's Skycloak API key.

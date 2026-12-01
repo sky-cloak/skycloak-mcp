@@ -97,15 +97,8 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 	endpoint := cfg.platformConfig("").Endpoint
 	verifier := oauth.NewVerifier(cfg.platformIssuer, nil)
 	exchanger := platform.NewExchanger(endpoint, nil)
-	cache := newServerCache(defaultServerCacheSize, defaultServerCacheTTL,
-		func(apiKey string, allowWrites bool, _ tools.Scopes, _ tools.Workspace) *mcp.Server {
-			server, err := newPlatformServer(cfg.platformConfig(apiKey), cfg.userAgent, allowWrites, platform.WithSignIn())
-			if err != nil {
-				cfg.logf("platform client: %v", err)
-				return mcp.NewServer(&mcp.Implementation{Name: "skycloak-mcp", Version: version}, nil)
-			}
-			return server
-		})
+	sessions := newSessionManager(cfg.sessionLimit())
+	signInTools := cfg.platformSurface(platform.WithSignIn())
 
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		resolved, ok := resolvedCredentialFrom(r.Context())
@@ -116,9 +109,13 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 		if err != nil {
 			return nil
 		}
-		allow := httpAllowWrites(cfg.allowWrites, readonly) && !resolved.readOnly
-		return cache.get(resolved.apiKey, allow, nil, resolved.workspace)
-	}, &mcp.StreamableHTTPOptions{Stateless: true})
+		g := signInGrant(cfg, resolved, readonly)
+		server, ok := sessions.open(resolved, g, mcp.ServerOptions{}, signInTools)
+		if !ok {
+			return nil
+		}
+		return server
+	}, &mcp.StreamableHTTPOptions{SessionTimeout: defaultSessionIdleTimeout})
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, kind := classifyCredential(r)
@@ -152,11 +149,22 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 		}
 		resolved := resolvedCredential{
 			apiKey:    session.APIKey,
+			subject:   claims.Subject,
 			readOnly:  session.ReadOnly,
 			workspace: tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason},
 		}
+		readonly, _ := readonlyMode(r) // validated above
+		if !sessions.admit(w, r, resolved, signInGrant(cfg, resolved, readonly)) {
+			return
+		}
 		handler.ServeHTTP(w, r.WithContext(withResolvedCredential(r.Context(), resolved)))
 	})
+}
+
+// signInGrant is what a signed-in person's request may do: writes need the
+// server, the request and the person's role to allow them.
+func signInGrant(cfg httpConfig, resolved resolvedCredential, readonly bool) grant {
+	return grantOf(resolved, httpAllowWrites(cfg.allowWrites, readonly) && !resolved.readOnly)
 }
 
 // writePlatformSignInError answers a refused sign-in with a status and a

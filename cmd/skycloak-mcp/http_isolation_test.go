@@ -61,6 +61,26 @@ func mcpPost(t *testing.T, url, cred, sessionID, body string) *http.Response {
 	return resp
 }
 
+// startSession initializes a session for cred and returns its id, with the
+// initialized notification sent, so the next request on it is served.
+func startSession(t *testing.T, url, cred string) string {
+	t.Helper()
+	resp := mcpPost(t, url, cred, "", initBody)
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	id := resp.Header.Get("Mcp-Session-Id")
+	if resp.StatusCode != http.StatusOK || id == "" {
+		t.Fatalf("initialize = %d with session id %q, want 200 and an id", resp.StatusCode, id)
+	}
+	resp = mcpPost(t, url, cred, id, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("initialized notification = %d, want 202", resp.StatusCode)
+	}
+	return id
+}
+
 const initBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`
 const listClustersBody = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"skycloak_list_clusters","arguments":{}}}`
 

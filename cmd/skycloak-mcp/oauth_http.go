@@ -150,6 +150,10 @@ type resolvedCredential struct {
 	// workspace is what the session exchange reported about the workspace the
 	// key acts on. Zero for an API key, which does not say.
 	workspace tools.Workspace
+	// subject is the signed-in person's token subject, empty for an API key. A
+	// session belongs to the subject, not to the session key, which the exchange
+	// may change from one request to the next.
+	subject string
 	// readOnly is true when the exchange said the person's role only reads, so
 	// no write tool is served whatever the server allows.
 	readOnly bool
@@ -302,8 +306,9 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoScopes}
 	}
 	return resolvedCredential{
-		apiKey: session.APIKey,
-		scopes: tools.NewScopes(session.Scopes),
+		apiKey:  session.APIKey,
+		subject: claims.Subject,
+		scopes:  tools.NewScopes(session.Scopes),
 		workspace: tools.Workspace{
 			ID:     session.WorkspaceID,
 			Name:   session.WorkspaceName,
