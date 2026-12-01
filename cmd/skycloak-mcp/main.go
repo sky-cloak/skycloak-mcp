@@ -286,33 +286,10 @@ type httpConfig struct {
 	// than one that 404s.
 	openAIChallenge string
 
-	// maxSessions overrides how many live sessions one handler holds; zero keeps
-	// the default. Tests use it.
-	maxSessions int
-	// maxSessionsPerOwner overrides how many live sessions one owner holds; zero
-	// keeps the default.
-	maxSessionsPerOwner int
-
 	// logger receives the diagnostic lines this transport writes. Nil is the
 	// standard logger, which is what the process uses; a test supplies its own to
 	// read back what a rejected request recorded.
 	logger *log.Logger
-}
-
-// sessionLimit is how many live sessions one handler holds.
-func (c httpConfig) sessionLimit() int {
-	if c.maxSessions > 0 {
-		return c.maxSessions
-	}
-	return defaultMaxSessions
-}
-
-// sessionLimitPerOwner is how many live sessions one owner holds in a handler.
-func (c httpConfig) sessionLimitPerOwner() int {
-	if c.maxSessionsPerOwner > 0 {
-		return c.maxSessionsPerOwner
-	}
-	return defaultMaxSessionsPerOwner
 }
 
 // logf writes one diagnostic line. Nothing it is given may be a credential.
@@ -327,16 +304,12 @@ func (c httpConfig) logf(format string, args ...any) {
 // newHTTPHandler serves MCP over streamable HTTP, authenticating every request
 // individually.
 //
-// Each client gets a session, held in memory under the Mcp-Session-Id the
-// server issues, and the session owns its server. A later request in the
-// session may bring another grant (a sign-in that now carries other scopes, or
-// readonly switched): the session's tools are then replaced and the SDK sends
-// notifications/tools/list_changed. sessions.go explains how a session is bound
-// to the credential that opened it, which the SDK cannot do for a custom
-// credential header, and what a restart or a second replica means.
+// It runs stateless. A session held in memory is known only to the replica
+// that issued it, so a second replica or a rollout answers the client 404
+// "session not found". Stateless, every request carries its own credential and
+// is served the tools of its own grant, so any replica serves any request.
 func newHTTPHandler(cfg httpConfig) http.Handler {
-	sessions := newSessionManager(cfg.sessionLimit(), cfg.sessionLimitPerOwner())
-	keyTools := cfg.keySurface()
+	servers := newSurfaceCache(keyServerOptions, cfg.keySurface())
 	bridge := newOAuthBridge(cfg)
 
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
@@ -350,13 +323,8 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 		if err != nil {
 			return nil
 		}
-		g := grantOf(resolved, httpAllowWrites(cfg.allowWrites, readonly))
-		server, ok := sessions.open(resolved, g, keyServerOptions(g), keyTools)
-		if !ok {
-			return nil
-		}
-		return server
-	}, &mcp.StreamableHTTPOptions{SessionTimeout: defaultSessionIdleTimeout})
+		return servers.get(grantOf(resolved, httpAllowWrites(cfg.allowWrites, readonly)))
+	}, &mcp.StreamableHTTPOptions{Stateless: true})
 
 	authed := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Credential first: an unauthenticated caller gets 401 whatever else is
@@ -397,18 +365,14 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 				return
 			}
 		}
-		readonly, _ := readonlyMode(r) // validated above
-		if !sessions.admit(w, r, resolved, grantOf(resolved, httpAllowWrites(cfg.allowWrites, readonly))) {
-			return
-		}
 		handler.ServeHTTP(w, r.WithContext(withResolvedCredential(r.Context(), resolved)))
 	})
 
 	// Probes cannot present a credential, so health lives outside the auth
 	// wrapper. Both report the same thing: the process is up. There is no
-	// readiness to gate on: a dependency check here would only turn a Skycloak
-	// API blip into a self-inflicted outage by failing every replica's probe at
-	// once.
+	// readiness to gate on: the server holds no session state, and a dependency
+	// check here would only turn a Skycloak API blip into a self-inflicted outage
+	// by failing every replica's probe at once.
 	//
 	// Only the MCP endpoint is credential-gated, and it is registered as exact
 	// patterns rather than a catch-all, so every other path falls through to
@@ -526,9 +490,8 @@ func (c httpConfig) platformConfig(apiKey string) platform.Config {
 }
 
 // platformSurface registers what a Platform key sees: the Platform tools and
-// nothing of Managed Keycloak. Write tools need allowWrites, as elsewhere. A
-// signed-in session's key can change between requests, so the client is built
-// from the grant each time the tools are registered.
+// nothing of Managed Keycloak. Write tools need allowWrites, as elsewhere. The
+// client is built from the grant, so each grant's server uses its own key.
 func (c httpConfig) platformSurface(opts ...platform.Option) surface {
 	return func(server *mcp.Server, g grant) {
 		client, err := platform.New(c.platformConfig(g.apiKey), append([]platform.Option{platform.WithUserAgent(c.userAgent)}, opts...)...)

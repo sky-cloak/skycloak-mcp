@@ -97,12 +97,13 @@ type secondStack struct {
 	api    *fakeSecondAPI
 	ts     *httptest.Server
 	logs   *safeBuffer
+	cfg    httpConfig
 }
 
 func newSecondStack(t *testing.T, allowWrites bool) *secondStack {
 	t.Helper()
 	st := &secondStack{realm: newFakeRealm(t), broker: newFakeRealm(t), api: newFakeSecondAPI(t), logs: &safeBuffer{}}
-	st.ts = httptest.NewServer(newHTTPHandler(httpConfig{
+	st.cfg = httpConfig{
 		endpoint:         newFakeUpstream(t).srv.URL,
 		apiVersion:       "v1",
 		userAgent:        "test",
@@ -114,7 +115,8 @@ func newSecondStack(t *testing.T, allowWrites bool) *secondStack {
 		platformIssuer:   st.broker.srv.URL,
 		platformScopes:   []string{"projects:read", "projects:write"},
 		logger:           log.New(st.logs, "", 0),
-	}))
+	}
+	st.ts = httptest.NewServer(newHTTPHandler(st.cfg))
 	t.Cleanup(st.ts.Close)
 	return st
 }
