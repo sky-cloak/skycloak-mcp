@@ -51,7 +51,7 @@ func initialize(t *testing.T, url, token string) (int, string, http.Header, time
 // client's initialize past its own probe.
 func TestHangingExchangeAnswers502InTime(t *testing.T) {
 	release := make(chan struct{})
-	realm, ts, logs := exchangeStack(t, func(w http.ResponseWriter, r *http.Request) {
+	realm, ts, logs := exchangeStack(t, func(_ http.ResponseWriter, r *http.Request) {
 		select {
 		case <-release:
 		case <-r.Context().Done():
