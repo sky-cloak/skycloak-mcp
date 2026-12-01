@@ -547,9 +547,13 @@ func (v *Verifier) VerifyAudience(ctx context.Context, raw string, audiences []s
 	return &Claims{Subject: claims.Subject}, nil
 }
 
+// consoleKeyIDPrefix starts the key id of every console key that signs MCP
+// access tokens.
+const consoleKeyIDPrefix = "mcp-"
+
 // VerifyConsole checks an access token of the console issuer for this server.
 // It holds the token to what VerifyAudience does and more: RS256 only, a key id
-// that is in the issuer's published key set, and an issued-at time that is
+// that starts with "mcp-" and is in the issuer's published key set, and an issued-at time that is
 // present and not in the future. The claims the console puts in the token
 // (`mk_org`, `workspace_id`, `scope`) are returned for the caller to act on.
 func (v *Verifier) VerifyConsole(ctx context.Context, raw string, audiences []string) (*Claims, error) {
@@ -563,7 +567,14 @@ func (v *Verifier) VerifyConsole(ctx context.Context, raw string, audiences []st
 		jwt.WithIssuedAt(),
 	)
 	_, err := jwt.ParseWithClaims(raw, &claims,
-		func(t *jwt.Token) (any, error) { return v.keyFor(ctx, t) },
+		func(t *jwt.Token) (any, error) {
+			// The console publishes more than one signing key. Only the ones it
+			// names with the MCP prefix sign access tokens for this server.
+			if kid, _ := t.Header["kid"].(string); kid != "" && !strings.HasPrefix(kid, consoleKeyIDPrefix) {
+				return nil, fmt.Errorf("%w %q", errUnknownKeyID, kid)
+			}
+			return v.keyFor(ctx, t)
+		},
 		opts...,
 	)
 	if err != nil {
