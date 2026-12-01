@@ -248,7 +248,7 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_get_project` | returns a project's sign-in address and token issuer | no |
 | `skycloak_create_project` | creates a project from a name and a region (`us` or `eu`, which cannot change later) | yes |
 | `skycloak_list_project_apps` | lists a project's apps | no |
-| `skycloak_create_app` | adds an app from a name, a type (`confidential` or `public`) and redirect URIs, and prints a connection template with the issuer, client ID and redirect URIs; a confidential app's client secret is shown once | yes |
+| `skycloak_create_app` | adds an app from a name, a type (`confidential` or `public`) and redirect URIs (and optionally post-logout redirect URIs), and prints a connection template with the issuer, client ID and redirect URIs; a confidential app's client secret is shown once | yes |
 | `skycloak_list_providers` | lists a project's sign-in providers; client secrets are never shown | no |
 | `skycloak_add_google_provider` | adds Google sign-in from the OAuth client ID and secret made at Google, and returns the callback address to register there; or, on a development project, with `use_dev_keys` and no Google console step | yes |
 | `skycloak_delete_provider` | deletes a sign-in provider; needs `confirm=true` | yes |

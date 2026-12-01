@@ -127,8 +127,8 @@ func TestListProjectsHandlerTransportFailure(t *testing.T) {
 }
 
 type appCall struct {
-	projectID, name, clientType string
-	redirectURIs                []string
+	projectID, name, clientType  string
+	redirectURIs, postLogoutURIs []string
 }
 
 func (s stubPlatform) ListApps(_ context.Context, id string) ([]platform.App, error) {
@@ -138,9 +138,9 @@ func (s stubPlatform) ListApps(_ context.Context, id string) ([]platform.App, er
 	return s.apps, s.err
 }
 
-func (s stubPlatform) CreateApp(_ context.Context, id, name, clientType string, uris []string) (platform.CreatedApp, error) {
+func (s stubPlatform) CreateApp(_ context.Context, id, name, clientType string, uris, logout []string) (platform.CreatedApp, error) {
 	if s.gotApp != nil {
-		*s.gotApp = appCall{id, name, clientType, uris}
+		*s.gotApp = appCall{id, name, clientType, uris, logout}
 	}
 	return s.createdApp, s.err
 }

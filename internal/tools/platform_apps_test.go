@@ -209,3 +209,65 @@ func TestCreateAppHandlerMatchesProjectIDAfterNormalising(t *testing.T) {
 		t.Fatalf("issuer = %q, want %q", out.Connection.Issuer, proj.Issuer)
 	}
 }
+
+func TestCreateAppHandlerSendsPostLogoutURIsAsGiven(t *testing.T) {
+	var call appCall
+	api := stubPlatform{
+		projects:   []platform.Project{sampleProject},
+		createdApp: platform.CreatedApp{App: platform.App{Name: "Web", ClientID: "client-1", PostLogoutRedirectURIs: []string{"http://localhost:3000"}}},
+		gotApp:     &call,
+	}
+	res, _, err := createAppHandler(api)(t.Context(), nil, CreateAppInput{
+		ProjectID: "p1", Name: "Web", Type: "public",
+		RedirectURIs:           []string{"http://localhost:3000/callback"},
+		PostLogoutRedirectURIs: []string{"http://localhost:3000", "", "http://localhost:3000/out/"},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if want := []string{"http://localhost:3000", "http://localhost:3000/out/"}; !slices.Equal(call.postLogoutURIs, want) {
+		t.Fatalf("sent %q, want %q", call.postLogoutURIs, want)
+	}
+	if txt := resultText(res); !strings.Contains(txt, "post-logout redirect URIs: http://localhost:3000") {
+		t.Fatalf("text = %q", txt)
+	}
+}
+
+func TestCreateAppHandlerOmitsPostLogoutURIsWhenNoneGiven(t *testing.T) {
+	var call appCall
+	api := stubPlatform{projects: []platform.Project{sampleProject}, createdApp: platform.CreatedApp{App: sampleApp}, gotApp: &call}
+	res, _, err := createAppHandler(api)(t.Context(), nil, CreateAppInput{
+		ProjectID: "p1", Name: "Web", Type: "public", RedirectURIs: []string{"https://app.example.test/callback"},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if call.postLogoutURIs != nil {
+		t.Fatalf("sent %q, want none", call.postLogoutURIs)
+	}
+}
+
+func TestCreateAppHandlerPostLogoutRefusalNamesFieldAndReason(t *testing.T) {
+	refusal := &platform.APIError{StatusCode: 400, Code: "invalid_request", Field: "postLogoutRedirectUris", Message: "Post-logout addresses must be absolute."}
+	res, _, err := createAppHandler(stubPlatform{err: refusal})(t.Context(), nil, CreateAppInput{
+		ProjectID: "p1", Name: "Web", Type: "public",
+		RedirectURIs: []string{"https://app.example.test/callback"}, PostLogoutRedirectURIs: []string{"/out"},
+	})
+	if err != nil || !res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if txt := resultText(res); !strings.Contains(txt, "postLogoutRedirectUris") || !strings.Contains(txt, "must be absolute") {
+		t.Fatalf("text = %q", txt)
+	}
+}
+
+func TestListProjectAppsHandlerShowsPostLogoutURIs(t *testing.T) {
+	app := platform.App{Name: "Web", ClientID: "client-1", PostLogoutRedirectURIs: []string{"http://localhost:3000"}}
+	res, _, err := listProjectAppsHandler(stubPlatform{apps: []platform.App{app}})(t.Context(), nil, ListProjectAppsInput{ProjectID: "p1"})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if txt := resultText(res); !strings.Contains(txt, "post-logout redirect URIs http://localhost:3000") {
+		t.Fatalf("text = %q", txt)
+	}
+}

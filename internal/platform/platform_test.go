@@ -326,12 +326,15 @@ func TestCreateApp(t *testing.T) {
 			if u := fmt.Sprint(body["redirectUris"]); u != "[https://a.example.test/cb]" {
 				t.Errorf("redirectUris = %s", u)
 			}
-			writeJSON(w, 201, `{"id":"`+projID+`","name":"Web","oauthId":"client-1","clientType":"confidential","grantTypes":["authorization_code","refresh_token"],"redirectUris":["https://a.example.test/cb"],"clientSecret":"s3cret-value"}`)
+			if u := fmt.Sprint(body["postLogoutRedirectUris"]); u != "[http://localhost:3000]" {
+				t.Errorf("postLogoutRedirectUris = %s", u)
+			}
+			writeJSON(w, 201, `{"id":"`+projID+`","name":"Web","oauthId":"client-1","clientType":"confidential","grantTypes":["authorization_code","refresh_token"],"redirectUris":["https://a.example.test/cb"],"postLogoutRedirectUris":["http://localhost:3000"],"clientSecret":"s3cret-value"}`)
 		default:
 			http.NotFound(w, r)
 		}
 	})
-	got, err := c.CreateApp(context.Background(), projID, "Web", "confidential", []string{"https://a.example.test/cb"})
+	got, err := c.CreateApp(context.Background(), projID, "Web", "confidential", []string{"https://a.example.test/cb"}, []string{"http://localhost:3000"})
 	if err != nil {
 		t.Fatalf("CreateApp: %v", err)
 	}
@@ -348,12 +351,50 @@ func TestCreateAppRefusal(t *testing.T) {
 		}
 		writeProblem(w, 400, `{"code":"invalid_request","field":"redirectUris","message":"Redirect URIs must be https.","status":400}`)
 	})
-	_, err := c.CreateApp(context.Background(), projID, "Web", "public", []string{"ftp://x"})
+	_, err := c.CreateApp(context.Background(), projID, "Web", "public", []string{"ftp://x"}, nil)
 	apiErr, ok := AsAPIError(err)
 	if !ok || apiErr.StatusCode != 400 || apiErr.Field != "redirectUris" {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := c.CreateApp(context.Background(), "not-an-id", "Web", "public", nil); err == nil {
+	if _, err := c.CreateApp(context.Background(), "not-an-id", "Web", "public", nil, nil); err == nil {
 		t.Fatal("a malformed project ID was accepted")
+	}
+}
+
+func TestCreateAppLeavesOutPostLogoutURIsWhenNoneGiven(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/workspaces":
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == appPath:
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("body: %v", err)
+			}
+			if _, ok := body["postLogoutRedirectUris"]; ok {
+				t.Errorf("postLogoutRedirectUris sent without a value: %v", body)
+			}
+			writeJSON(w, 201, `{"name":"Web","oauthId":"client-1","clientType":"public","grantTypes":[],"redirectUris":["https://a.example.test/cb"]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	if _, err := c.CreateApp(context.Background(), projID, "Web", "public", []string{"https://a.example.test/cb"}, nil); err != nil {
+		t.Fatalf("CreateApp: %v", err)
+	}
+}
+
+func TestCreateAppPostLogoutRefusalNamesTheField(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		writeProblem(w, 400, `{"code":"invalid_request","field":"postLogoutRedirectUris","message":"Post-logout addresses must be absolute.","status":400}`)
+	})
+	_, err := c.CreateApp(context.Background(), projID, "Web", "public", []string{"https://a.example.test/cb"}, []string{"/out"})
+	apiErr, ok := AsAPIError(err)
+	if !ok || apiErr.Field != "postLogoutRedirectUris" || apiErr.Message != "Post-logout addresses must be absolute." {
+		t.Fatalf("err = %v", err)
 	}
 }

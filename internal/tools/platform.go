@@ -18,7 +18,7 @@ type PlatformAPI interface {
 	CreateProject(ctx context.Context, displayName, region string) (platform.Project, error)
 	GetProject(ctx context.Context, projectID string) (platform.Project, error)
 	ListApps(ctx context.Context, projectID string) ([]platform.App, error)
-	CreateApp(ctx context.Context, projectID, name, clientType string, redirectURIs []string) (platform.CreatedApp, error)
+	CreateApp(ctx context.Context, projectID, name, clientType string, redirectURIs, postLogoutURIs []string) (platform.CreatedApp, error)
 }
 
 // RegisterPlatform adds the Platform tools. A nil api means the Platform API is

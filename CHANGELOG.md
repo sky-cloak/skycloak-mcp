@@ -12,6 +12,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The hosted project path accepts tokens with no `openid` scope and advertises the scopes configured for it (none when unset) instead of the OpenID ones.
 
 ### Added
+- `skycloak_create_app` takes an optional `post_logout_redirect_uris` list and sends each address as given, so an app can be sent back to its own address after sign-out. `skycloak_list_project_apps` and `skycloak_create_app` show the post-logout addresses. An address must match exactly what the app sends at sign-out.
 - `skycloak_add_google_provider` takes `use_dev_keys`: on a development project it adds Google sign-in with dev keys, no client ID or secret and no redirect URI to register. A production project refuses it, and the tool says to use your own keys there.
 - Token verification finds an issuer's signing keys through its RFC 8414 authorization server metadata when it serves no OpenID configuration, so the configured issuer can name an authorization server that is not an OpenID provider. The protected resource metadata names that issuer, and tokens are still checked offline for signature (RS256), issuer, audience and expiry.
 - The http transport tells an `sk_plt_` key from an `sk_sc_` key by its prefix. A caller with an `sk_plt_` key, as a bearer or `API-Key`, gets the project, app and sign-in tools against the configured project endpoint (default `https://api.skycloak.io`, logged at startup) using its own key, with write tools behind `--allow-writes`. Every other credential is served as before.
