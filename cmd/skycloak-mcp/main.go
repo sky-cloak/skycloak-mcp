@@ -250,6 +250,9 @@ type httpConfig struct {
 	// keeps the sign-in against issuer unchanged.
 	brokerURL    string
 	dashboardURL string
+	// exchangeTimeout overrides the limit on one session-key exchange; zero keeps
+	// the default. Tests use it.
+	exchangeTimeout time.Duration
 	// publicURL is the externally reachable base URL of this server, used as the
 	// `resource` identifier in RFC 9728 metadata. Empty means derive it from each
 	// request, which is what a single-host deployment behind a proxy wants.

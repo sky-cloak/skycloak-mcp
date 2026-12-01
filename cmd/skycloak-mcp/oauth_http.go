@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
@@ -213,16 +214,28 @@ type oauthBridge struct {
 	broker bool
 }
 
+func newExchanger(cfg httpConfig) *oauth.Exchanger {
+	ex := oauth.NewExchanger(cfg.dashboardURL, nil)
+	if cfg.exchangeTimeout > 0 {
+		ex.SetTimeout(cfg.exchangeTimeout)
+	}
+	return ex
+}
+
 func newOAuthBridge(cfg httpConfig) *oauthBridge {
 	if !cfg.oauthEnabled() {
 		return nil
 	}
 	return &oauthBridge{
 		verifier:  oauth.NewVerifier(cfg.authorizationServer(), nil),
-		exchanger: oauth.NewExchanger(cfg.dashboardURL, nil),
+		exchanger: newExchanger(cfg),
 		broker:    cfg.brokerURL != "",
 	}
 }
+
+// resolveBudget bounds token verification and the session-key exchange together,
+// under the 5 second probe an MCP client gives initialize.
+const resolveBudget = 4 * time.Second
 
 // exchangeUnavailableMessage is what a client is told when the session key
 // exchange did not complete: it hung, was reset, or the dashboard failed.
@@ -261,6 +274,10 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 		// this server can make sense of.
 		return resolvedCredential{}, &oauthFailure{stage: stageVerify, workspace: workspaceID, err: oauth.ErrInvalidToken}
 	}
+	// Verification and the exchange share one budget, so a slow key lookup cannot
+	// push the exchange past a client's short initialize probe.
+	ctx, cancel := context.WithTimeout(ctx, resolveBudget)
+	defer cancel()
 	var claims *oauth.Claims
 	var err error
 	if b.broker {

@@ -14,6 +14,10 @@ import (
 
 const exchangeFailureMessage = "Skycloak couldn't start your session, try again"
 
+// exchangeLimit is the exchange limit the stub tests run with, short enough that
+// a hang is answered well inside the 4 second bound the tests assert.
+const exchangeLimit = 1500 * time.Millisecond
+
 // exchangeStack serves the hosted handler against a dashboard whose session-key
 // route is the given handler, so a test can make the exchange misbehave.
 func exchangeStack(t *testing.T, dashboard http.HandlerFunc) (*fakeRealm, *httptest.Server, *safeBuffer) {
@@ -22,13 +26,14 @@ func exchangeStack(t *testing.T, dashboard http.HandlerFunc) (*fakeRealm, *httpt
 	dash := httptest.NewServer(dashboard)
 	logs := &safeBuffer{}
 	ts := httptest.NewServer(newHTTPHandler(httpConfig{
-		endpoint:     newFakeUpstream(t).srv.URL,
-		apiVersion:   "v1",
-		userAgent:    "test",
-		allowWrites:  true,
-		issuer:       realm.srv.URL,
-		dashboardURL: dash.URL,
-		logger:       log.New(logs, "", 0),
+		endpoint:        newFakeUpstream(t).srv.URL,
+		apiVersion:      "v1",
+		userAgent:       "test",
+		allowWrites:     true,
+		issuer:          realm.srv.URL,
+		dashboardURL:    dash.URL,
+		exchangeTimeout: exchangeLimit,
+		logger:          log.New(logs, "", 0),
 	}))
 	t.Cleanup(func() {
 		ts.Close()
@@ -69,8 +74,8 @@ func TestHangingExchangeAnswers502InTime(t *testing.T) {
 	if !strings.Contains(body, exchangeFailureMessage) {
 		t.Fatalf("body %q does not read %q", body, exchangeFailureMessage)
 	}
-	if took >= 5*time.Second {
-		t.Fatalf("answered after %s, want under the 5s client probe", took)
+	if took >= 4*time.Second {
+		t.Fatalf("answered after %s, want under 4s", took)
 	}
 	if got := logs.String(); !strings.Contains(got, "stage=exchange") || !strings.Contains(got, "status=502") || strings.Contains(got, token) {
 		t.Fatalf("log %q must name the stage and status and never carry the token", got)
@@ -150,5 +155,55 @@ func TestFailedExchangeIsNotCached(t *testing.T) {
 	}
 	if got := logs.String(); !strings.Contains(got, "stage=exchange") || strings.Contains(got, token) {
 		t.Fatalf("log %q must name the stage and never carry the token", got)
+	}
+}
+
+// An issuer whose key lookup hangs is answered inside the client's probe, and
+// the cold lookup plus the exchange never add up past it.
+func TestHangingIssuerAnswersInTime(t *testing.T) {
+	realm := newFakeRealm(t)
+	token := realm.token(t, "user-1")
+	release := make(chan struct{})
+	hung := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	var exchanged atomic.Int32
+	dash := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		exchanged.Add(1)
+		http.Error(w, `{"error":"boom"}`, http.StatusInternalServerError)
+	}))
+	logs := &safeBuffer{}
+	ts := httptest.NewServer(newHTTPHandler(httpConfig{
+		endpoint:     newFakeUpstream(t).srv.URL,
+		apiVersion:   "v1",
+		userAgent:    "test",
+		allowWrites:  true,
+		issuer:       hung.URL,
+		dashboardURL: dash.URL,
+		logger:       log.New(logs, "", 0),
+	}))
+	t.Cleanup(func() {
+		close(release)
+		ts.Close()
+		hung.CloseClientConnections()
+		hung.Close()
+		dash.Close()
+	})
+
+	status, _, _, took := initialize(t, ts.URL, token)
+	if status == http.StatusOK {
+		t.Fatal("a token no issuer key could verify was accepted")
+	}
+	if took >= 4*time.Second {
+		t.Fatalf("answered after %s, want under 4s", took)
+	}
+	if got := logs.String(); !strings.Contains(got, "stage=verify") || strings.Contains(got, token) {
+		t.Fatalf("log %q must name the verify stage and never carry the token", got)
+	}
+	if exchanged.Load() != 0 {
+		t.Fatal("the exchange was tried for a token that did not verify")
 	}
 }
