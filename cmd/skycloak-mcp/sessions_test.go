@@ -348,7 +348,7 @@ func TestSessionLimitPerOwner(t *testing.T) {
 		}
 	}
 	if open("sk_sc_a") {
-		t.Fatal("an owner opened a session past its cap")
+		t.Fatal("a session opened past the cap with none of the owner's connected")
 	}
 	if !open("sk_sc_b") {
 		t.Fatal("another owner was refused while the process had room")
@@ -380,13 +380,17 @@ func TestSessionLimitHoldsUnderConcurrentOpens(t *testing.T) {
 	}
 }
 
-// At the owner's cap a new client is told to retry, while another owner is
-// still served.
-func TestInitializeAtOwnerLimitIsUnavailable(t *testing.T) {
+// At the owner's cap a new client takes the place of the owner's least
+// recently used session, which then answers 404, while the other session and
+// other owners are untouched.
+const pingBody = `{"jsonrpc":"2.0","id":2,"method":"ping"}`
+
+func TestInitializeAtOwnerLimitClosesOldestSession(t *testing.T) {
 	cfg := httpConfig{endpoint: newFakeUpstream(t).srv.URL, apiVersion: "v1", userAgent: "test", allowWrites: true, maxSessions: 10, maxSessionsPerOwner: 2}
 	ts := httptest.NewServer(newHTTPHandler(cfg))
 	defer ts.Close()
 
+	var ids []string
 	for range 2 {
 		resp := mcpPost(t, ts.URL, "sk_sc_one", "", initBody)
 		_, _ = io.Copy(io.Discard, resp.Body)
@@ -394,11 +398,22 @@ func TestInitializeAtOwnerLimitIsUnavailable(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("initialize below the owner cap = %d", resp.StatusCode)
 		}
+		ids = append(ids, resp.Header.Get(sessionIDHeader))
 	}
 	resp := mcpPost(t, ts.URL, "sk_sc_one", "", initBody)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") == "" {
-		t.Fatalf("initialize past the owner cap = %d, want 503 with Retry-After", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("initialize past the owner cap = %d, want 200", resp.StatusCode)
+	}
+	resp = mcpPost(t, ts.URL, "sk_sc_one", ids[0], pingBody)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("oldest session after eviction = %d, want 404", resp.StatusCode)
+	}
+	resp = mcpPost(t, ts.URL, "sk_sc_one", ids[1], pingBody)
+	_ = resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		t.Fatalf("newer session after eviction = %d, want it kept", resp.StatusCode)
 	}
 	resp = mcpPost(t, ts.URL, "sk_sc_two", "", initBody)
 	_ = resp.Body.Close()

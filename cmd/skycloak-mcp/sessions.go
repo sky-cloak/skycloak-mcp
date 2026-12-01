@@ -41,9 +41,12 @@ import (
 //   - Sessions cost memory, and an API key is not checked upstream before the
 //     session opens, so the number of live sessions is capped, both for the
 //     process and for each owner, and idle ones are closed. The per-owner cap
-//     keeps one caller from taking every place; it does not stop a caller that
-//     presents a different unchecked key each time, which the process cap alone
-//     bounds.
+//     keeps one caller from taking every place; past it the owner's least
+//     recently used session is closed to make room, because a client that
+//     reconnects without ending its old session leaves it behind, and an open
+//     notification stream can keep that session from ever going idle. It does
+//     not stop a caller that presents a different unchecked key each time,
+//     which the process cap alone bounds.
 const (
 	// defaultMaxSessions bounds the live sessions in one process.
 	defaultMaxSessions = 1024
@@ -105,6 +108,9 @@ type session struct {
 	fingerprint string
 	registered  registered
 	created     time.Time
+	// used is when a request last named the session, guarded by the manager's
+	// mutex. It decides which of an owner's sessions is closed first.
+	used time.Time
 }
 
 // registered names what a server currently serves, so a change can take it
@@ -136,17 +142,23 @@ func newSessionManager(maxSessions, perOwner int) *sessionManager {
 
 // open builds the server for a new session. The session takes its place before
 // the server is built and is entered under the id the SDK asks for when it
-// connects the server. ok is false when the process, or this owner, holds too
-// many live sessions.
+// connects the server. ok is false when the process holds too many live
+// sessions, or this owner does and none of theirs can be closed to make room.
 func (m *sessionManager) open(c resolvedCredential, g grant, serverOpts mcp.ServerOptions, s surface) (*mcp.Server, bool) {
 	sess := &session{surface: s, owner: c.owner(), fingerprint: g.fingerprint()}
 	m.mu.Lock()
 	m.pruneLocked()
 	if !m.roomLocked(sess.owner) {
-		m.mu.Unlock()
-		return nil, false
+		victim := m.evictableLocked(sess.owner)
+		if victim == nil {
+			m.mu.Unlock()
+			return nil, false
+		}
+		m.dropLocked(victim)
+		go victim.close()
 	}
 	sess.created = m.now()
+	sess.used = sess.created
 	m.pending[sess] = struct{}{}
 	m.mu.Unlock()
 
@@ -154,6 +166,7 @@ func (m *sessionManager) open(c resolvedCredential, g grant, serverOpts mcp.Serv
 		id := rand.Text()
 		m.mu.Lock()
 		delete(m.pending, sess)
+		sess.used = m.now()
 		m.sessions[id] = sess
 		m.mu.Unlock()
 		return id
@@ -185,12 +198,51 @@ func (m *sessionManager) roomLocked(owner string) bool {
 	return held < m.perOwner
 }
 
-// room reports whether owner can open a session now.
+// room reports whether owner can open a session now, counting a session of
+// theirs that would be closed to make room.
 func (m *sessionManager) room(owner string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.pruneLocked()
-	return m.roomLocked(owner)
+	return m.roomLocked(owner) || m.evictableLocked(owner) != nil
+}
+
+// evictableLocked returns the owner's least recently used connected session,
+// when the process has a place free and only the owner's cap is reached. It
+// returns nil when nothing can be closed to make room.
+func (m *sessionManager) evictableLocked(owner string) *session {
+	if len(m.sessions)+len(m.pending) >= m.max {
+		return nil
+	}
+	var oldest *session
+	for _, s := range m.sessions {
+		if s.owner != owner {
+			continue
+		}
+		if oldest == nil || s.used.Before(oldest.used) {
+			oldest = s
+		}
+	}
+	return oldest
+}
+
+// dropLocked forgets a session so it no longer counts or answers requests.
+func (m *sessionManager) dropLocked(sess *session) {
+	for id, s := range m.sessions {
+		if s == sess {
+			delete(m.sessions, id)
+		}
+	}
+}
+
+// close ends every connection of the session's server.
+func (s *session) close() {
+	if s.server == nil {
+		return
+	}
+	for ss := range s.server.Sessions() {
+		_ = ss.Close()
+	}
 }
 
 // pruneLocked forgets sessions the SDK has closed (an explicit DELETE, or the
@@ -239,6 +291,9 @@ func (m *sessionManager) admit(w http.ResponseWriter, r *http.Request, c resolve
 	if sess != nil && sess.closed(m.now()) {
 		delete(m.sessions, id)
 		sess = nil
+	}
+	if sess != nil {
+		sess.used = m.now()
 	}
 	m.mu.Unlock()
 	if sess == nil {
