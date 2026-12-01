@@ -52,6 +52,9 @@ installer receives only this folder. A test in the repository fails if the two s
    ```bash
    agy plugin install ./plugins/skycloak          # Antigravity
    claude plugin validate ./plugins/skycloak      # Claude, before submitting
+
+   /plugin marketplace add sky-cloak/skycloak-mcp   # Claude Code
+   /plugin install skycloak@skycloak-mcp
    ```
 
 2. Sign in when your browser opens. Authentication is OAuth 2.1 against the Skycloak login realm, so there is no
