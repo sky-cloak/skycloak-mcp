@@ -210,11 +210,15 @@ func TestTwoGrantsOfOnePersonAreSeparateEntries(t *testing.T) {
 	if a.APIKey != "sk_plt_a" || b.APIKey != "sk_plt_b" || a2 != a || b2 != b || s.calls != 2 {
 		t.Fatalf("a=%q b=%q calls=%d", a.APIKey, b.APIKey, s.calls)
 	}
-	// With no grant claim, each token is its own entry.
-	_, _ = e.Session(t.Context(), grantToken("", 1), "person-1", "")
-	_, _ = e.Session(t.Context(), grantToken("", 2), "person-1", "")
-	if s.calls != 4 {
-		t.Fatalf("calls = %d, want 4", s.calls)
+}
+
+func TestRefreshedTokensWithoutAGrantShareOneEntry(t *testing.T) {
+	s := newStubExchange(t)
+	e := NewExchanger(s.srv.URL, s.srv.Client())
+	a, _ := e.Session(t.Context(), grantToken("", 1), "person-1", "")
+	b, _ := e.Session(t.Context(), grantToken("", 2), "person-1", "")
+	if a == nil || a != b || s.calls != 1 {
+		t.Fatalf("calls = %d, want 1: a refreshed token minted a new key", s.calls)
 	}
 }
 

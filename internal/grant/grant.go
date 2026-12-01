@@ -14,14 +14,15 @@ import (
 // maxGrantID bounds a claim value used as a key or logged.
 const maxGrantID = 128
 
-// Key identifies token's grant: its grant_id claim when it carries one, else a
-// digest of the token itself. It never returns the token. The token is read
-// without checking its signature, so callers pass only a token they verified.
+// Key identifies token's grant by its grant_id claim, or is empty when the
+// token carries none: such tokens keep sharing one entry per person, so a
+// refreshed token does not mint a new key. The token is read without checking
+// its signature, so callers pass only a token they verified.
 func Key(token string) string {
 	if id := grantID(token); id != "" {
 		return "g:" + id
 	}
-	return "t:" + digest(token)
+	return ""
 }
 
 // Label is a short, non-secret name of token's grant for log lines.

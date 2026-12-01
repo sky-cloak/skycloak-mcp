@@ -486,7 +486,10 @@ func TestSessionReadsTheWorkspaceNameAndPickReason(t *testing.T) {
 // grantToken is a JWT-shaped token of one grant; n makes each one distinct.
 func grantToken(grantID string, n int) string {
 	enc := base64.RawURLEncoding.EncodeToString
-	payload := fmt.Sprintf(`{"sub":"user-1","grant_id":%q,"iat":%d}`, grantID, n)
+	payload := fmt.Sprintf(`{"sub":"user-1","iat":%d}`, n)
+	if grantID != "" {
+		payload = fmt.Sprintf(`{"sub":"user-1","grant_id":%q,"iat":%d}`, grantID, n)
+	}
 	return enc([]byte(`{"alg":"RS256"}`)) + "." + enc([]byte(payload)) + ".sig"
 }
 
@@ -512,5 +515,18 @@ func TestSessionsAreKeptPerGrant(t *testing.T) {
 	}
 	if calls, _, _ := dash.snapshot(); calls != 2 {
 		t.Fatalf("exchanges = %d, want 2", calls)
+	}
+}
+
+func TestRefreshedTokensWithoutAGrantShareOneSession(t *testing.T) {
+	dash := newFakeDashboard(t)
+	ex := NewExchanger(dash.srv.URL, dash.srv.Client())
+	a, _ := ex.SessionFor(t.Context(), grantToken("", 1), "user-1", "", "org-1")
+	b, _ := ex.SessionFor(t.Context(), grantToken("", 2), "user-1", "", "org-1")
+	if a == nil || a != b {
+		t.Fatal("a refreshed token got another session")
+	}
+	if calls, _, _ := dash.snapshot(); calls != 1 {
+		t.Fatalf("exchanges = %d, want 1", calls)
 	}
 }

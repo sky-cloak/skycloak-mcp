@@ -95,9 +95,10 @@ type Session struct {
 // API key, and remembers the result until it is nearly spent.
 //
 // The cache is keyed by a digest of the token's subject, the requested
-// workspace and the token's grant, never by the token or the key: two tokens of
-// one grant are the same session, a reconnect (a new grant) never reuses the key
-// of the grant it replaced, and nothing secret is used as a map key.
+// workspace and the token's grant_id when it has one, never by the token or the
+// key: two tokens of one grant are the same session, a reconnect (a new grant)
+// never reuses the key of the grant it replaced, and nothing secret is used as a
+// map key. Tokens with no grant_id share one session per (user, workspace).
 //
 // A cached session also freezes the caller's scopes, so a role changed mid-key
 // is only picked up at the next refresh. Re-minting sooner to catch that would
@@ -344,7 +345,13 @@ func message(from, fallback string) string {
 
 // sessionKey digests the identity of a session. The subject is not secret, but
 // hashing keeps identifiers out of any map dump or profile.
+// A token with no grant claim keeps the key it had before grants were part of
+// it, so refreshing it does not mint (and rotate) a key.
 func sessionKey(subject, workspaceID, organization, grantKey string) string {
-	sum := sha256.Sum256([]byte(subject + "\x00" + workspaceID + "\x00" + organization + "\x00" + grantKey))
+	id := subject + "\x00" + workspaceID + "\x00" + organization
+	if grantKey != "" {
+		id += "\x00" + grantKey
+	}
+	sum := sha256.Sum256([]byte(id))
 	return hex.EncodeToString(sum[:])
 }

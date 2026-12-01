@@ -27,20 +27,13 @@ func TestKeyFollowsTheGrantClaim(t *testing.T) {
 	}
 }
 
-func TestKeyFallsBackToADigestOfTheToken(t *testing.T) {
-	a, b := token(`{"sub":"p","iat":1}`), token(`{"sub":"p","iat":2}`)
-	if Key(a) == Key(b) {
-		t.Fatal("two tokens with no grant claim share a key")
-	}
-	same := "opaque"
-	if Key(same) == Key("opaque2") || Key(same) != Key("op"+"aque") {
-		t.Fatal("an opaque token is not keyed by its digest")
-	}
-	for _, tok := range []string{a, "opaque-secret"} {
-		for _, s := range []string{Key(tok), Label(tok)} {
-			if strings.Contains(s, tok) || strings.Contains(s, "secret") {
-				t.Fatalf("%q carries the token", s)
-			}
+func TestKeyIsEmptyWithoutAGrantClaim(t *testing.T) {
+	for _, tok := range []string{token(`{"sub":"p","iat":1}`), "opaque-secret"} {
+		if Key(tok) != "" {
+			t.Fatalf("Key(%q) = %q, want empty", tok, Key(tok))
+		}
+		if l := Label(tok); strings.Contains(l, tok) || strings.Contains(l, "secret") {
+			t.Fatalf("label %q carries the token", l)
 		}
 	}
 }
