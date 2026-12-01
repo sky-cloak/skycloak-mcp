@@ -150,6 +150,13 @@ agy plugin install ./plugins/skycloak
 copilot plugin install skycloak@awesome-copilot
 ```
 
+**Claude Code** installs it as a plugin from the marketplace manifest at the repository root:
+
+```bash
+/plugin marketplace add sky-cloak/skycloak-mcp
+/plugin install skycloak@skycloak-mcp
+```
+
 For local stdio, sign in once, then point your client at `skycloak-mcp run`:
 
 ```bash
