@@ -224,6 +224,10 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 	}
 }
 
+// exchangeUnavailableMessage is what a client is told when the session key
+// exchange did not complete: it hung, was reset, or the dashboard failed.
+const exchangeUnavailableMessage = "Skycloak couldn't start your session, try again"
+
 // oauthStage names the step a request was refused at. The three fail for
 // entirely different reasons and are answered with statuses that overlap, so
 // the stage travels with the error rather than being guessed from it later.
@@ -295,10 +299,12 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 // and records why. The body deliberately says little, so the log line is the
 // only place a rejected sign-in leaves a trace.
 func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err error) {
-	status, body := http.StatusBadGateway, "could not obtain a Skycloak session key; try again shortly"
+	status, body := http.StatusBadGateway, exchangeUnavailableMessage
 	var ambiguous *oauth.AmbiguousWorkspaceError
+	var dashStatus *oauth.StatusError
 	switch {
-	case errors.Is(err, oauth.ErrInvalidToken):
+	case errors.Is(err, oauth.ErrInvalidToken),
+		errors.As(err, &dashStatus) && dashStatus.Status == http.StatusUnauthorized:
 		// Re-challenge: the client's token is stale or wrong, and the challenge is
 		// how it learns to start the flow again.
 		w.Header().Set("WWW-Authenticate", challengeHeader(cfg, r))

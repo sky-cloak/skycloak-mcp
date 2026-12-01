@@ -46,8 +46,10 @@ const (
 	// refreshSkew mints a replacement before the current key lapses, so a tool
 	// call started just under the wire does not 401 halfway through.
 	refreshSkew = 5 * time.Minute
-	// exchangeTimeout bounds the dashboard call, which sits in the request path.
-	exchangeTimeout = 15 * time.Second
+	// exchangeTimeout bounds the whole dashboard call, which sits in the request
+	// path and must answer inside a client's short initialize probe. There is no
+	// retry inside the request.
+	exchangeTimeout = 3 * time.Second
 	// maxSessions bounds the cache. Entries are small, but the map is keyed by
 	// something a caller influences, so it needs a ceiling.
 	maxSessions = 512
