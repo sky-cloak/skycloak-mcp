@@ -346,7 +346,7 @@ func TestCapabilitiesAdvertiseListsAndLogging(t *testing.T) {
 	if caps.Resources == nil || !caps.Resources.ListChanged {
 		t.Errorf("resources = %+v, want listChanged", caps.Resources)
 	}
-	if caps.Logging == nil {
+	if caps.Logging == nil { //nolint:staticcheck // the logging capability stays advertised during the deprecation window
 		t.Error("logging capability missing")
 	}
 	if _, ok := caps.Extensions[SkillsExtension]; !ok {
