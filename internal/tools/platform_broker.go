@@ -76,7 +76,11 @@ func listProvidersHandler(api BrokerAPI) mcp.ToolHandlerFor[ProjectInput, ListPr
 		var b strings.Builder
 		fmt.Fprintf(&b, "%d provider(s).", len(providers))
 		for _, p := range providers {
-			fmt.Fprintf(&b, "\n- %s (%s), id %s", p.Name, p.Type, p.ID)
+			kind := p.Type
+			if p.DevKeys {
+				kind += ", dev keys"
+			}
+			fmt.Fprintf(&b, "\n- %s (%s), id %s", p.Name, kind, p.ID)
 		}
 		return brokerText(b.String()), ListProvidersOutput{Providers: providers}, nil
 	}
@@ -123,22 +127,16 @@ func addGoogleProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGoogleProvide
 
 func addGoogleDevKeys(ctx context.Context, api BrokerAPI, projectID string) (*mcp.CallToolResult, AddGoogleProviderOutput, error) {
 	p, err := api.AddGoogleDevKeysProvider(ctx, projectID)
+	if apiErr, ok := platform.AsAPIError(err); ok && apiErr.StatusCode == 409 {
+		// The API answers every refusal here with the same conflict code, so the
+		// hint names the likely causes and the API's own message follows.
+		return errResult("Could not use dev keys. They work only on development projects in regions that offer them, and the project may already have a Google provider (check with skycloak_list_providers). For a production project, create an OAuth client in Google and pass its id and secret as client_id and client_secret. " + err.Error()), AddGoogleProviderOutput{}, nil
+	}
 	if err != nil {
-		if devKeysRefused(err) {
-			return errResult("Dev keys only work on development projects. For a production project, create an OAuth client in Google and pass its id and secret as client_id and client_secret."), AddGoogleProviderOutput{}, nil
-		}
 		return platformToolError(err), AddGoogleProviderOutput{}, nil
 	}
 	text := fmt.Sprintf("Added the Google provider with dev keys (id %s). No redirect URI needs registering at Google. The Google button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. Dev keys are for trying things out: use your own keys for production.", p.ID)
 	return brokerText(text), AddGoogleProviderOutput{Provider: p}, nil
-}
-
-// devKeysRefused reports the API's refusal of dev keys on a project that is not
-// a development project. The API answers a plain 409 conflict, so the message
-// tells it apart from the other conflicts.
-func devKeysRefused(err error) bool {
-	apiErr, ok := platform.AsAPIError(err)
-	return ok && apiErr.StatusCode == 409 && strings.Contains(apiErr.Message, "development projects only")
 }
 
 // DeleteProviderInput is the input for skycloak_delete_provider.

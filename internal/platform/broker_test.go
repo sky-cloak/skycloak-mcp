@@ -78,6 +78,21 @@ func TestAddGoogleDevKeysProvider(t *testing.T) {
 	}
 }
 
+func TestAddGoogleDevKeysProviderConflict(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		writeProblem(w, 409, `{"code":"conflict","message":"Skycloak dev keys are for development projects only."}`)
+	})
+	_, err := c.AddGoogleDevKeysProvider(context.Background(), projID)
+	apiErr, ok := AsAPIError(err)
+	if !ok || apiErr.StatusCode != 409 || apiErr.Code != "conflict" || !strings.Contains(apiErr.Message, "development projects only") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestProviderShowsDevKeys(t *testing.T) {
 	yes := true
 	if p := providerFromAPI(&platformclient.BrokerProvider{DevKeys: &yes}); !p.DevKeys {

@@ -121,17 +121,38 @@ func TestAddGoogleProviderDevKeysRefusesOwnKeys(t *testing.T) {
 	}
 }
 
-func TestAddGoogleProviderDevKeysProductionRefusal(t *testing.T) {
-	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "conflict", Message: "Skycloak dev keys are for development projects only: use the project's own OAuth ID and client secret."}}
-	res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", UseDevKeys: true})
-	if err != nil || !res.IsError {
-		t.Fatalf("res=%+v err=%v", res, err)
-	}
-	txt := resultText(res)
-	for _, want := range []string{"Dev keys only work on development projects", "create an OAuth client in Google", "client_id and client_secret"} {
-		if !strings.Contains(txt, want) {
-			t.Errorf("text %q lacks %q", txt, want)
+func TestAddGoogleProviderDevKeysConflict(t *testing.T) {
+	for _, msg := range []string{
+		"Skycloak dev keys are for development projects only: use the project's own OAuth ID and client secret.",
+		"The project already has a provider of this type.",
+	} {
+		b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "conflict", Message: msg}}
+		res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", UseDevKeys: true})
+		if err != nil || !res.IsError {
+			t.Fatalf("res=%+v err=%v", res, err)
 		}
+		txt := resultText(res)
+		for _, want := range []string{"Could not use dev keys", "development projects in regions that offer them", "already have a Google provider", "client_id and client_secret", "409", msg} {
+			if !strings.Contains(txt, want) {
+				t.Errorf("text %q lacks %q", txt, want)
+			}
+		}
+	}
+}
+
+func TestAddGoogleProviderDevKeysOtherError(t *testing.T) {
+	b := &stubBroker{err: &platform.APIError{StatusCode: 404, Code: "not_found", Message: "No such project."}}
+	res, _, _ := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", UseDevKeys: true})
+	if txt := resultText(res); !res.IsError || strings.Contains(txt, "dev keys") || !strings.Contains(txt, "No such project.") {
+		t.Fatalf("text %q", txt)
+	}
+}
+
+func TestListProvidersMarksDevKeys(t *testing.T) {
+	b := &stubBroker{providers: []platform.Provider{{ID: "prov-1", Name: "Google", Type: "google", DevKeys: true}}}
+	res, _, _ := listProvidersHandler(b)(t.Context(), nil, ProjectInput{ProjectID: "p1"})
+	if txt := resultText(res); !strings.Contains(txt, "Google (google, dev keys), id prov-1") {
+		t.Fatalf("text %q", txt)
 	}
 }
 
