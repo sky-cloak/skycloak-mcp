@@ -92,6 +92,7 @@ jobs:
           VERSION="${GITHUB_REF#refs/tags/v}"
           for f in plugins/skycloak/.claude-plugin/plugin.json \
                    plugins/skycloak/.antigravity-plugin/plugin.json \
+                   .claude-plugin/marketplace.json \
                    plugin.json \
                    .grok-plugin/plugin.json \
                    gemini-extension.json; do

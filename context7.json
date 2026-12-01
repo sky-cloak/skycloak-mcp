@@ -1,0 +1,7 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Skycloak",
+  "description": "The Model Context Protocol server for Skycloak, a managed Keycloak identity and access management platform. It lets any MCP client manage clusters, realms, applications, identity providers and users.",
+  "url": "https://context7.com/sky-cloak/skycloak-mcp",
+  "public_key": "pk_dNlxEXXhaXyweLplEFCgg"
+}
