@@ -478,8 +478,9 @@ paths:
       operationId: BrokerProviders_create
       description: |-
         Adds a provider. An `oidc` issuer that does not serve a usable discovery document, or a field that
-        is out of bounds, answers 400; an issuer and OAuth ID the project already has, or a second
-        `google` or `github` provider, answers 409.
+        is out of bounds, answers 400; an issuer and OAuth ID the project already has, a second
+        `google` or `github` provider, or `devKeys` on a project that is not a development project,
+        answers 409.
       parameters:
         - name: workspaceId
           in: path
@@ -1295,6 +1296,7 @@ components:
         - oauthId
         - authorizationEndpoint
         - tokenEndpoint
+        - devKeys
         - createdAt
       properties:
         id:
@@ -1317,7 +1319,7 @@ components:
           readOnly: true
         oauthId:
           type: string
-          description: The OAuth ID the project holds at the provider.
+          description: The OAuth ID the project holds at the provider. It is empty when `devKeys` is true.
           readOnly: true
         authorizationEndpoint:
           type: string
@@ -1334,6 +1336,12 @@ components:
           format: uri
           description: The address of the provider's signing keys. A `github` provider has none and leaves it out.
           readOnly: true
+        devKeys:
+          type: boolean
+          description: |-
+            Whether the provider signs people in with Skycloak dev keys instead of the project's own OAuth
+            ID and client secret.
+          readOnly: true
         createdAt:
           type: string
           format: date-time
@@ -1342,12 +1350,11 @@ components:
         A sign-in provider a project's sign-in can send people to. An `oidc` provider finds its
         endpoints from the issuer's discovery document, so the issuer must serve one over HTTPS. A
         `google` or `github` provider needs only an OAuth ID and a client secret: the issuer and
-        endpoints are fixed, and a project holds at most one provider of each.
+        endpoints are fixed, and a project holds at most one provider of each. A `google`
+        provider of a development project may use Skycloak dev keys instead of its own OAuth ID and
+        client secret.
     BrokerProviderCreate:
       type: object
-      required:
-        - oauthId
-        - clientSecret
       properties:
         type:
           allOf:
@@ -1371,16 +1378,29 @@ components:
           type: string
           minLength: 1
           maxLength: 512
-          description: The OAuth ID the project holds at the provider, 1 to 512 characters.
+          description: |-
+            The OAuth ID the project holds at the provider, 1 to 512 characters. Required unless `devKeys`
+            is true, and then left out.
         clientSecret:
           type: string
           minLength: 1
           maxLength: 4096
-          description: The client secret the project holds at the provider. It is kept sealed and never answered.
+          description: |-
+            The client secret the project holds at the provider. It is kept sealed and never answered.
+            Required unless `devKeys` is true, and then left out.
+        devKeys:
+          type: boolean
+          description: |-
+            Sign people in with Skycloak dev keys instead of the project's own OAuth ID and client secret.
+            Only a `google` provider of a development project may, and it sends no `oauthId` and no
+            `clientSecret`. Dev keys are for testing: a project that is not a development project signs in
+            with its own keys.
       description: |-
         What a project sends to add a provider. Without a `type` the provider is `oidc`, and it needs
         a name and an issuer. A `google` or `github` provider sends an OAuth ID and a client secret
-        only; sending an issuer is refused, and a project holds at most one provider of each.
+        only; sending an issuer is refused, and a project holds at most one provider of each. A `google`
+        provider of a development project may send `devKeys` instead of an OAuth ID and a client
+        secret.
     BrokerProviderPage:
       type: object
       required:

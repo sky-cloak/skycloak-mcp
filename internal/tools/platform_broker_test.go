@@ -29,6 +29,11 @@ func (s *stubBroker) AddGoogleProvider(_ context.Context, project, id, secret st
 	return platform.Provider{ID: "prov-1", Name: "Google", Type: "google", OAuthID: id}, s.callback, s.err
 }
 
+func (s *stubBroker) AddGoogleDevKeysProvider(_ context.Context, project string) (platform.Provider, error) {
+	s.calls = append(s.calls, "devkeys "+project)
+	return platform.Provider{ID: "prov-1", Name: "Google", Type: "google", DevKeys: true}, s.err
+}
+
 func (s *stubBroker) DeleteProvider(_ context.Context, project, provider string) error {
 	s.calls = append(s.calls, "delete "+project+" "+provider)
 	return s.err
@@ -81,6 +86,51 @@ func TestAddGoogleProviderNeedsAllFields(t *testing.T) {
 		res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, in)
 		if err != nil || !res.IsError || len(b.calls) != 0 {
 			t.Fatalf("in=%+v res=%+v err=%v calls=%v", in, res, err, b.calls)
+		}
+	}
+}
+
+func TestAddGoogleProviderDevKeys(t *testing.T) {
+	b := &stubBroker{}
+	res, out, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p1", UseDevKeys: true})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if len(b.calls) != 1 || b.calls[0] != "devkeys p1" {
+		t.Fatalf("calls = %v", b.calls)
+	}
+	if !out.Provider.DevKeys || out.CallbackURL != "" {
+		t.Fatalf("out = %+v", out)
+	}
+	if txt := resultText(res); !strings.Contains(txt, "No redirect URI needs registering") {
+		t.Fatalf("text %q does not say no redirect URI needs registering", txt)
+	}
+}
+
+func TestAddGoogleProviderDevKeysRefusesOwnKeys(t *testing.T) {
+	for _, in := range []AddGoogleProviderInput{
+		{ProjectID: "p", UseDevKeys: true, ClientID: "c", ClientSecret: "s"},
+		{ProjectID: "p", UseDevKeys: true, ClientID: "c"},
+		{ProjectID: "p", UseDevKeys: true, ClientSecret: "s"},
+	} {
+		b := &stubBroker{}
+		res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, in)
+		if err != nil || !res.IsError || len(b.calls) != 0 {
+			t.Fatalf("in=%+v res=%+v err=%v calls=%v", in, res, err, b.calls)
+		}
+	}
+}
+
+func TestAddGoogleProviderDevKeysProductionRefusal(t *testing.T) {
+	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "conflict", Message: "Skycloak dev keys are for development projects only: use the project's own OAuth ID and client secret."}}
+	res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", UseDevKeys: true})
+	if err != nil || !res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	txt := resultText(res)
+	for _, want := range []string{"Dev keys only work on development projects", "create an OAuth client in Google", "client_id and client_secret"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("text %q lacks %q", txt, want)
 		}
 	}
 }

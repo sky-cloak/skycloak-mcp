@@ -7,6 +7,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Changed
+- `skycloak_add_google_provider` takes `use_dev_keys`: on a development project it adds Google sign-in with dev keys, no client ID or secret and no redirect URI to register. A production project refuses it, and the tool says to use your own keys there.
 - Discovery of an issuer's signing keys now also checks that the metadata names the configured issuer and an https key set (plain http only for a loopback host), on the existing `/mcp` sign-in as well. An issuer that answered with a mismatched issuer or an http `jwks_uri` before is now refused. When no location answers, the error lists each one and why.
 - The hosted project path accepts tokens with no `openid` scope and advertises the scopes configured for it (none when unset) instead of the OpenID ones.
 

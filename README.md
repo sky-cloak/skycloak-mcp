@@ -250,7 +250,7 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_list_project_apps` | lists a project's apps | no |
 | `skycloak_create_app` | adds an app from a name, a type (`confidential` or `public`) and redirect URIs, and prints a connection template with the issuer, client ID and redirect URIs; a confidential app's client secret is shown once | yes |
 | `skycloak_list_providers` | lists a project's sign-in providers; client secrets are never shown | no |
-| `skycloak_add_google_provider` | adds Google sign-in from the OAuth client ID and secret made at Google, and returns the callback address to register there | yes |
+| `skycloak_add_google_provider` | adds Google sign-in from the OAuth client ID and secret made at Google, and returns the callback address to register there; or, on a development project, with `use_dev_keys` and no Google console step | yes |
 | `skycloak_delete_provider` | deletes a sign-in provider; needs `confirm=true` | yes |
 | `skycloak_get_broker_setting` | reads whether the project's broker is on: on, the sign-in page asks for an email first and follows the project's rules; off, it is the password sign-in page | no |
 | `skycloak_set_broker_setting` | turns the broker on or off; the Google button shows either way | yes |
@@ -261,7 +261,7 @@ An example flow, asking the assistant in plain words:
 
 1. "Create a project called `acme` in `us`." (`skycloak_create_project`)
 2. "Create a confidential app `web` in it with redirect URI `https://app.example.com/callback`." (`skycloak_create_app`; keep the client secret it shows, it is not shown again)
-3. In the Google Cloud console, create an OAuth client, then: "Add Google to the project with client ID `...` and secret `...`." (`skycloak_add_google_provider`). Register the callback address it returns, `https://<project sign-in host>/broker/callback`, as an authorized redirect URI at Google. Each custom domain that serves sign-in needs its own entry. The Google button then shows on the project's sign-in page whether the broker setting is on or off, so no setting change is needed; open a sign-in from the app to see it. If it does not show, check that `skycloak_list_providers` lists the Google provider.
+3. In the Google Cloud console, create an OAuth client, then: "Add Google to the project with client ID `...` and secret `...`." (`skycloak_add_google_provider`). Register the callback address it returns, `https://<project sign-in host>/broker/callback`, as an authorized redirect URI at Google. Each custom domain that serves sign-in needs its own entry. The Google button then shows on the project's sign-in page whether the broker setting is on or off, so no setting change is needed; open a sign-in from the app to see it. If it does not show, check that `skycloak_list_providers` lists the Google provider. To try Google sign-in on a development project first, skip the console: "Add Google to the project with dev keys." (`use_dev_keys`). No redirect URI needs registering. Production projects refuse dev keys and use their own.
 4. Put the connection template from step 2 (`OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_REDIRECT_URI`) and the client secret into your app's OIDC settings. Only `skycloak_create_app` prints the full template; later, `skycloak_get_project` returns the issuer and `skycloak_list_project_apps` the client ID.
 
 Commands: `init` (browser sign-in), `run` (serve), `logout` (remove the stored key). `init` accepts `--workspace <id>`, `--allow-writes`, `--allow-credentials`, and `--ttl-days` (default 90).
