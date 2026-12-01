@@ -41,8 +41,9 @@ import (
 //   - Sessions cost memory, and an API key is not checked upstream before the
 //     session opens, so the number of live sessions is capped, both for the
 //     process and for each owner, and idle ones are closed. The per-owner cap
-//     keeps one caller from taking every place; past it the owner's least
-//     recently used session is closed to make room, because a client that
+//     keeps one caller from taking every place; past it the owner's session
+//     with no open connection, or else the one idle the longest, is closed to
+//     make room, because a client that
 //     reconnects without ending its old session leaves it behind, and an open
 //     notification stream can keep that session from ever going idle. It does
 //     not stop a caller that presents a different unchecked key each time,
@@ -207,7 +208,8 @@ func (m *sessionManager) room(owner string) bool {
 	return m.roomLocked(owner) || m.evictableLocked(owner) != nil
 }
 
-// evictableLocked returns the owner's least recently used connected session,
+// evictableLocked returns the owner's session to close first: one with no open
+// connection if there is any, otherwise the one idle the longest. It applies
 // when the process has a place free and only the owner's cap is reached. It
 // returns nil when nothing can be closed to make room.
 func (m *sessionManager) evictableLocked(owner string) *session {
@@ -215,15 +217,28 @@ func (m *sessionManager) evictableLocked(owner string) *session {
 		return nil
 	}
 	var oldest *session
+	oldestOpen := false
 	for _, s := range m.sessions {
 		if s.owner != owner {
 			continue
 		}
-		if oldest == nil || s.used.Before(oldest.used) {
-			oldest = s
+		open := s.hasConnection()
+		if oldest == nil || (oldestOpen && !open) || (open == oldestOpen && s.used.Before(oldest.used)) {
+			oldest, oldestOpen = s, open
 		}
 	}
 	return oldest
+}
+
+// hasConnection reports whether a client is still connected to the session.
+func (s *session) hasConnection() bool {
+	if s.server == nil {
+		return false
+	}
+	for range s.server.Sessions() {
+		return true
+	}
+	return false
 }
 
 // dropLocked forgets a session so it no longer counts or answers requests.
