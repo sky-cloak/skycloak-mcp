@@ -104,8 +104,13 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 	verifier := oauth.NewVerifier(cfg.platformIssuer, nil)
 	exchanger := platform.NewExchanger(endpoint, nil)
 	exchanger.SetLogger(cfg.logf)
-	sessions := newSessionManager(cfg.sessionLimit(), cfg.sessionLimitPerOwner())
 	signInTools := cfg.platformSurface(platform.WithSignIn())
+	// The renewal is added once, when the grant's server is built: the grant
+	// carries the subject and the workspace the request named.
+	servers := newSurfaceCache(func(grant) mcp.ServerOptions { return mcp.ServerOptions{} }, func(server *mcp.Server, g grant) {
+		signInTools(server, g)
+		server.AddReceivingMiddleware(renewOnRefusal(exchanger, g.subject, g.requestedWorkspace))
+	})
 
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		resolved, ok := resolvedCredentialFrom(r.Context())
@@ -117,14 +122,10 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 			return nil
 		}
 		g := signInGrant(cfg, resolved, readonly)
-		server, ok := sessions.open(resolved, g, mcp.ServerOptions{}, signInTools)
-		if !ok {
-			return nil
-		}
-		workspace, _ := workspaceParam(r) // validated before the session opens
-		server.AddReceivingMiddleware(renewOnRefusal(exchanger, resolved.subject, workspace))
-		return server
-	}, &mcp.StreamableHTTPOptions{SessionTimeout: defaultSessionIdleTimeout})
+		g.subject = resolved.subject
+		g.requestedWorkspace, _ = workspaceParam(r) // validated before the handler runs
+		return servers.get(g)
+	}, &mcp.StreamableHTTPOptions{Stateless: true})
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, kind := classifyCredential(r)
@@ -162,10 +163,6 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 			subject:   claims.Subject,
 			readOnly:  session.ReadOnly,
 			workspace: tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason},
-		}
-		readonly, _ := readonlyMode(r) // validated above
-		if !sessions.admit(w, r, resolved, signInGrant(cfg, resolved, readonly)) {
-			return
 		}
 		handler.ServeHTTP(w, r.WithContext(withResolvedCredential(r.Context(), resolved)))
 	})

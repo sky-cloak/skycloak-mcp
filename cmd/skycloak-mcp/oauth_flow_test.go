@@ -279,8 +279,8 @@ func TestOAuthSessionScopesTailorTheToolList(t *testing.T) {
 			st := newOAuthStack(t, tt.scopes)
 			token := st.realm.token(t, "user-"+tt.name)
 
-			id := startSession(t, st.ts.URL, token)
-			resp := mcpPost(t, st.ts.URL, token, id, `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
+			initializeClient(t, st.ts.URL, token)
+			resp := mcpPost(t, st.ts.URL, token, "", `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
 			body, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
 
@@ -358,8 +358,8 @@ func TestOAuthRefusesATokenGrantedWithoutOpenIDAndReChallenges(t *testing.T) {
 func TestAPIKeysStillWorkWhenOAuthIsEnabled(t *testing.T) {
 	st := newOAuthStack(t, writeSessionScopes)
 
-	id := startSession(t, st.ts.URL, "sk_sc_direct")
-	resp := mcpPost(t, st.ts.URL, "sk_sc_direct", id, listClustersBody)
+	initializeClient(t, st.ts.URL, "sk_sc_direct")
+	resp := mcpPost(t, st.ts.URL, "sk_sc_direct", "", listClustersBody)
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -497,8 +497,8 @@ func TestOAuthSessionsAreIsolatedPerSubject(t *testing.T) {
 
 	for _, sub := range []string{"user-a", "user-b"} {
 		token := st.realm.token(t, sub)
-		id := startSession(t, st.ts.URL, token)
-		resp := mcpPost(t, st.ts.URL, token, id, listClustersBody)
+		initializeClient(t, st.ts.URL, token)
+		resp := mcpPost(t, st.ts.URL, token, "", listClustersBody)
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 	}
@@ -547,8 +547,8 @@ func TestOAuthSessionNamesItsWorkspace(t *testing.T) {
 // An API key says nothing about its workspace, so there is no tool to offer.
 func TestAPIKeySessionHasNoWorkspaceTool(t *testing.T) {
 	st := newOAuthStack(t, writeSessionScopes)
-	id := startSession(t, st.ts.URL, "sk_sc_test")
-	resp := mcpPost(t, st.ts.URL, "sk_sc_test", id, `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
+	initializeClient(t, st.ts.URL, "sk_sc_test")
+	resp := mcpPost(t, st.ts.URL, "sk_sc_test", "", `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "skycloak_list_clusters") {
