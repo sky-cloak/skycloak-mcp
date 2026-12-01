@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/http"
@@ -101,6 +103,7 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 	endpoint := cfg.platformConfig("").Endpoint
 	verifier := oauth.NewVerifier(cfg.platformIssuer, nil)
 	exchanger := platform.NewExchanger(endpoint, nil)
+	exchanger.SetLogger(cfg.logf)
 	sessions := newSessionManager(cfg.sessionLimit(), cfg.sessionLimitPerOwner())
 	signInTools := cfg.platformSurface(platform.WithSignIn())
 
@@ -118,6 +121,8 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 		if !ok {
 			return nil
 		}
+		workspace, _ := workspaceParam(r) // validated before the session opens
+		server.AddReceivingMiddleware(renewOnRefusal(exchanger, resolved.subject, workspace))
 		return server
 	}, &mcp.StreamableHTTPOptions{SessionTimeout: defaultSessionIdleTimeout})
 
@@ -141,6 +146,7 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		r = withRequestID(r)
 		claims, err := verifier.VerifyAudience(r.Context(), raw, platformAudiences(cfg))
 		if err != nil {
 			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageVerify, workspace: workspace, err: err})
@@ -207,4 +213,56 @@ func writePlatformSignInError(w http.ResponseWriter, r *http.Request, cfg httpCo
 	cfg.logf("platform sign-in rejected: %s", strings.Join(fields, " "))
 
 	http.Error(w, body, status)
+}
+
+// requestIDHeader names a request in the log lines of its exchanges.
+const requestIDHeader = "X-Request-Id"
+
+// withRequestID gives r an id, the caller's when it sent a usable one. It is
+// set on the header too, so a tool call of the request reads the same id.
+func withRequestID(r *http.Request) *http.Request {
+	id := r.Header.Get(requestIDHeader)
+	if !usableRequestID(id) {
+		id = rand.Text()[:16]
+	}
+	r = r.WithContext(platform.WithRequestID(r.Context(), id))
+	r.Header = r.Header.Clone()
+	r.Header.Set(requestIDHeader, id)
+	return r
+}
+
+func usableRequestID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	return strings.Trim(id, "-_.0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") == ""
+}
+
+// renewOnRefusal lets each tool call replace a session key the API refuses
+// with 401: the cached key is dropped and the call's own token exchanged
+// again, once per call. The token is read from the call's request and never
+// kept.
+func renewOnRefusal(exchanger *platform.Exchanger, subject, workspace string) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			extra := req.GetExtra()
+			if method != "tools/call" || extra == nil || extra.Header == nil {
+				return next(ctx, method, req)
+			}
+			fields := strings.Fields(extra.Header.Get("Authorization"))
+			if len(fields) != 2 || !strings.EqualFold(fields[0], "bearer") {
+				return next(ctx, method, req)
+			}
+			token := fields[1]
+			ctx = platform.WithRequestID(ctx, extra.Header.Get(requestIDHeader))
+			ctx = platform.WithKeyRenewal(ctx, func(ctx context.Context, stale string) (string, error) {
+				s, err := exchanger.Renew(ctx, token, subject, workspace, stale)
+				if err != nil {
+					return "", err
+				}
+				return s.APIKey, nil
+			})
+			return next(ctx, method, req)
+		}
+	}
 }
