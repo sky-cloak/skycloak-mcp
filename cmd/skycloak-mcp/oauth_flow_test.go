@@ -81,6 +81,12 @@ type fakeSessionKeyAPI struct {
 	calls      int
 	workspaces []string
 	authz      []string
+	orgs       []string
+
+	// issuer, when set, is the only token issuer the fake accepts: like the
+	// dashboard it refuses a bearer signed in by anyone else with 401. It reads
+	// the claim without verifying the signature, which the real exchange does.
+	issuer string
 
 	scopes []string
 	status int
@@ -99,11 +105,19 @@ func newFakeSessionKeyAPI(t *testing.T, scopes []string) *fakeSessionKeyAPI {
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &req)
 
+		if d.issuer != "" && bearerIssuer(r.Header.Get("Authorization")) != d.issuer {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "token not accepted"})
+			return
+		}
+
 		d.mu.Lock()
 		d.calls++
 		n := d.calls
 		d.workspaces = append(d.workspaces, req["workspace_id"])
 		d.authz = append(d.authz, r.Header.Get("Authorization"))
+		d.orgs = append(d.orgs, req["mk_org"])
 		status, body, scopes := d.status, d.body, d.scopes
 		d.mu.Unlock()
 
@@ -176,6 +190,7 @@ func newOAuthStack(t *testing.T, scopes []string) *oauthStack {
 		upstream: newFakeUpstream(t),
 		logs:     &safeBuffer{},
 	}
+	st.dash.issuer = st.realm.srv.URL
 	st.ts = httptest.NewServer(newHTTPHandler(httpConfig{
 		endpoint:     st.upstream.srv.URL,
 		apiVersion:   "v1",
@@ -520,4 +535,21 @@ func TestAPIKeySessionHasNoWorkspaceTool(t *testing.T) {
 	if strings.Contains(string(body), "skycloak_get_workspace") {
 		t.Fatalf("workspace tool offered without a known workspace: %s", truncate(body))
 	}
+}
+
+// bearerIssuer reads the iss claim of a bearer token without verifying it.
+func bearerIssuer(authorization string) string {
+	raw := strings.TrimPrefix(authorization, "Bearer ")
+	var claims jwt.MapClaims
+	if _, _, err := jwt.NewParser().ParseUnverified(raw, &claims); err != nil {
+		return ""
+	}
+	iss, _ := claims["iss"].(string)
+	return iss
+}
+
+func (d *fakeSessionKeyAPI) organizations() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.orgs...)
 }
