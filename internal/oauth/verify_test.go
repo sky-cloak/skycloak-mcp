@@ -615,3 +615,51 @@ func TestJWKSSkipsUndersizedKeys(t *testing.T) {
 		t.Fatal("a 1024-bit signing key was installed as trusted")
 	}
 }
+
+// The console path holds the key id to more than the realm path does, but the
+// absence of one must still be refused there. Both tokens are signed by a key
+// the issuer publishes and differ only in the kid header.
+func TestVerifyConsoleRefusesATokenWithNoKeyID(t *testing.T) {
+	iss := newFakeIssuer(t)
+	iss.addKey(t, "mcp-1")
+	v := NewVerifier(iss.srv.URL, iss.srv.Client())
+	audiences := []string{"https://mcp.example"}
+
+	sign := func(kid string) string {
+		t.Helper()
+		tok := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+			"iss": iss.srv.URL,
+			"sub": "u",
+			"aud": "https://mcp.example",
+			"iat": time.Now().Add(-time.Minute).Unix(),
+			"exp": time.Now().Add(time.Hour).Unix(),
+		})
+		if kid != "" {
+			tok.Header["kid"] = kid
+		}
+		iss.mu.Lock()
+		key := iss.keys["mcp-1"]
+		iss.mu.Unlock()
+		signed, err := tok.SignedString(key)
+		if err != nil {
+			t.Fatalf("sign: %v", err)
+		}
+		return signed
+	}
+
+	if _, err := v.VerifyConsole(t.Context(), sign("mcp-1"), audiences); err != nil {
+		t.Fatalf("token with a key id was refused: %v", err)
+	}
+
+	_, err := v.VerifyConsole(t.Context(), sign(""), audiences)
+	var verr *VerifyError
+	if !errors.As(err, &verr) {
+		t.Fatalf("error = %v (%T), want a *VerifyError", err, err)
+	}
+	if verr.Reason != ReasonNoKeyID {
+		t.Fatalf("reason = %q, want %q (%v)", verr.Reason, ReasonNoKeyID, err)
+	}
+	if !errors.Is(err, ErrInvalidToken) {
+		t.Fatalf("error = %v, want it to still unwrap to ErrInvalidToken", err)
+	}
+}
