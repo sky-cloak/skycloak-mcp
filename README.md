@@ -266,6 +266,8 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_delete_provider` | deletes a sign-in provider; needs `confirm=true` | yes |
 | `skycloak_get_broker_setting` | reads whether the project's broker is on: on, the sign-in page asks for an email first and follows the project's rules; off, it is the password sign-in page | no |
 | `skycloak_set_broker_setting` | turns the broker on or off; the Google button shows either way | yes |
+| `skycloak_get_link_options` | reads whether the project's sign-in page shows its Forgot password link and its passkey recovery link; both are on by default | no |
+| `skycloak_set_link_options` | shows or hides either link; one left out keeps its value. A hidden link still works at its address, so this is not a security setting | yes |
 | `skycloak_get_look` | reads the live look of the project's hosted sign-in page and emails: colors, font, layout, corners, product name, links and logo | no |
 | `skycloak_get_look_draft` | reads the look draft, how many fields differ from the live look, its light and dark colors and how well they read | no |
 | `skycloak_list_look_changes` | lists each draft field that differs from the live look, with both values | no |

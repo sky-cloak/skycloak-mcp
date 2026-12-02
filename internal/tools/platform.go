@@ -16,6 +16,7 @@ import (
 type PlatformAPI interface {
 	BrokerAPI
 	LookAPI
+	SettingsAPI
 	ListProjects(ctx context.Context) ([]platform.Project, error)
 	CreateProject(ctx context.Context, displayName, region string) (platform.Project, error)
 	GetProject(ctx context.Context, projectID string) (platform.Project, error)
@@ -39,6 +40,7 @@ func RegisterPlatform(s *mcp.Server, api PlatformAPI, allowWrites bool, opts ...
 	registerBrokerTools(s, api, allowWrites)
 	registerPlatformProjects(s, api, allowWrites)
 	registerPlatformApps(s, api, allowWrites)
+	registerPlatformSettings(s, api, allowWrites)
 	var o platformOptions
 	for _, opt := range opts {
 		opt(&o)
