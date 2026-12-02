@@ -240,6 +240,7 @@ The hosted server and the local binary send the same headers to the Skycloak API
 | `SKYCLOAK_BROKER_URL` | none (when set, the one authorization server the metadata names and tokens are verified against; tokens must be issued for the server address and carry a `sides` claim covering Managed Keycloak) |
 | `SKYCLOAK_PLATFORM_ENDPOINT` | stdio: none (with `SKYCLOAK_PLATFORM_API_KEY`, turns on the project, app and sign-in tools below). http: `https://api.skycloak.io`, with no path, where callers holding an `sk_plt_` key are served from and logged at startup. Must be https, plain http only for localhost, 127.0.0.1 or an in-cluster service (a host ending in `.svc.cluster.local`) |
 | `SKYCLOAK_CONSOLE_ISSUER` | none (http only: when set, the one authorization server `/mcp` names and the issuer its tokens are verified against; tokens must be issued for the server address. Needs `SKYCLOAK_PUBLIC_URL`) |
+| `SKYCLOAK_CONSOLE_URL` | none (also the `--console-url` flag: the address of the console, such as `https://console.example.test`. When set, `skycloak_preview_look` also returns a link to the project's Look tab in it. A trailing slash is ignored. Must be an absolute http or https address with no query or fragment, or the server stops at startup. Empty adds no link) |
 | `SKYCLOAK_PLATFORM_ISSUER` | none (http only: turns on the signed-in `/platform` address and is the one authorization server its metadata names. Must be https, plain http only for a loopback host. Needs `SKYCLOAK_PUBLIC_URL` or `SKYCLOAK_PLATFORM_AUDIENCE`) |
 | `SKYCLOAK_PLATFORM_AUDIENCE` | `<SKYCLOAK_PUBLIC_URL>/platform` (the `aud` a token on `/platform` must carry; set it to the audience the exchange checks) |
 | `SKYCLOAK_PLATFORM_SCOPES` | none (space separated scopes that `/platform` names in its challenge and metadata; the issuer's tokens need no `openid` scope there) |
@@ -272,7 +273,7 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_revert_look_field` | sets one draft field back to its live value | yes |
 | `skycloak_discard_look_draft` | drops the draft, so it is the live look again | yes |
 | `skycloak_apply_look_preset` | writes a preset's colors and font into the draft | yes |
-| `skycloak_preview_look` | renders the sign-in page, another hosted page or an email with the draft and returns the HTML; saves nothing, but the API asks for the same access as a change | yes |
+| `skycloak_preview_look` | renders the sign-in page, another hosted page or an email with the draft and returns the HTML, plus a link to the project's Look tab when a console address is set; saves nothing, but the API asks for the same access as a change | yes |
 | `skycloak_publish_look` | makes the draft the live look at once; needs `confirm=true`, given only after the person agrees | yes |
 | `skycloak_restore_previous_look` | puts back the look that was live before the last change; needs `confirm=true` | yes |
 

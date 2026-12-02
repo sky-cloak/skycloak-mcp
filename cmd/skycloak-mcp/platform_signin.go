@@ -33,6 +33,10 @@ const (
 	// envConsoleIssuer, when set, makes /mcp take sign-ins from the console
 	// issuer only. Unset keeps the earlier sign-in on /mcp.
 	envConsoleIssuer = "SKYCLOAK_CONSOLE_ISSUER"
+
+	// envConsoleURL is the address of the console itself, which the look preview
+	// links to. It is not an issuer: nothing is verified against it.
+	envConsoleURL = "SKYCLOAK_CONSOLE_URL"
 )
 
 func (c httpConfig) platformSignInEnabled() bool { return c.platformIssuer != "" }
