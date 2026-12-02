@@ -411,6 +411,85 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AppCreate'
+  /v1/workspaces/{workspaceId}/projects/{projectId}/apps/{appId}:
+    patch:
+      operationId: Apps_update
+      description: Changes an app's name, grants, redirect addresses, back-channel logout settings, PAR and DPoP requirements, allowed resources, allowed origins or the JWT bearer grant; for a SAML app, its name and SAML settings; an entity ID another app of the project has answers 409.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: appId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/App'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The request clashes with the current state, for example a name already taken.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Apps
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/AppMergePatchUpdate'
   /v1/workspaces/{workspaceId}/projects/{projectId}/branding:
     get:
       operationId: ProjectBranding_read
@@ -1979,6 +2058,97 @@ components:
         `redirectUris`. A `saml` app needs `entityId` and `acsUrls`, takes the SAML fields below, and
         has no grants, redirect addresses, logout settings or client secret; a field of the other
         protocol is refused with a 400.
+    AppMergePatchUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The app's name, shown to users on the sign-in page.
+        grantTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/GrantType'
+          description: The grants the app may use.
+        redirectUris:
+          type: array
+          items:
+            type: string
+            format: uri
+          description: The exact addresses the project may send users back to after sign-in.
+        postLogoutRedirectUris:
+          type: array
+          items:
+            type: string
+            format: uri
+          nullable: true
+          description: The exact addresses the project may send users back to after sign-out.
+        backchannelLogoutUri:
+          type: string
+          format: uri
+          nullable: true
+          description: The https address the project POSTs a logout token to when a session of the app ends (OpenID Connect Back-Channel Logout 1.0). Absolute, with a host and no fragment or credentials; any other address is refused with a 400 naming `backchannelLogoutUri`. Absent when the app has none; send `null` in an update to remove it.
+        backchannelLogoutSessionRequired:
+          type: boolean
+          nullable: true
+          description: Whether the logout token always carries the `sid` claim. Only meaningful with a `backchannelLogoutUri`.
+        requirePar:
+          type: boolean
+          nullable: true
+          description: Whether the project refuses an authorization request the app did not first push to its pushed authorization request endpoint (RFC 9126).
+        requireDpop:
+          type: boolean
+          nullable: true
+          description: Whether the project refuses a token request from the app without a DPoP proof (RFC 9449), so its tokens are bound to the proof's key.
+        allowedResources:
+          type: array
+          items:
+            type: string
+            format: uri
+          nullable: true
+          description: 'The resource indicators (RFC 8707) the app may ask tokens for: absolute URIs with no fragment, each listed once. Empty allows none.'
+        jwtBearer:
+          type: boolean
+          nullable: true
+          description: Whether the app may exchange a signed assertion from one of the project's trusted assertion issuers for an access token (JWT bearer grant, RFC 7523 section 2.1). Off by default; only a confidential app may turn it on, and any other app is refused with a 400 naming `jwtBearer`.
+        entityId:
+          type: string
+          nullable: true
+          description: 'SAML apps only: the entity ID the service provider is known by.'
+        acsUrls:
+          type: array
+          items:
+            type: string
+            format: uri
+          nullable: true
+          description: 'SAML apps only: the https addresses a response may be posted to. A change replaces the list.'
+        nameIdFormat:
+          type: string
+          nullable: true
+          description: 'SAML apps only: the NameID format.'
+        attributeMapping:
+          type: array
+          items:
+            $ref: '#/components/schemas/SamlAttributeMergePatchUpdateReplaceOnly'
+          nullable: true
+          description: 'SAML apps only: the attributes an assertion carries. A change replaces the list.'
+        idpInitiated:
+          type: boolean
+          nullable: true
+          description: "SAML apps only: whether the service provider may start a sign-in at the project's address."
+        landingUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: 'SAML apps only: the https address an IdP-initiated sign-in lands on. Absent when there is none; send `null` in an update to remove it.'
+        allowedOrigins:
+          type: array
+          items:
+            type: string
+          nullable: true
+          description: "The exact origins a browser may call the project's embedded sign-in API from for this app, such as `https://app.example.com`: https, or http on `localhost` for development, with a lowercase host, an optional port and nothing else. No wildcards or paths, and each listed once; any other entry is refused with a 400 naming `allowedOrigins`. Empty allows none."
+      description: An OIDC and OAuth 2.1 application registered in a project, or a SAML 2.0 service provider.
     AppPage:
       type: object
       required:
@@ -2876,6 +3046,11 @@ components:
         - $ref: '#/components/schemas/SamlFieldAttribute'
         - $ref: '#/components/schemas/SamlConstantAttribute'
       description: 'One attribute a SAML assertion carries: a name and either a profile field or a constant, not both.'
+    SamlAttributeMergePatchUpdateReplaceOnly:
+      oneOf:
+        - $ref: '#/components/schemas/SamlFieldAttributeMergePatchUpdateReplaceOnly'
+        - $ref: '#/components/schemas/SamlConstantAttributeMergePatchUpdateReplaceOnly'
+      description: 'One attribute a SAML assertion carries: a name and either a profile field or a constant, not both.'
     SamlConstantAttribute:
       type: object
       required:
@@ -2893,7 +3068,40 @@ components:
           maxLength: 256
           description: A fixed value of 1 to 256 characters.
       description: An attribute whose value is fixed.
+    SamlConstantAttributeMergePatchUpdateReplaceOnly:
+      type: object
+      required:
+        - name
+        - constant
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The attribute's name, as for an attribute filled from a profile field.
+        constant:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: A fixed value of 1 to 256 characters.
+      description: An attribute whose value is fixed.
     SamlFieldAttribute:
+      type: object
+      required:
+        - name
+        - field
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: "The attribute's name: 1 to 256 letters, digits and `. _ : / # + @ -`, starting with a letter, digit or underscore. Each name is listed once."
+        field:
+          allOf:
+            - $ref: '#/components/schemas/SamlProfileField'
+          description: The profile field the value comes from.
+      description: An attribute whose value comes from a profile field.
+    SamlFieldAttributeMergePatchUpdateReplaceOnly:
       type: object
       required:
         - name

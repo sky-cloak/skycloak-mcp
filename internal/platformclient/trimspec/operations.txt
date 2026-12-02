@@ -5,6 +5,7 @@ Projects_create
 Projects_read
 Apps_list
 Apps_create
+Apps_update
 BrokerProviders_list
 BrokerProviders_create
 BrokerProviders_delete
