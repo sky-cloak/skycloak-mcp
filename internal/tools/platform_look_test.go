@@ -45,6 +45,13 @@ func (s *stubLook) DiscardLookDraft(_ context.Context, p string) (platform.LookD
 	return s.draft, s.err
 }
 
+func (s *stubLook) RemoveLogo(_ context.Context, p string) (platform.Look, error) {
+	s.calls = append(s.calls, "remove-logo "+p)
+	l := s.look
+	l.LogoURL = ""
+	return l, s.err
+}
+
 func (s *stubLook) ListLookChanges(_ context.Context, p string) (platform.LookChanges, error) {
 	s.calls = append(s.calls, "changes "+p)
 	return s.changes, s.err
@@ -271,6 +278,43 @@ func TestDiscardLookDraft(t *testing.T) {
 	res, _, _ := discardLookDraftHandler(l)(t.Context(), nil, ProjectInput{ProjectID: "p1"})
 	if res.IsError || !slices.Equal(l.calls, []string{"discard p1"}) || !strings.Contains(resultText(res), "live look did not change") {
 		t.Fatalf("res=%q calls=%v", resultText(res), l.calls)
+	}
+}
+
+func TestRemoveProjectLogo(t *testing.T) {
+	l := newStubLook()
+	l.look.LogoURL = "https://id.example.test/logo.png"
+	res, out, _ := removeProjectLogoHandler(l)(t.Context(), nil, ConfirmLookInput{ProjectID: "p1", Confirm: true})
+	text := resultText(res)
+	if res.IsError || !slices.Equal(l.calls, []string{"remove-logo p1"}) || out.LogoURL != "" || strings.Contains(text, "logo https") {
+		t.Fatalf("res=%q out=%+v calls=%v", text, out, l.calls)
+	}
+	if strings.Contains(strings.ToLower(text), "tenant") {
+		t.Fatalf("text says tenant: %q", text)
+	}
+	l.calls = nil
+	res, _, _ = removeProjectLogoHandler(l)(t.Context(), nil, ConfirmLookInput{Confirm: true})
+	if !res.IsError || len(l.calls) != 0 {
+		t.Fatalf("a call with no project was sent: %v", l.calls)
+	}
+	res, _, _ = removeProjectLogoHandler(l)(t.Context(), nil, ConfirmLookInput{ProjectID: "p1"})
+	if !res.IsError || len(l.calls) != 0 || !strings.Contains(resultText(res), "confirm=true") {
+		t.Fatalf("a call without confirm was sent: %v", l.calls)
+	}
+}
+
+// A refusal shows the API's own message.
+func TestRemoveProjectLogoRefusal(t *testing.T) {
+	l := newStubLook()
+	l.err = &platform.APIError{StatusCode: 404, Code: "not_found", Message: "No such project."}
+	res, _, _ := removeProjectLogoHandler(l)(t.Context(), nil, ConfirmLookInput{ProjectID: "p1", Confirm: true})
+	if !res.IsError || !strings.Contains(resultText(res), "No such project.") {
+		t.Fatalf("res=%q", resultText(res))
+	}
+	l.err = &platform.APIError{StatusCode: 403, Code: "forbidden", Message: "The key may not change this project."}
+	res, _, _ = removeProjectLogoHandler(l)(t.Context(), nil, ConfirmLookInput{ProjectID: "p1", Confirm: true})
+	if !res.IsError || !strings.Contains(resultText(res), "may not change this project") {
+		t.Fatalf("res=%q", resultText(res))
 	}
 }
 

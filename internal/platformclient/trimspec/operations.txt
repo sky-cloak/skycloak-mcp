@@ -15,6 +15,7 @@ ProjectSettings_read
 ProjectSettings_update
 ProjectBranding_read
 ProjectBranding_update
+ProjectBranding_deleteLogo
 ProjectBrandingDraft_read
 ProjectBrandingDraft_save
 ProjectBrandingDraft_discard

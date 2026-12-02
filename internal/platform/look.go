@@ -403,6 +403,23 @@ func (c *Client) RestorePreviousLook(ctx context.Context, projectID string) (Loo
 	return lookFromAPI(resp.JSON200), nil
 }
 
+// RemoveLogo clears a project's live logo and returns the look as it now is. The
+// stored file is kept. A project with no logo answers the same.
+func (c *Client) RemoveLogo(ctx context.Context, projectID string) (Look, error) {
+	ws, pid, err := c.project(ctx, projectID)
+	if err != nil {
+		return Look{}, err
+	}
+	resp, err := c.gen.ProjectBrandingDeleteLogoWithResponse(ctx, ws, pid)
+	if err != nil {
+		return Look{}, err
+	}
+	if resp.JSON200 == nil {
+		return Look{}, c.statusError(resp.HTTPResponse, resp.Body)
+	}
+	return lookFromAPI(resp.JSON200), nil
+}
+
 // String names a look in one line, for tool text.
 func (l Look) String() string {
 	s := fmt.Sprintf("brand color %s, accent %s, background %s, text %s, font %s, layout %s, corners %s",

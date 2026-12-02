@@ -1440,6 +1440,9 @@ type ClientInterface interface {
 
 	ProjectBrandingDraftRevert(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftRevertJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ProjectBrandingDeleteLogo request
+	ProjectBrandingDeleteLogo(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ProjectBrandingPresetsList request
 	ProjectBrandingPresetsList(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1717,6 +1720,18 @@ func (c *Client) ProjectBrandingDraftRevertWithBody(ctx context.Context, workspa
 
 func (c *Client) ProjectBrandingDraftRevert(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftRevertJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewProjectBrandingDraftRevertRequest(c.Server, workspaceId, projectId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingDeleteLogo(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingDeleteLogoRequest(c.Server, workspaceId, projectId)
 	if err != nil {
 		return nil, err
 	}
@@ -2708,6 +2723,47 @@ func NewProjectBrandingDraftRevertRequestWithBody(server string, workspaceId Id,
 	return req, nil
 }
 
+// NewProjectBrandingDeleteLogoRequest generates requests for ProjectBrandingDeleteLogo
+func NewProjectBrandingDeleteLogoRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/logo", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewProjectBrandingPresetsListRequest generates requests for ProjectBrandingPresetsList
 func NewProjectBrandingPresetsListRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
 	var err error
@@ -3407,6 +3463,9 @@ type ClientWithResponsesInterface interface {
 
 	ProjectBrandingDraftRevertWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftRevertJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftRevertResponse, error)
 
+	// ProjectBrandingDeleteLogoWithResponse request
+	ProjectBrandingDeleteLogoWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDeleteLogoResponse, error)
+
 	// ProjectBrandingPresetsListWithResponse request
 	ProjectBrandingPresetsListWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingPresetsListResponse, error)
 
@@ -3829,6 +3888,33 @@ func (r ProjectBrandingDraftRevertResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r ProjectBrandingDraftRevertResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingDeleteLogoResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingDeleteLogoResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingDeleteLogoResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -4333,6 +4419,15 @@ func (c *ClientWithResponses) ProjectBrandingDraftRevertWithResponse(ctx context
 		return nil, err
 	}
 	return ParseProjectBrandingDraftRevertResponse(rsp)
+}
+
+// ProjectBrandingDeleteLogoWithResponse request returning *ProjectBrandingDeleteLogoResponse
+func (c *ClientWithResponses) ProjectBrandingDeleteLogoWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDeleteLogoResponse, error) {
+	rsp, err := c.ProjectBrandingDeleteLogo(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingDeleteLogoResponse(rsp)
 }
 
 // ProjectBrandingPresetsListWithResponse request returning *ProjectBrandingPresetsListResponse
@@ -5313,6 +5408,67 @@ func ParseProjectBrandingDraftRevertResponse(rsp *http.Response) (*ProjectBrandi
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest BrandingDraft
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingDeleteLogoResponse parses an HTTP response from a ProjectBrandingDeleteLogoWithResponse call
+func ParseProjectBrandingDeleteLogoResponse(rsp *http.Response) (*ProjectBrandingDeleteLogoResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingDeleteLogoResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

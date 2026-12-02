@@ -25,6 +25,7 @@ type LookAPI interface {
 	PreviewLook(ctx context.Context, projectID string, look platform.Look, target, scheme string) (string, error)
 	PublishLook(ctx context.Context, projectID string) (platform.Look, error)
 	RestorePreviousLook(ctx context.Context, projectID string) (platform.Look, error)
+	RemoveLogo(ctx context.Context, projectID string) (platform.Look, error)
 }
 
 // notLive is said by every draft tool, so a model never reports a draft change as live.
@@ -92,6 +93,11 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 		Description: "Put back the look that was live before the last publish, restore or replacement; a second restore returns to where it began. The draft stays as it is. Changes the live page at once, so ask the person first and pass confirm=true only once they agree.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(true), Title: "Restore previous look"},
 	}, restorePreviousLookHandler(api))
+	addTool(s, &mcp.Tool{
+		Name:        "skycloak_remove_project_logo",
+		Description: "Remove a project's logo: the hosted sign-in pages and the emails sent from then on show the product name, or nothing, in its place. Takes effect at once and does not touch the look draft. The stored file is kept and its old address still serves it, so an email already sent keeps showing it. A project with no logo is left as it is. Needs confirm=true, given only after the person agrees. Returns the live look.",
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(true), IdempotentHint: true, Title: "Remove project logo"},
+	}, removeProjectLogoHandler(api))
 }
 
 func lookText(s string) *mcp.CallToolResult {
@@ -372,6 +378,22 @@ func publishLookHandler(api LookAPI) mcp.ToolHandlerFor[ConfirmLookInput, platfo
 			return platformToolError(err), platform.Look{}, nil
 		}
 		return lookText("Published. Live look: " + l.String() + ". To undo, call skycloak_restore_previous_look."), l, nil
+	}
+}
+
+func removeProjectLogoHandler(api LookAPI) mcp.ToolHandlerFor[ConfirmLookInput, platform.Look] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in ConfirmLookInput) (*mcp.CallToolResult, platform.Look, error) {
+		switch {
+		case in.ProjectID == "":
+			return errResult("project_id is required"), platform.Look{}, nil
+		case !in.Confirm:
+			return errResult("Refusing to remove the logo: the live sign-in page and emails would change at once, and no tool puts the logo back. Ask the person, then call again with confirm=true."), platform.Look{}, nil
+		}
+		l, err := api.RemoveLogo(ctx, in.ProjectID)
+		if err != nil {
+			return platformToolError(err), platform.Look{}, nil
+		}
+		return lookText("The project has no logo now. Live look: " + l.String() + "."), l, nil
 	}
 }
 
