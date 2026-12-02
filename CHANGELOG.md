@@ -19,6 +19,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The hosted project path accepts tokens with no `openid` scope and advertises the scopes configured for it (none when unset) instead of the OpenID ones.
 
 ### Added
+- `skycloak_get_link_options` and `skycloak_set_link_options` read and set whether a project's hosted sign-in page shows its Forgot password link and its passkey recovery link. A link left out keeps its value, every other sign-in setting stays as it is, and a hidden link still works at its address. Setting needs `--allow-writes`.
 - `SKYCLOAK_CONSOLE_URL` and the `--console-url` flag set the address of the console, on stdio and http, empty by default. With it set, `skycloak_preview_look` also returns a link to the project's Look tab in the console, as a second text part and a `console_url` field; the HTML is unchanged, and with no address the result is the same as before. A trailing slash is ignored, and an address that is not an absolute http or https address stops the server at startup.
 - `skycloak_update_app` changes an existing project app's redirect URIs, post-logout redirect URIs or both. A list left out stays as it is. It needs `--allow-writes`.
 - `skycloak_create_app` takes an optional `post_logout_redirect_uris` list and sends each address as given, so an app can be sent back to its own address after sign-out. `skycloak_list_project_apps` and `skycloak_create_app` show the post-logout addresses. An address must match exactly what the app sends at sign-out.

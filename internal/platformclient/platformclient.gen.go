@@ -963,8 +963,17 @@ type Settings struct {
 	// the project sees the offer.
 	PasskeyOfferEnabled bool `json:"passkeyOfferEnabled"`
 
+	// PasskeyRecoveryLink The project's hosted sign-in page shows its passkey recovery link. On by default. This hides
+	// the link only: the recovery page still works at its address, so it is not a security setting.
+	PasskeyRecoveryLink bool `json:"passkeyRecoveryLink"`
+
 	// PasswordEnabled Users may sign in with a password.
 	PasswordEnabled bool `json:"passwordEnabled"`
+
+	// PasswordResetLink The project's hosted sign-in page shows its "Forgot password?" link. On by default. This hides
+	// the link only: the password reset page still works at its address, so it is not a security
+	// setting.
+	PasswordResetLink bool `json:"passwordResetLink"`
 
 	// RefreshTokenLifetime Seconds a refresh token works: 3600 to 2592000 (30 days), 604800 (7 days) by default. Each
 	// refresh replaces it, and none outlives its session.
@@ -1020,8 +1029,16 @@ type SettingsUpdate struct {
 	// the project sees the offer.
 	PasskeyOfferEnabled bool `json:"passkeyOfferEnabled"`
 
+	// PasskeyRecoveryLink Whether the hosted sign-in page shows its passkey recovery link. Leave out to keep the current
+	// setting.
+	PasskeyRecoveryLink *bool `json:"passkeyRecoveryLink,omitempty"`
+
 	// PasswordEnabled Users may sign in with a password.
 	PasswordEnabled bool `json:"passwordEnabled"`
+
+	// PasswordResetLink Whether the hosted sign-in page shows its password reset link. Leave out to keep the current
+	// setting.
+	PasswordResetLink *bool `json:"passwordResetLink,omitempty"`
 
 	// RefreshTokenLifetime Seconds a refresh token works: 3600 to 2592000 (30 days), 604800 (7 days) by default. Each
 	// refresh replaces it, and none outlives its session.
