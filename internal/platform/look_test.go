@@ -129,3 +129,38 @@ func TestLookRefusesBadProjectID(t *testing.T) {
 		t.Fatalf("err=%v sent=%v", err, sent)
 	}
 }
+
+func TestRemoveLogo(t *testing.T) {
+	var sent []string
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		sent = append(sent, r.Method+" "+r.URL.Path)
+		writeJSON(w, 200, lookBody)
+	})
+	look, err := c.RemoveLogo(context.Background(), projID)
+	if err != nil || look.LogoURL != "" || look.PrimaryColor != "#112233" {
+		t.Fatalf("look=%+v err=%v", look, err)
+	}
+	want := "DELETE /v1/workspaces/" + wsID + "/projects/" + projID + "/branding/logo"
+	if len(sent) != 1 || sent[0] != want {
+		t.Fatalf("sent = %v", sent)
+	}
+}
+
+func TestRemoveLogoRefusal(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		writeProblem(w, 404, `{"code":"not_found","message":"No such project."}`)
+	})
+	_, err := c.RemoveLogo(context.Background(), projID)
+	e, ok := AsAPIError(err)
+	if !ok || e.StatusCode != 404 || e.Message != "No such project." {
+		t.Fatalf("err = %v", err)
+	}
+}
