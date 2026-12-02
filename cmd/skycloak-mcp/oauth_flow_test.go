@@ -23,15 +23,32 @@ import (
 type fakeRealm struct {
 	srv *httptest.Server
 	key *rsa.PrivateKey
+	// kid names key in the published set.
+	kid string
+	// otherKey is a second RSA key, published under otherKID next to key.
+	otherKey *rsa.PrivateKey
 }
 
+const otherKID = "other-rsa-kid"
+
 func newFakeRealm(t *testing.T) *fakeRealm {
+	t.Helper()
+	return newFakeRealmWithKID(t, "test-kid")
+}
+
+// newFakeRealmWithKID is newFakeRealm with its signing key published under kid.
+// The set also holds a second RSA key under otherKID.
+func newFakeRealmWithKID(t *testing.T, kid string) *fakeRealm {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
 	}
-	f := &fakeRealm{key: key}
+	other, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	f := &fakeRealm{key: key, kid: kid, otherKey: other}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
@@ -41,11 +58,16 @@ func newFakeRealm(t *testing.T) *fakeRealm {
 		})
 	})
 	mux.HandleFunc("/certs", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{{
-			"kty": "RSA", "kid": "test-kid", "alg": "RS256", "use": "sig",
-			"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
-			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
-		}}})
+		jwk := func(kid string, k *rsa.PrivateKey) map[string]string {
+			return map[string]string{
+				"kty": "RSA", "kid": kid, "alg": "RS256", "use": "sig",
+				"n": base64.RawURLEncoding.EncodeToString(k.N.Bytes()),
+				"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(k.E)).Bytes()),
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{
+			jwk(f.kid, key), jwk(otherKID, other),
+		}})
 	})
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -65,7 +87,7 @@ func (f *fakeRealm) token(t *testing.T, subject string) string {
 func (f *fakeRealm) tokenWithClaims(t *testing.T, claims jwt.MapClaims) string {
 	t.Helper()
 	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-	tok.Header["kid"] = "test-kid"
+	tok.Header["kid"] = f.kid
 	signed, err := tok.SignedString(f.key)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
@@ -81,6 +103,12 @@ type fakeSessionKeyAPI struct {
 	calls      int
 	workspaces []string
 	authz      []string
+	orgs       []string
+
+	// issuer, when set, is the only token issuer the fake accepts: like the
+	// dashboard it refuses a bearer signed in by anyone else with 401. It reads
+	// the claim without verifying the signature, which the real exchange does.
+	issuer string
 
 	scopes []string
 	status int
@@ -99,11 +127,19 @@ func newFakeSessionKeyAPI(t *testing.T, scopes []string) *fakeSessionKeyAPI {
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &req)
 
+		if d.issuer != "" && bearerIssuer(r.Header.Get("Authorization")) != d.issuer {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "token not accepted"})
+			return
+		}
+
 		d.mu.Lock()
 		d.calls++
 		n := d.calls
 		d.workspaces = append(d.workspaces, req["workspace_id"])
 		d.authz = append(d.authz, r.Header.Get("Authorization"))
+		d.orgs = append(d.orgs, req["mk_org"])
 		status, body, scopes := d.status, d.body, d.scopes
 		d.mu.Unlock()
 
@@ -176,6 +212,7 @@ func newOAuthStack(t *testing.T, scopes []string) *oauthStack {
 		upstream: newFakeUpstream(t),
 		logs:     &safeBuffer{},
 	}
+	st.dash.issuer = st.realm.srv.URL
 	st.ts = httptest.NewServer(newHTTPHandler(httpConfig{
 		endpoint:     st.upstream.srv.URL,
 		apiVersion:   "v1",
@@ -242,8 +279,8 @@ func TestOAuthSessionScopesTailorTheToolList(t *testing.T) {
 			st := newOAuthStack(t, tt.scopes)
 			token := st.realm.token(t, "user-"+tt.name)
 
-			id := startSession(t, st.ts.URL, token)
-			resp := mcpPost(t, st.ts.URL, token, id, `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
+			initializeClient(t, st.ts.URL, token)
+			resp := mcpPost(t, st.ts.URL, token, "", `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
 			body, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
 
@@ -321,8 +358,8 @@ func TestOAuthRefusesATokenGrantedWithoutOpenIDAndReChallenges(t *testing.T) {
 func TestAPIKeysStillWorkWhenOAuthIsEnabled(t *testing.T) {
 	st := newOAuthStack(t, writeSessionScopes)
 
-	id := startSession(t, st.ts.URL, "sk_sc_direct")
-	resp := mcpPost(t, st.ts.URL, "sk_sc_direct", id, listClustersBody)
+	initializeClient(t, st.ts.URL, "sk_sc_direct")
+	resp := mcpPost(t, st.ts.URL, "sk_sc_direct", "", listClustersBody)
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -460,8 +497,8 @@ func TestOAuthSessionsAreIsolatedPerSubject(t *testing.T) {
 
 	for _, sub := range []string{"user-a", "user-b"} {
 		token := st.realm.token(t, sub)
-		id := startSession(t, st.ts.URL, token)
-		resp := mcpPost(t, st.ts.URL, token, id, listClustersBody)
+		initializeClient(t, st.ts.URL, token)
+		resp := mcpPost(t, st.ts.URL, token, "", listClustersBody)
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 	}
@@ -510,8 +547,8 @@ func TestOAuthSessionNamesItsWorkspace(t *testing.T) {
 // An API key says nothing about its workspace, so there is no tool to offer.
 func TestAPIKeySessionHasNoWorkspaceTool(t *testing.T) {
 	st := newOAuthStack(t, writeSessionScopes)
-	id := startSession(t, st.ts.URL, "sk_sc_test")
-	resp := mcpPost(t, st.ts.URL, "sk_sc_test", id, `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
+	initializeClient(t, st.ts.URL, "sk_sc_test")
+	resp := mcpPost(t, st.ts.URL, "sk_sc_test", "", `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`)
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "skycloak_list_clusters") {
@@ -520,4 +557,21 @@ func TestAPIKeySessionHasNoWorkspaceTool(t *testing.T) {
 	if strings.Contains(string(body), "skycloak_get_workspace") {
 		t.Fatalf("workspace tool offered without a known workspace: %s", truncate(body))
 	}
+}
+
+// bearerIssuer reads the iss claim of a bearer token without verifying it.
+func bearerIssuer(authorization string) string {
+	raw := strings.TrimPrefix(authorization, "Bearer ")
+	var claims jwt.MapClaims
+	if _, _, err := jwt.NewParser().ParseUnverified(raw, &claims); err != nil {
+		return ""
+	}
+	iss, _ := claims["iss"].(string)
+	return iss
+}
+
+func (d *fakeSessionKeyAPI) organizations() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.orgs...)
 }

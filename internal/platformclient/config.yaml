@@ -6,3 +6,7 @@ generate:
 output: platformclient.gen.go
 output-options:
   nullable-type: true
+compatibility:
+  # The look fields enum has a value named like the Font type; prefixing every
+  # enum constant with its type keeps the names apart.
+  always-prefix-enum-values: true

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -14,6 +15,7 @@ import (
 // on. It is an interface so handlers can be tested against a stub.
 type PlatformAPI interface {
 	BrokerAPI
+	LookAPI
 	ListProjects(ctx context.Context) ([]platform.Project, error)
 	CreateProject(ctx context.Context, displayName, region string) (platform.Project, error)
 	GetProject(ctx context.Context, projectID string) (platform.Project, error)
@@ -36,6 +38,7 @@ func RegisterPlatform(s *mcp.Server, api PlatformAPI, allowWrites bool) {
 	registerBrokerTools(s, api, allowWrites)
 	registerPlatformProjects(s, api, allowWrites)
 	registerPlatformApps(s, api, allowWrites)
+	registerPlatformLook(s, api, allowWrites)
 }
 
 // ListProjectsOutput is the structured project list.
@@ -68,6 +71,9 @@ func listProjectsHandler(api PlatformAPI) mcp.ToolHandlerFor[NoInput, ListProjec
 // refusal keeps the API's status, code and message, with a hint for the
 // statuses a caller can act on.
 func platformToolError(err error) *mcp.CallToolResult {
+	if errors.Is(err, platform.ErrConnectAgain) {
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: platform.ErrConnectAgain.Error()}}}
+	}
 	msg := err.Error()
 	if apiErr, ok := platform.AsAPIError(err); ok {
 		switch apiErr.StatusCode {

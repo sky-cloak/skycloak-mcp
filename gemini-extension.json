@@ -1,6 +1,6 @@
 {
   "name": "skycloak",
-  "version": "0.23.0",
+  "version": "0.27.0",
   "description": "Skycloak identity-as-a-service (managed Keycloak) from Gemini CLI: clusters, realms, apps, SSO, users, domains, audit events.",
   "mcpServers": {
     "skycloak": {

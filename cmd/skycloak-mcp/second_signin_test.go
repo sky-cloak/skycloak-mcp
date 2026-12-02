@@ -35,6 +35,10 @@ type fakeSecondAPI struct {
 	// toolStatus, when set, is what every /v1 call answers.
 	toolStatus int
 	toolBody   string
+	// keys, when set, is the key each successful exchange answers with, in turn.
+	keys []string
+	// revoked keys get a 401 from every /v1 call.
+	revoked map[string]bool
 }
 
 func newFakeSecondAPI(t *testing.T) *fakeSecondAPI {
@@ -53,8 +57,12 @@ func newFakeSecondAPI(t *testing.T) *fakeSecondAPI {
 				_ = json.NewEncoder(w).Encode(a.body)
 				return
 			}
+			key := "sk_plt_session_key"
+			if n := a.calls - 1; n < len(a.keys) {
+				key = a.keys[n]
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"api_key": "sk_plt_session_key", "workspace_id": "3f1c2a7e-0000-4000-8000-000000000001",
+				"api_key": key, "workspace_id": "3f1c2a7e-0000-4000-8000-000000000001",
 				"workspace_name": "Acme", "pick_reason": "only_workspace",
 				"expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
 				"scopes":     []string{"projects:read"}, "read_only": a.readOnly,
@@ -63,6 +71,11 @@ func newFakeSecondAPI(t *testing.T) *fakeSecondAPI {
 		}
 		if strings.HasPrefix(r.URL.Path, "/v1/") {
 			a.toolAuth = append(a.toolAuth, r.Header.Get("Authorization"))
+			if a.revoked[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")] {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = io.WriteString(w, `{"code":"unauthorized","message":"The API key is invalid or revoked."}`)
+				return
+			}
 			if a.toolStatus != 0 {
 				w.WriteHeader(a.toolStatus)
 				_, _ = io.WriteString(w, a.toolBody)
@@ -97,12 +110,13 @@ type secondStack struct {
 	api    *fakeSecondAPI
 	ts     *httptest.Server
 	logs   *safeBuffer
+	cfg    httpConfig
 }
 
 func newSecondStack(t *testing.T, allowWrites bool) *secondStack {
 	t.Helper()
 	st := &secondStack{realm: newFakeRealm(t), broker: newFakeRealm(t), api: newFakeSecondAPI(t), logs: &safeBuffer{}}
-	st.ts = httptest.NewServer(newHTTPHandler(httpConfig{
+	st.cfg = httpConfig{
 		endpoint:         newFakeUpstream(t).srv.URL,
 		apiVersion:       "v1",
 		userAgent:        "test",
@@ -114,7 +128,8 @@ func newSecondStack(t *testing.T, allowWrites bool) *secondStack {
 		platformIssuer:   st.broker.srv.URL,
 		platformScopes:   []string{"projects:read", "projects:write"},
 		logger:           log.New(st.logs, "", 0),
-	}))
+	}
+	st.ts = httptest.NewServer(newHTTPHandler(st.cfg))
 	t.Cleanup(st.ts.Close)
 	return st
 }

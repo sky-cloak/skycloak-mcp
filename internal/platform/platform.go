@@ -91,7 +91,8 @@ func ValidateEndpoint(endpoint string) error {
 }
 
 // Client calls the Platform API with one key. That key belongs to one
-// workspace, which is looked up on first use and remembered.
+// workspace, which is looked up on first use and remembered. A call made with
+// WithKeyRenewal may replace the key once when the API refuses it.
 type Client struct {
 	gen    *platformclient.ClientWithResponses
 	signIn bool
@@ -126,16 +127,24 @@ func New(cfg Config, opts ...Option) (*Client, error) {
 	for _, opt := range opts {
 		opt(o)
 	}
+	keys := &keyHolder{key: cfg.APIKey}
 	editor := func(_ context.Context, req *http.Request) error {
-		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+		req.Header.Set("Authorization", "Bearer "+keys.get())
 		req.Header.Set("Accept", "application/json")
 		if o.userAgent != "" {
 			req.Header.Set("User-Agent", o.userAgent)
 		}
 		return nil
 	}
+	// A copy, so the caller's client is not changed by wrapping its transport.
+	hc := *o.httpClient
+	base := hc.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	hc.Transport = &renewingTransport{base: base, keys: keys}
 	gen, err := platformclient.NewClientWithResponses(cfg.Endpoint,
-		platformclient.WithHTTPClient(o.httpClient),
+		platformclient.WithHTTPClient(&hc),
 		platformclient.WithRequestEditorFn(editor),
 	)
 	if err != nil {
@@ -362,7 +371,7 @@ type CreatedApp struct {
 
 // appGrants are the grants a new app may use: the code flow, and refresh
 // tokens so a signed-in user is not sent back to sign in again.
-var appGrants = []platformclient.GrantType{platformclient.AuthorizationCode, platformclient.RefreshToken}
+var appGrants = []platformclient.GrantType{platformclient.GrantTypeAuthorizationCode, platformclient.GrantTypeRefreshToken}
 
 // ListApps returns every app of one project, newest first.
 func (c *Client) ListApps(ctx context.Context, projectID string) ([]App, error) {

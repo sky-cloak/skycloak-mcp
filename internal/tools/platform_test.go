@@ -19,6 +19,8 @@ type stubPlatform struct {
 	// Nil in the registration tests, which never call a broker method; the
 	// broker handlers are tested against a stubBroker of their own.
 	*stubBroker
+	// Nil likewise; the look handlers are tested against a stubLook.
+	*stubLook
 
 	// what the last create, get or apps call was made with
 	gotName, gotRegion, gotID *string
@@ -147,8 +149,8 @@ func (s stubPlatform) CreateApp(_ context.Context, id, name, clientType string, 
 
 // The tools the second API client registers, sorted, without and with writes.
 var (
-	platformReadTools  = []string{"skycloak_get_broker_setting", "skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers"}
-	platformWriteTools = []string{"skycloak_add_google_provider", "skycloak_create_app", "skycloak_create_project", "skycloak_delete_provider", "skycloak_get_broker_setting", "skycloak_get_project", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers", "skycloak_set_broker_setting"}
+	platformReadTools  = []string{"skycloak_get_broker_setting", "skycloak_get_look", "skycloak_get_look_draft", "skycloak_get_project", "skycloak_list_look_changes", "skycloak_list_look_presets", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers"}
+	platformWriteTools = []string{"skycloak_add_google_provider", "skycloak_apply_look_preset", "skycloak_create_app", "skycloak_create_project", "skycloak_delete_provider", "skycloak_discard_look_draft", "skycloak_get_broker_setting", "skycloak_get_look", "skycloak_get_look_draft", "skycloak_get_project", "skycloak_list_look_changes", "skycloak_list_look_presets", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers", "skycloak_preview_look", "skycloak_publish_look", "skycloak_restore_previous_look", "skycloak_revert_look_field", "skycloak_save_look_draft", "skycloak_set_broker_setting"}
 )
 
 func TestRegisterPlatformGatesWrites(t *testing.T) {
