@@ -302,6 +302,60 @@ type AppCreate struct {
 	RequirePar *bool `json:"requirePar,omitempty"`
 }
 
+// AppMergePatchUpdate An OIDC and OAuth 2.1 application registered in a project, or a SAML 2.0 service provider.
+type AppMergePatchUpdate struct {
+	// AcsUrls SAML apps only: the https addresses a response may be posted to. A change replaces the list.
+	AcsUrls nullable.Nullable[[]string] `json:"acsUrls,omitempty"`
+
+	// AllowedOrigins The exact origins a browser may call the project's embedded sign-in API from for this app, such as `https://app.example.com`: https, or http on `localhost` for development, with a lowercase host, an optional port and nothing else. No wildcards or paths, and each listed once; any other entry is refused with a 400 naming `allowedOrigins`. Empty allows none.
+	AllowedOrigins nullable.Nullable[[]string] `json:"allowedOrigins,omitempty"`
+
+	// AllowedResources The resource indicators (RFC 8707) the app may ask tokens for: absolute URIs with no fragment, each listed once. Empty allows none.
+	AllowedResources nullable.Nullable[[]string] `json:"allowedResources,omitempty"`
+
+	// AttributeMapping SAML apps only: the attributes an assertion carries. A change replaces the list.
+	AttributeMapping nullable.Nullable[[]SamlAttributeMergePatchUpdateReplaceOnly] `json:"attributeMapping,omitempty"`
+
+	// BackchannelLogoutSessionRequired Whether the logout token always carries the `sid` claim. Only meaningful with a `backchannelLogoutUri`.
+	BackchannelLogoutSessionRequired nullable.Nullable[bool] `json:"backchannelLogoutSessionRequired,omitempty"`
+
+	// BackchannelLogoutUri The https address the project POSTs a logout token to when a session of the app ends (OpenID Connect Back-Channel Logout 1.0). Absolute, with a host and no fragment or credentials; any other address is refused with a 400 naming `backchannelLogoutUri`. Absent when the app has none; send `null` in an update to remove it.
+	BackchannelLogoutUri nullable.Nullable[string] `json:"backchannelLogoutUri,omitempty"`
+
+	// EntityId SAML apps only: the entity ID the service provider is known by.
+	EntityId nullable.Nullable[string] `json:"entityId,omitempty"`
+
+	// GrantTypes The grants the app may use.
+	GrantTypes *[]GrantType `json:"grantTypes,omitempty"`
+
+	// IdpInitiated SAML apps only: whether the service provider may start a sign-in at the project's address.
+	IdpInitiated nullable.Nullable[bool] `json:"idpInitiated,omitempty"`
+
+	// JwtBearer Whether the app may exchange a signed assertion from one of the project's trusted assertion issuers for an access token (JWT bearer grant, RFC 7523 section 2.1). Off by default; only a confidential app may turn it on, and any other app is refused with a 400 naming `jwtBearer`.
+	JwtBearer nullable.Nullable[bool] `json:"jwtBearer,omitempty"`
+
+	// LandingUrl SAML apps only: the https address an IdP-initiated sign-in lands on. Absent when there is none; send `null` in an update to remove it.
+	LandingUrl nullable.Nullable[string] `json:"landingUrl,omitempty"`
+
+	// Name The app's name, shown to users on the sign-in page.
+	Name *string `json:"name,omitempty"`
+
+	// NameIdFormat SAML apps only: the NameID format.
+	NameIdFormat nullable.Nullable[string] `json:"nameIdFormat,omitempty"`
+
+	// PostLogoutRedirectUris The exact addresses the project may send users back to after sign-out.
+	PostLogoutRedirectUris nullable.Nullable[[]string] `json:"postLogoutRedirectUris,omitempty"`
+
+	// RedirectUris The exact addresses the project may send users back to after sign-in.
+	RedirectUris *[]string `json:"redirectUris,omitempty"`
+
+	// RequireDpop Whether the project refuses a token request from the app without a DPoP proof (RFC 9449), so its tokens are bound to the proof's key.
+	RequireDpop nullable.Nullable[bool] `json:"requireDpop,omitempty"`
+
+	// RequirePar Whether the project refuses an authorization request the app did not first push to its pushed authorization request endpoint (RFC 9126).
+	RequirePar nullable.Nullable[bool] `json:"requirePar,omitempty"`
+}
+
 // AppPage A page of a project's apps, newest first. Pass `nextCursor` back as `cursor` to read the next page.
 type AppPage struct {
 	// Items The apps on this page, newest first.
@@ -830,6 +884,11 @@ type SamlAttribute struct {
 	union json.RawMessage
 }
 
+// SamlAttributeMergePatchUpdateReplaceOnly One attribute a SAML assertion carries: a name and either a profile field or a constant, not both.
+type SamlAttributeMergePatchUpdateReplaceOnly struct {
+	union json.RawMessage
+}
+
 // SamlConstantAttribute An attribute whose value is fixed.
 type SamlConstantAttribute struct {
 	// Constant A fixed value of 1 to 256 characters.
@@ -839,8 +898,26 @@ type SamlConstantAttribute struct {
 	Name string `json:"name"`
 }
 
+// SamlConstantAttributeMergePatchUpdateReplaceOnly An attribute whose value is fixed.
+type SamlConstantAttributeMergePatchUpdateReplaceOnly struct {
+	// Constant A fixed value of 1 to 256 characters.
+	Constant string `json:"constant"`
+
+	// Name The attribute's name, as for an attribute filled from a profile field.
+	Name string `json:"name"`
+}
+
 // SamlFieldAttribute An attribute whose value comes from a profile field.
 type SamlFieldAttribute struct {
+	// Field The profile field the value comes from.
+	Field SamlProfileField `json:"field"`
+
+	// Name The attribute's name: 1 to 256 letters, digits and `. _ : / # + @ -`, starting with a letter, digit or underscore. Each name is listed once.
+	Name string `json:"name"`
+}
+
+// SamlFieldAttributeMergePatchUpdateReplaceOnly An attribute whose value comes from a profile field.
+type SamlFieldAttributeMergePatchUpdateReplaceOnly struct {
 	// Field The profile field the value comes from.
 	Field SamlProfileField `json:"field"`
 
@@ -1085,6 +1162,9 @@ type ProjectsCreateJSONRequestBody = Project
 // AppsCreateJSONRequestBody defines body for AppsCreate for application/json ContentType.
 type AppsCreateJSONRequestBody = AppCreate
 
+// AppsUpdateApplicationMergePatchPlusJSONRequestBody defines body for AppsUpdate for application/merge-patch+json ContentType.
+type AppsUpdateApplicationMergePatchPlusJSONRequestBody = AppMergePatchUpdate
+
 // ProjectBrandingUpdateJSONRequestBody defines body for ProjectBrandingUpdate for application/json ContentType.
 type ProjectBrandingUpdateJSONRequestBody = Branding
 
@@ -1167,6 +1247,68 @@ func (t SamlAttribute) MarshalJSON() ([]byte, error) {
 }
 
 func (t *SamlAttribute) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsSamlFieldAttributeMergePatchUpdateReplaceOnly returns the union data inside the SamlAttributeMergePatchUpdateReplaceOnly as a SamlFieldAttributeMergePatchUpdateReplaceOnly
+func (t SamlAttributeMergePatchUpdateReplaceOnly) AsSamlFieldAttributeMergePatchUpdateReplaceOnly() (SamlFieldAttributeMergePatchUpdateReplaceOnly, error) {
+	var body SamlFieldAttributeMergePatchUpdateReplaceOnly
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSamlFieldAttributeMergePatchUpdateReplaceOnly overwrites any union data inside the SamlAttributeMergePatchUpdateReplaceOnly as the provided SamlFieldAttributeMergePatchUpdateReplaceOnly
+func (t *SamlAttributeMergePatchUpdateReplaceOnly) FromSamlFieldAttributeMergePatchUpdateReplaceOnly(v SamlFieldAttributeMergePatchUpdateReplaceOnly) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSamlFieldAttributeMergePatchUpdateReplaceOnly performs a merge with any union data inside the SamlAttributeMergePatchUpdateReplaceOnly, using the provided SamlFieldAttributeMergePatchUpdateReplaceOnly
+func (t *SamlAttributeMergePatchUpdateReplaceOnly) MergeSamlFieldAttributeMergePatchUpdateReplaceOnly(v SamlFieldAttributeMergePatchUpdateReplaceOnly) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSamlConstantAttributeMergePatchUpdateReplaceOnly returns the union data inside the SamlAttributeMergePatchUpdateReplaceOnly as a SamlConstantAttributeMergePatchUpdateReplaceOnly
+func (t SamlAttributeMergePatchUpdateReplaceOnly) AsSamlConstantAttributeMergePatchUpdateReplaceOnly() (SamlConstantAttributeMergePatchUpdateReplaceOnly, error) {
+	var body SamlConstantAttributeMergePatchUpdateReplaceOnly
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSamlConstantAttributeMergePatchUpdateReplaceOnly overwrites any union data inside the SamlAttributeMergePatchUpdateReplaceOnly as the provided SamlConstantAttributeMergePatchUpdateReplaceOnly
+func (t *SamlAttributeMergePatchUpdateReplaceOnly) FromSamlConstantAttributeMergePatchUpdateReplaceOnly(v SamlConstantAttributeMergePatchUpdateReplaceOnly) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSamlConstantAttributeMergePatchUpdateReplaceOnly performs a merge with any union data inside the SamlAttributeMergePatchUpdateReplaceOnly, using the provided SamlConstantAttributeMergePatchUpdateReplaceOnly
+func (t *SamlAttributeMergePatchUpdateReplaceOnly) MergeSamlConstantAttributeMergePatchUpdateReplaceOnly(v SamlConstantAttributeMergePatchUpdateReplaceOnly) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SamlAttributeMergePatchUpdateReplaceOnly) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SamlAttributeMergePatchUpdateReplaceOnly) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -1265,6 +1407,11 @@ type ClientInterface interface {
 	AppsCreateWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	AppsCreate(ctx context.Context, workspaceId Id, projectId Id, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AppsUpdateWithBody request with any body
+	AppsUpdateWithBody(ctx context.Context, workspaceId Id, projectId Id, appId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	AppsUpdateWithApplicationMergePatchPlusJSONBody(ctx context.Context, workspaceId Id, projectId Id, appId Id, body AppsUpdateApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ProjectBrandingRead request
 	ProjectBrandingRead(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1426,6 +1573,30 @@ func (c *Client) AppsCreateWithBody(ctx context.Context, workspaceId Id, project
 
 func (c *Client) AppsCreate(ctx context.Context, workspaceId Id, projectId Id, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAppsCreateRequest(c.Server, workspaceId, projectId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) AppsUpdateWithBody(ctx context.Context, workspaceId Id, projectId Id, appId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppsUpdateRequestWithBody(c.Server, workspaceId, projectId, appId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) AppsUpdateWithApplicationMergePatchPlusJSONBody(ctx context.Context, workspaceId Id, projectId Id, appId Id, body AppsUpdateApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppsUpdateRequestWithApplicationMergePatchPlusJSONBody(c.Server, workspaceId, projectId, appId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2141,6 +2312,67 @@ func NewAppsCreateRequestWithBody(server string, workspaceId Id, projectId Id, c
 	}
 
 	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewAppsUpdateRequestWithApplicationMergePatchPlusJSONBody calls the generic AppsUpdate builder with application/merge-patch+json body
+func NewAppsUpdateRequestWithApplicationMergePatchPlusJSONBody(server string, workspaceId Id, projectId Id, appId Id, body AppsUpdateApplicationMergePatchPlusJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAppsUpdateRequestWithBody(server, workspaceId, projectId, appId, "application/merge-patch+json", bodyReader)
+}
+
+// NewAppsUpdateRequestWithBody generates requests for AppsUpdate with any type of body
+func NewAppsUpdateRequestWithBody(server string, workspaceId Id, projectId Id, appId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithLocation("simple", false, "appId", runtime.ParamLocationPath, appId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/apps/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PATCH", queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -3143,6 +3375,11 @@ type ClientWithResponsesInterface interface {
 
 	AppsCreateWithResponse(ctx context.Context, workspaceId Id, projectId Id, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error)
 
+	// AppsUpdateWithBodyWithResponse request with any body
+	AppsUpdateWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, appId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsUpdateResponse, error)
+
+	AppsUpdateWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, appId Id, body AppsUpdateApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsUpdateResponse, error)
+
 	// ProjectBrandingReadWithResponse request
 	ProjectBrandingReadWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingReadResponse, error)
 
@@ -3375,6 +3612,34 @@ func (r AppsCreateResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r AppsCreateResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type AppsUpdateResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *App
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON409 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r AppsUpdateResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AppsUpdateResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -3966,6 +4231,23 @@ func (c *ClientWithResponses) AppsCreateWithResponse(ctx context.Context, worksp
 	return ParseAppsCreateResponse(rsp)
 }
 
+// AppsUpdateWithBodyWithResponse request with arbitrary body returning *AppsUpdateResponse
+func (c *ClientWithResponses) AppsUpdateWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, appId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsUpdateResponse, error) {
+	rsp, err := c.AppsUpdateWithBody(ctx, workspaceId, projectId, appId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAppsUpdateResponse(rsp)
+}
+
+func (c *ClientWithResponses) AppsUpdateWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, appId Id, body AppsUpdateApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsUpdateResponse, error) {
+	rsp, err := c.AppsUpdateWithApplicationMergePatchPlusJSONBody(ctx, workspaceId, projectId, appId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAppsUpdateResponse(rsp)
+}
+
 // ProjectBrandingReadWithResponse request returning *ProjectBrandingReadResponse
 func (c *ClientWithResponses) ProjectBrandingReadWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingReadResponse, error) {
 	rsp, err := c.ProjectBrandingRead(ctx, workspaceId, projectId, reqEditors...)
@@ -4533,6 +4815,74 @@ func ParseAppsCreateResponse(rsp *http.Response) (*AppsCreateResponse, error) {
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAppsUpdateResponse parses an HTTP response from a AppsUpdateWithResponse call
+func ParseAppsUpdateResponse(rsp *http.Response) (*AppsUpdateResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AppsUpdateResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest App
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest Error
