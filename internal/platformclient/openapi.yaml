@@ -1797,7 +1797,8 @@ paths:
     put:
       operationId: ProjectSettings_update
       description: |-
-        Replaces a project's sign-in settings. Leaving out `hostedSignUp` keeps its current value.
+        Replaces a project's sign-in settings. Leaving out `hostedSignUp`, `passwordResetLink` or
+        `passkeyRecoveryLink` keeps its current value.
         Every sign-in method off, a lifetime outside its bounds, an idle lifetime above the maximum,
         or an acr name that is empty, has a space, is over 255 characters or repeats another level's
         answers 400 naming the field and changes nothing. Turning SMS on in a workspace whose plan
@@ -3203,6 +3204,8 @@ components:
         - twoStep
         - emailSignUp
         - hostedSignUp
+        - passwordResetLink
+        - passkeyRecoveryLink
         - accessTokenLifetime
         - refreshTokenLifetime
         - idTokenLifetime
@@ -3235,6 +3238,17 @@ components:
         hostedSignUp:
           type: boolean
           description: The project's sign-in address serves its hosted sign-up pages. Off by default.
+        passwordResetLink:
+          type: boolean
+          description: |-
+            The project's hosted sign-in page shows its "Forgot password?" link. On by default. This hides
+            the link only: the password reset page still works at its address, so it is not a security
+            setting.
+        passkeyRecoveryLink:
+          type: boolean
+          description: |-
+            The project's hosted sign-in page shows its passkey recovery link. On by default. This hides
+            the link only: the recovery page still works at its address, so it is not a security setting.
         accessTokenLifetime:
           type: integer
           format: int32
@@ -3385,6 +3399,16 @@ components:
           description: |-
             Whether the project's sign-in address serves its hosted sign-up pages. Leave out to keep
             the current setting.
+        passwordResetLink:
+          type: boolean
+          description: |-
+            Whether the hosted sign-in page shows its password reset link. Leave out to keep the current
+            setting.
+        passkeyRecoveryLink:
+          type: boolean
+          description: |-
+            Whether the hosted sign-in page shows its passkey recovery link. Leave out to keep the current
+            setting.
     SmsSettings:
       type: object
       required:

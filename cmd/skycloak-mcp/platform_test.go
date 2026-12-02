@@ -96,8 +96,8 @@ func TestStdioPlatformToolsFollowConfig(t *testing.T) {
 		"SKYCLOAK_PLATFORM_ENDPOINT=https://api.example.test",
 		"SKYCLOAK_PLATFORM_API_KEY=sk_plt_test_value",
 	}
-	readTools := []string{"skycloak_get_broker_setting", "skycloak_get_look", "skycloak_get_look_draft", "skycloak_get_project", "skycloak_list_look_changes", "skycloak_list_look_presets", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers"}
-	writeTools := []string{"skycloak_add_google_provider", "skycloak_apply_look_preset", "skycloak_create_app", "skycloak_create_project", "skycloak_delete_provider", "skycloak_discard_look_draft", "skycloak_preview_look", "skycloak_publish_look", "skycloak_remove_project_logo", "skycloak_restore_previous_look", "skycloak_revert_look_field", "skycloak_save_look_draft", "skycloak_set_broker_setting", "skycloak_update_app"}
+	readTools := []string{"skycloak_get_broker_setting", "skycloak_get_link_options", "skycloak_get_look", "skycloak_get_look_draft", "skycloak_get_project", "skycloak_list_look_changes", "skycloak_list_look_presets", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers"}
+	writeTools := []string{"skycloak_add_google_provider", "skycloak_apply_look_preset", "skycloak_create_app", "skycloak_create_project", "skycloak_delete_provider", "skycloak_discard_look_draft", "skycloak_preview_look", "skycloak_publish_look", "skycloak_remove_project_logo", "skycloak_restore_previous_look", "skycloak_revert_look_field", "skycloak_save_look_draft", "skycloak_set_broker_setting", "skycloak_set_link_options", "skycloak_update_app"}
 
 	without := stdioToolNames(t, bin, false)
 	if slices.Contains(without, "skycloak_list_projects") {
