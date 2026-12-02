@@ -195,11 +195,6 @@ var errNoSide = errors.New("this sign-in does not cover a Managed Keycloak accou
 // organization, so there is nothing on this path to act on.
 var errNoOrganization = errors.New("this sign-in does not cover a Managed Keycloak organization")
 
-// errConsoleExchangeUnavailable means a console token was verified but the
-// dashboard's exchange does not take console tokens yet. It is answered with
-// 503 and no challenge, so the client does not loop through sign-in again.
-var errConsoleExchangeUnavailable = errors.New("console sign-in is not available on this server yet, ask your Skycloak admin to turn it off")
-
 // errBrokerNeedsPublicURL is returned when a broker is configured without the
 // address clients reach this server on.
 var errBrokerNeedsPublicURL = errors.New("SKYCLOAK_BROKER_URL requires SKYCLOAK_PUBLIC_URL")
@@ -250,8 +245,6 @@ type oauthBridge struct {
 	// console is true when tokens come from the console issuer: signature,
 	// issuer, audience and expiry are checked, as on the signed-in path.
 	console bool
-	// consoleExchange is true once the exchange accepts console tokens.
-	consoleExchange bool
 }
 
 func newExchanger(cfg httpConfig) *oauth.Exchanger {
@@ -267,11 +260,10 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 		return nil
 	}
 	return &oauthBridge{
-		verifier:        oauth.NewVerifier(cfg.authorizationServer(), nil),
-		exchanger:       newExchanger(cfg),
-		broker:          cfg.consoleIssuer == "" && cfg.brokerURL != "",
-		console:         cfg.consoleIssuer != "",
-		consoleExchange: cfg.consoleExchangeReady,
+		verifier:  oauth.NewVerifier(cfg.authorizationServer(), nil),
+		exchanger: newExchanger(cfg),
+		broker:    cfg.consoleIssuer == "" && cfg.brokerURL != "",
+		console:   cfg.consoleIssuer != "",
 	}
 }
 
@@ -345,9 +337,6 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 	if b.console && claims.Organization == "" {
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoOrganization}
 	}
-	if b.console && !b.consoleExchange {
-		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: errConsoleExchangeUnavailable}
-	}
 	session, err := b.exchanger.SessionFor(ctx, token, claims.Subject, workspaceID, claims.Organization)
 	if err != nil {
 		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: err}
@@ -380,8 +369,6 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 		// how it learns to start the flow again.
 		w.Header().Set("WWW-Authenticate", challengeHeader(cfg, r))
 		status, body = http.StatusUnauthorized, "the access token was not accepted; sign in again"
-	case errors.Is(err, errConsoleExchangeUnavailable):
-		status, body = http.StatusServiceUnavailable, err.Error()
 	case errors.As(err, &ambiguous):
 		status, body = http.StatusBadRequest, ambiguous.Error()
 	case errors.Is(err, oauth.ErrBadRequest):

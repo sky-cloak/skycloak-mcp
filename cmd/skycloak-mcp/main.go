@@ -274,13 +274,8 @@ type httpConfig struct {
 	consoleIssuer string
 	// consoleURL is the console address, checked at startup. When set, the
 	// look preview also links to the project's Look tab. Empty adds no link.
-	consoleURL string
-	// consoleExchangeReady says the dashboard's session-key exchange accepts
-	// console tokens. It does not yet, so this stays false outside tests and a
-	// verified console token is refused with 503 rather than forwarded to an
-	// exchange that would answer 401 and loop the sign-in.
-	consoleExchangeReady bool
-	dashboardURL         string
+	consoleURL   string
+	dashboardURL string
 	// exchangeTimeout overrides the limit on one session-key exchange; zero keeps
 	// the default. Tests use it.
 	exchangeTimeout time.Duration

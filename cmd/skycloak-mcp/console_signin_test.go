@@ -18,20 +18,21 @@ const consoleResource = "https://mcp.example.test"
 // newConsoleStack serves /mcp with the console issuer setting on. The fake
 // realm stands in for the console issuer and its key set; a second fake realm
 // stands in for the earlier sign-in. The fake session-key API accepts only
-// the earlier sign-in's tokens, as the dashboard does today.
+// the earlier sign-in's tokens, like an exchange that does not take console
+// tokens.
 func newConsoleStack(t *testing.T) (*oauthStack, *fakeRealm) {
 	t.Helper()
 	return newConsoleStackWith(t, false)
 }
 
 // newConsoleStackWithExchange is newConsoleStack against an exchange that
-// accepts console tokens, which the dashboard does not do yet.
+// accepts console tokens.
 func newConsoleStackWithExchange(t *testing.T) (*oauthStack, *fakeRealm) {
 	t.Helper()
 	return newConsoleStackWith(t, true)
 }
 
-func newConsoleStackWith(t *testing.T, exchangeReady bool) (*oauthStack, *fakeRealm) {
+func newConsoleStackWith(t *testing.T, exchangeAccepts bool) (*oauthStack, *fakeRealm) {
 	t.Helper()
 	earlier := newFakeRealm(t)
 	st := &oauthStack{
@@ -41,21 +42,20 @@ func newConsoleStackWith(t *testing.T, exchangeReady bool) (*oauthStack, *fakeRe
 		logs:     &safeBuffer{},
 	}
 	st.dash.issuer = earlier.srv.URL
-	if exchangeReady {
+	if exchangeAccepts {
 		st.dash.issuer = st.realm.srv.URL
 	}
 	st.ts = httptest.NewServer(newHTTPHandler(httpConfig{
-		endpoint:             st.upstream.srv.URL,
-		apiVersion:           "v1",
-		userAgent:            "test",
-		allowWrites:          true,
-		issuer:               earlier.srv.URL,
-		brokerURL:            earlier.srv.URL,
-		consoleIssuer:        st.realm.srv.URL,
-		consoleExchangeReady: exchangeReady,
-		dashboardURL:         st.dash.srv.URL,
-		publicURL:            consoleResource,
-		logger:               log.New(st.logs, "", 0),
+		endpoint:      st.upstream.srv.URL,
+		apiVersion:    "v1",
+		userAgent:     "test",
+		allowWrites:   true,
+		issuer:        earlier.srv.URL,
+		brokerURL:     earlier.srv.URL,
+		consoleIssuer: st.realm.srv.URL,
+		dashboardURL:  st.dash.srv.URL,
+		publicURL:     consoleResource,
+		logger:        log.New(st.logs, "", 0),
 	}))
 	t.Cleanup(st.ts.Close)
 	return st, earlier
@@ -327,31 +327,25 @@ func TestEarlierSignInTokenWithTheSettingOffAndOn(t *testing.T) {
 	}
 }
 
-// Until the dashboard's exchange accepts console tokens, a verified console
-// token is refused with 503 and never forwarded: forwarding it would get a 401
-// from the exchange, and the challenge that follows would loop the sign-in.
-func TestConsoleTokenIsRefusedUntilTheExchangeAcceptsIt(t *testing.T) {
+// An exchange that refuses a console token answers 401, and the client is
+// sent through the sign-in again with the challenge.
+func TestConsoleTokenRefusedByTheExchangeIsChallenged(t *testing.T) {
 	st, _ := newConsoleStack(t)
 	resp := mcpPost(t, st.ts.URL, consoleToken(t, st.realm, nil), "", initBody)
-	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("initialize = %d, want 503: %s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("initialize = %d, want 401", resp.StatusCode)
 	}
-	if got := resp.Header.Get("WWW-Authenticate"); got != "" {
-		t.Errorf("503 carries a challenge %q, which would start the sign-in again", got)
+	if !strings.Contains(resp.Header.Get("WWW-Authenticate"), resourceMetadataPath) {
+		t.Errorf("challenge = %q, want the metadata document", resp.Header.Get("WWW-Authenticate"))
 	}
-	if !strings.Contains(string(body), "console sign-in") {
-		t.Errorf("body = %q, want it to say console sign-in is not available yet", body)
-	}
-	if calls, _, _ := st.dash.snapshot(); calls != 0 {
-		t.Errorf("session key exchange was called %d times for a console token", calls)
+	if logs := st.logs.String(); !strings.Contains(logs, "stage=exchange") {
+		t.Errorf("logs = %q, want the refusal at the exchange stage", logs)
 	}
 }
 
-// The fake exchange stands in for today's dashboard: a console token sent to
-// it is refused, which is the loop the refusal above prevents.
-func TestSessionKeyFakeRefusesConsoleTokensToday(t *testing.T) {
+// The fake exchange without console support refuses a console token.
+func TestSessionKeyFakeRefusesConsoleTokensWithoutSupport(t *testing.T) {
 	st, _ := newConsoleStack(t)
 	req, _ := http.NewRequest(http.MethodPost, st.dash.srv.URL+"/api/mcp/session-key", strings.NewReader(`{"mk_org":"org-1"}`))
 	req.Header.Set("Authorization", "Bearer "+consoleToken(t, st.realm, nil))
