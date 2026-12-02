@@ -95,7 +95,7 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 	}, restorePreviousLookHandler(api))
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_remove_project_logo",
-		Description: "Remove a project's logo: the hosted sign-in pages and the emails sent from then on show the product name, or nothing, in its place. Takes effect at once and does not touch the look draft. The stored file is kept and its old address still serves it, so an email already sent keeps showing it. A project with no logo is left as it is. Returns the live look.",
+		Description: "Remove a project's logo: the hosted sign-in pages and the emails sent from then on show the product name, or nothing, in its place. Takes effect at once and does not touch the look draft. The stored file is kept and its old address still serves it, so an email already sent keeps showing it. A project with no logo is left as it is. Needs confirm=true, given only after the person agrees. Returns the live look.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(true), IdempotentHint: true, Title: "Remove project logo"},
 	}, removeProjectLogoHandler(api))
 }
@@ -381,16 +381,19 @@ func publishLookHandler(api LookAPI) mcp.ToolHandlerFor[ConfirmLookInput, platfo
 	}
 }
 
-func removeProjectLogoHandler(api LookAPI) mcp.ToolHandlerFor[ProjectInput, platform.Look] {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, in ProjectInput) (*mcp.CallToolResult, platform.Look, error) {
-		if in.ProjectID == "" {
+func removeProjectLogoHandler(api LookAPI) mcp.ToolHandlerFor[ConfirmLookInput, platform.Look] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in ConfirmLookInput) (*mcp.CallToolResult, platform.Look, error) {
+		switch {
+		case in.ProjectID == "":
 			return errResult("project_id is required"), platform.Look{}, nil
+		case !in.Confirm:
+			return errResult("Refusing to remove the logo: the live sign-in page and emails would change at once, and no tool puts the logo back. Ask the person, then call again with confirm=true."), platform.Look{}, nil
 		}
 		l, err := api.RemoveLogo(ctx, in.ProjectID)
 		if err != nil {
 			return platformToolError(err), platform.Look{}, nil
 		}
-		return lookText("Removed the project's logo. Live look: " + l.String() + "."), l, nil
+		return lookText("The project has no logo now. Live look: " + l.String() + "."), l, nil
 	}
 }
 
