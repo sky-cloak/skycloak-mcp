@@ -339,6 +339,9 @@ func TestConsoleTokenRefusedByTheExchangeIsChallenged(t *testing.T) {
 	if !strings.Contains(resp.Header.Get("WWW-Authenticate"), resourceMetadataPath) {
 		t.Errorf("challenge = %q, want the metadata document", resp.Header.Get("WWW-Authenticate"))
 	}
+	if logs := st.logs.String(); !strings.Contains(logs, "stage=exchange") {
+		t.Errorf("logs = %q, want the refusal at the exchange stage", logs)
+	}
 }
 
 // The fake exchange without console support refuses a console token.
