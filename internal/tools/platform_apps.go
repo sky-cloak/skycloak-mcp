@@ -28,6 +28,11 @@ func registerPlatformApps(s *mcp.Server, api PlatformAPI, allowWrites bool) {
 			Description: "Create an app in a project: a name, a type (confidential for a server that can keep a secret, public for a browser or mobile app) the redirect URIs users are sent back to after sign-in, and optionally post-logout redirect URIs, the addresses users are sent back to after sign-out. A post-logout address must match exactly what the app sends at sign-out, with no slash added or removed. A confidential app's client secret is returned once and is not shown again, so store it now. The result includes a connection template with the issuer, client ID and redirect URIs.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), Title: "Create app"},
 		}, createAppHandler(api))
+		addTool(s, &mcp.Tool{
+			Name:        "skycloak_update_app",
+			Description: "Change an existing app's redirect URIs (where users are sent back after sign-in), its post-logout redirect URIs (where users are sent back after sign-out), or both. Each list given replaces the app's current list; a list left out stays as it is, and nothing else about the app changes. A post-logout address must match exactly what the app sends at sign-out, with no slash added or removed. Get the app ID from skycloak_list_project_apps.",
+			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(true), IdempotentHint: true, Title: "Update app"},
+		}, updateAppHandler(api))
 	}
 }
 
@@ -48,6 +53,15 @@ type CreateAppInput struct {
 	Type                   string   `json:"type" jsonschema:"confidential for an app that can keep a client secret, such as a server, or public for one that cannot, such as a browser or mobile app. Permanent."`
 	RedirectURIs           []string `json:"redirect_uris" jsonschema:"the exact addresses users are sent back to after sign-in, at least one"`
 	PostLogoutRedirectURIs []string `json:"post_logout_redirect_uris,omitempty" jsonschema:"optional: the addresses users are sent back to after sign-out. Each must match exactly what the app sends as post_logout_redirect_uri at sign-out, character for character, so a trailing slash counts."`
+}
+
+// UpdateAppInput is the input of skycloak_update_app. A list left out, or with
+// no address in it, is not changed.
+type UpdateAppInput struct {
+	ProjectID              string   `json:"project_id" jsonschema:"the project ID"`
+	AppID                  string   `json:"app_id" jsonschema:"the app ID, as skycloak_list_project_apps shows it"`
+	RedirectURIs           []string `json:"redirect_uris,omitempty" jsonschema:"optional: the new list of exact addresses users are sent back to after sign-in. Replaces the current list; leave it out to keep it."`
+	PostLogoutRedirectURIs []string `json:"post_logout_redirect_uris,omitempty" jsonschema:"optional: the new list of addresses users are sent back to after sign-out. Replaces the current list; leave it out to keep it. Each must match exactly what the app sends as post_logout_redirect_uri at sign-out, character for character, so a trailing slash counts."`
 }
 
 // CreateAppOutput is the created app and its connection template.
@@ -157,24 +171,11 @@ func createAppHandler(api PlatformAPI) mcp.ToolHandlerFor[CreateAppInput, Create
 		if !slices.Contains(appTypes, typ) {
 			return errResult(fmt.Sprintf("type must be one of %s, got %q.", strings.Join(appTypes, ", "), in.Type)), CreateAppOutput{}, nil
 		}
-		var uris []string
-		for _, u := range in.RedirectURIs {
-			if u = strings.TrimSpace(u); u != "" {
-				uris = append(uris, u)
-			}
-		}
+		uris := nonBlank(in.RedirectURIs, true)
 		if len(uris) == 0 {
 			return errResult("redirect_uris needs at least one address."), CreateAppOutput{}, nil
 		}
-		// Sign-out addresses are matched exactly, so they are sent as given;
-		// only blank entries are dropped.
-		var logoutURIs []string
-		for _, u := range in.PostLogoutRedirectURIs {
-			if strings.TrimSpace(u) != "" {
-				logoutURIs = append(logoutURIs, u)
-			}
-		}
-		app, err := api.CreateApp(ctx, in.ProjectID, name, typ, uris, logoutURIs)
+		app, err := api.CreateApp(ctx, in.ProjectID, name, typ, uris, nonBlank(in.PostLogoutRedirectURIs, false))
 		if err != nil {
 			return platformToolError(err), CreateAppOutput{}, nil
 		}
@@ -208,5 +209,51 @@ func createAppHandler(api PlatformAPI) mcp.ToolHandlerFor[CreateAppInput, Create
 		}
 		fmt.Fprintf(&b, "\n\n%s%s", tmpl.Text(), issuerNote)
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: b.String()}}}, out, nil
+	}
+}
+
+// nonBlank drops blank entries and returns nil when none is left, so a list
+// with no address in it counts as left out. trim also trims each entry;
+// post-logout addresses are matched exactly, so they are kept as given.
+func nonBlank(in []string, trim bool) []string {
+	var out []string
+	for _, u := range in {
+		if strings.TrimSpace(u) == "" {
+			continue
+		}
+		if trim {
+			u = strings.TrimSpace(u)
+		}
+		out = append(out, u)
+	}
+	return out
+}
+
+func updateAppHandler(api PlatformAPI) mcp.ToolHandlerFor[UpdateAppInput, platform.App] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in UpdateAppInput) (*mcp.CallToolResult, platform.App, error) {
+		uris := nonBlank(in.RedirectURIs, true)
+		logoutURIs := nonBlank(in.PostLogoutRedirectURIs, false)
+		if uris == nil && logoutURIs == nil {
+			return errResult("give redirect_uris, post_logout_redirect_uris or both, each with at least one address."), platform.App{}, nil
+		}
+		app, err := api.UpdateApp(ctx, in.ProjectID, in.AppID, uris, logoutURIs)
+		if err != nil {
+			return platformToolError(err), platform.App{}, nil
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "Updated app %s.", app.Name)
+		if app.ID != "" {
+			fmt.Fprintf(&b, "\n- id: %s", app.ID)
+		}
+		if app.ClientID != "" {
+			fmt.Fprintf(&b, "\n- client id: %s", app.ClientID)
+		}
+		if len(app.RedirectURIs) > 0 {
+			fmt.Fprintf(&b, "\n- redirect URIs: %s", strings.Join(app.RedirectURIs, " "))
+		}
+		if len(app.PostLogoutRedirectURIs) > 0 {
+			fmt.Fprintf(&b, "\n- post-logout redirect URIs: %s", strings.Join(app.PostLogoutRedirectURIs, " "))
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: b.String()}}}, app, nil
 	}
 }

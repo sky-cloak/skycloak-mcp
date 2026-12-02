@@ -271,3 +271,82 @@ func TestListProjectAppsHandlerShowsPostLogoutURIs(t *testing.T) {
 		t.Fatalf("text = %q", txt)
 	}
 }
+
+func TestUpdateAppHandlerSendsOnlyTheListsGiven(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		in                       UpdateAppInput
+		wantRedirect, wantLogout []string
+	}{
+		{"post-logout only", UpdateAppInput{PostLogoutRedirectURIs: []string{"http://localhost:3000", "", "http://localhost:3000/out/"}},
+			nil, []string{"http://localhost:3000", "http://localhost:3000/out/"}},
+		{"redirect only", UpdateAppInput{RedirectURIs: []string{" https://app.example.test/callback ", ""}},
+			[]string{"https://app.example.test/callback"}, nil},
+		{"both", UpdateAppInput{RedirectURIs: []string{"https://app.example.test/callback"}, PostLogoutRedirectURIs: []string{"https://app.example.test/"}},
+			[]string{"https://app.example.test/callback"}, []string{"https://app.example.test/"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var call appUpdateCall
+			updated := platform.App{ID: "a1", Name: "Web", ClientID: "client-1", RedirectURIs: []string{"https://app.example.test/callback"}, PostLogoutRedirectURIs: []string{"https://app.example.test/"}}
+			tc.in.ProjectID, tc.in.AppID = "p1", "a1"
+			res, out, err := updateAppHandler(stubPlatform{gotUpdate: &call, updatedApp: updated})(t.Context(), nil, tc.in)
+			if err != nil || res.IsError {
+				t.Fatalf("res=%+v err=%v", res, err)
+			}
+			if call.projectID != "p1" || call.appID != "a1" {
+				t.Fatalf("called with %+v", call)
+			}
+			// A list left out must reach the client as nil, so it stays unchanged.
+			if !slices.Equal(call.redirectURIs, tc.wantRedirect) || (tc.wantRedirect == nil) != (call.redirectURIs == nil) {
+				t.Errorf("redirect URIs sent %q, want %q", call.redirectURIs, tc.wantRedirect)
+			}
+			if !slices.Equal(call.postLogoutURIs, tc.wantLogout) || (tc.wantLogout == nil) != (call.postLogoutURIs == nil) {
+				t.Errorf("post-logout URIs sent %q, want %q", call.postLogoutURIs, tc.wantLogout)
+			}
+			if out.ID != "a1" {
+				t.Fatalf("out = %+v", out)
+			}
+			txt := resultText(res)
+			for _, want := range []string{"Updated app Web", "redirect URIs: https://app.example.test/callback", "post-logout redirect URIs: https://app.example.test/"} {
+				if !strings.Contains(txt, want) {
+					t.Errorf("text %q lacks %q", txt, want)
+				}
+			}
+		})
+	}
+}
+
+func TestUpdateAppHandlerNeedsAList(t *testing.T) {
+	var call appUpdateCall
+	res, _, err := updateAppHandler(stubPlatform{gotUpdate: &call})(t.Context(), nil, UpdateAppInput{
+		ProjectID: "p1", AppID: "a1", RedirectURIs: []string{" "},
+	})
+	if err != nil || !res.IsError || !strings.Contains(resultText(res), "redirect_uris") {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if call.appID != "" {
+		t.Fatalf("API called with nothing to change: %+v", call)
+	}
+}
+
+func TestUpdateAppHandlerRefusalNamesFieldAndReason(t *testing.T) {
+	refusal := &platform.APIError{StatusCode: 400, Code: "invalid_request", Field: "postLogoutRedirectUris", Message: "Post-logout addresses must be absolute."}
+	res, _, err := updateAppHandler(stubPlatform{err: refusal})(t.Context(), nil, UpdateAppInput{
+		ProjectID: "p1", AppID: "a1", PostLogoutRedirectURIs: []string{"/out"},
+	})
+	if err != nil || !res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if txt := resultText(res); !strings.Contains(txt, "400") || !strings.Contains(txt, "postLogoutRedirectUris") || !strings.Contains(txt, "must be absolute") {
+		t.Fatalf("text = %q", txt)
+	}
+}
+
+func TestUpdateAppNeedsWrites(t *testing.T) {
+	if slices.Contains(platformToolNames(t, stubPlatform{}, false), "skycloak_update_app") {
+		t.Fatal("skycloak_update_app registered without --allow-writes")
+	}
+	if !slices.Contains(platformToolNames(t, stubPlatform{}, true), "skycloak_update_app") {
+		t.Fatal("skycloak_update_app not registered with --allow-writes")
+	}
+}

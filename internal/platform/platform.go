@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oapi-codegen/nullable"
 
 	"github.com/sky-cloak/skycloak-mcp/internal/platformclient"
 )
@@ -441,6 +442,40 @@ func (c *Client) CreateApp(ctx context.Context, projectID, name, clientType stri
 		App:          appFromAPI(a.Id, a.Name, a.OauthId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris),
 		ClientSecret: deref(a.ClientSecret),
 	}, nil
+}
+
+// UpdateApp changes an app's redirect URIs, post-logout redirect URIs or both.
+// The update is a merge patch, so a nil list is left out of the request and
+// stays as it is on the app. Each address is sent as given.
+func (c *Client) UpdateApp(ctx context.Context, projectID, appID string, redirectURIs, postLogoutURIs []string) (App, error) {
+	pid, err := ParseProjectID(projectID)
+	if err != nil {
+		return App{}, err
+	}
+	aid, err := uuid.Parse(strings.TrimSpace(appID))
+	if err != nil {
+		return App{}, fmt.Errorf("app_id %q is not a valid app ID", appID)
+	}
+	ws, err := c.workspace(ctx)
+	if err != nil {
+		return App{}, err
+	}
+	var req platformclient.AppMergePatchUpdate
+	if redirectURIs != nil {
+		req.RedirectUris = &redirectURIs
+	}
+	if postLogoutURIs != nil {
+		req.PostLogoutRedirectUris = nullable.NewNullableWithValue(postLogoutURIs)
+	}
+	resp, err := c.gen.AppsUpdateWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, ws, pid, aid, req)
+	if err != nil {
+		return App{}, err
+	}
+	if resp.JSON200 == nil {
+		return App{}, c.statusError(resp.HTTPResponse, resp.Body)
+	}
+	a := resp.JSON200
+	return appFromAPI(a.Id, a.Name, a.OauthId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris), nil
 }
 
 func appFromAPI(id *platformclient.Id, name string, oauthID *string, clientType string, protocol *platformclient.AppProtocol, redirectURIs []string, postLogoutURIs *[]string) App {

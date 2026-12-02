@@ -31,6 +31,9 @@ type stubPlatform struct {
 	projectErr error
 	// what the last app create was called with
 	gotApp *appCall
+	// what the last app update was called with, and what it answers
+	gotUpdate  *appUpdateCall
+	updatedApp platform.App
 }
 
 func (s stubPlatform) CreateProject(_ context.Context, name, region string) (platform.Project, error) {
@@ -147,10 +150,22 @@ func (s stubPlatform) CreateApp(_ context.Context, id, name, clientType string, 
 	return s.createdApp, s.err
 }
 
+type appUpdateCall struct {
+	projectID, appID             string
+	redirectURIs, postLogoutURIs []string
+}
+
+func (s stubPlatform) UpdateApp(_ context.Context, projectID, appID string, uris, logout []string) (platform.App, error) {
+	if s.gotUpdate != nil {
+		*s.gotUpdate = appUpdateCall{projectID, appID, uris, logout}
+	}
+	return s.updatedApp, s.err
+}
+
 // The tools the second API client registers, sorted, without and with writes.
 var (
 	platformReadTools  = []string{"skycloak_get_broker_setting", "skycloak_get_look", "skycloak_get_look_draft", "skycloak_get_project", "skycloak_list_look_changes", "skycloak_list_look_presets", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers"}
-	platformWriteTools = []string{"skycloak_add_google_provider", "skycloak_apply_look_preset", "skycloak_create_app", "skycloak_create_project", "skycloak_delete_provider", "skycloak_discard_look_draft", "skycloak_get_broker_setting", "skycloak_get_look", "skycloak_get_look_draft", "skycloak_get_project", "skycloak_list_look_changes", "skycloak_list_look_presets", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers", "skycloak_preview_look", "skycloak_publish_look", "skycloak_restore_previous_look", "skycloak_revert_look_field", "skycloak_save_look_draft", "skycloak_set_broker_setting"}
+	platformWriteTools = []string{"skycloak_add_google_provider", "skycloak_apply_look_preset", "skycloak_create_app", "skycloak_create_project", "skycloak_delete_provider", "skycloak_discard_look_draft", "skycloak_get_broker_setting", "skycloak_get_look", "skycloak_get_look_draft", "skycloak_get_project", "skycloak_list_look_changes", "skycloak_list_look_presets", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers", "skycloak_preview_look", "skycloak_publish_look", "skycloak_restore_previous_look", "skycloak_revert_look_field", "skycloak_save_look_draft", "skycloak_set_broker_setting", "skycloak_update_app"}
 )
 
 func TestRegisterPlatformGatesWrites(t *testing.T) {
