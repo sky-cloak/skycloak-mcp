@@ -290,7 +290,7 @@ func TestApplyLookPreset(t *testing.T) {
 // A preview renders the draft as it is and returns the API's HTML.
 func TestPreviewLookRendersTheDraft(t *testing.T) {
 	l := newStubLook()
-	res, out, err := previewLookHandler(l)(t.Context(), nil, PreviewLookInput{ProjectID: "p1", Scheme: "dark"})
+	res, out, err := previewLookHandler(l, "")(t.Context(), nil, PreviewLookInput{ProjectID: "p1", Scheme: "dark"})
 	if err != nil || res.IsError {
 		t.Fatalf("res=%q err=%v", resultText(res), err)
 	}
@@ -302,7 +302,7 @@ func TestPreviewLookRendersTheDraft(t *testing.T) {
 	}
 	for _, in := range []PreviewLookInput{{ProjectID: "p1", Target: "home"}, {ProjectID: "p1", Scheme: "blue"}, {}} {
 		l.calls = nil
-		if res, _, _ := previewLookHandler(l)(t.Context(), nil, in); !res.IsError || len(l.calls) != 0 {
+		if res, _, _ := previewLookHandler(l, "")(t.Context(), nil, in); !res.IsError || len(l.calls) != 0 {
 			t.Fatalf("in=%+v was sent: %v", in, l.calls)
 		}
 	}

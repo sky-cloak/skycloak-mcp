@@ -109,12 +109,18 @@ func runServer(ctx context.Context, args []string) {
 	httpAddr := fs.String("http-addr", ":8080", "listen address for the http transport")
 	allowWrites := fs.Bool("allow-writes", false, "enable mutating tools (requires a write-scoped key)")
 	allowCredentials := fs.Bool("allow-credentials", false, "when signing in inline, also request the cluster-credentials scope")
+	consoleURL := fs.String("console-url", os.Getenv(envConsoleURL), "address of the console, so preview_look can link to a project's Look tab (env "+envConsoleURL+"; empty adds no link)")
 	showVersion := fs.Bool("version", false, "print version and exit")
 	_ = fs.Parse(args)
 
 	if *showVersion {
 		fmt.Println(version)
 		return
+	}
+
+	consoleAddr, err := tools.ParseConsoleURL(*consoleURL)
+	if err != nil {
+		log.Fatalf("console address (--console-url or %s): %v", envConsoleURL, err)
 	}
 
 	endpoint := getenv("SKYCLOAK_ENDPOINT", "https://api.skycloak.io")
@@ -155,7 +161,7 @@ func runServer(ctx context.Context, args []string) {
 		// Stdio holds one key whose scopes are not enumerable from here, so no
 		// filtering: nil scopes register the whole surface.
 		server := newMCPServer(client, *allowWrites, nil, tools.Workspace{})
-		tools.RegisterPlatform(server, platformAPI, *allowWrites)
+		tools.RegisterPlatform(server, platformAPI, *allowWrites, tools.WithConsoleURL(consoleAddr))
 		// A client that has finished with us closes the pipe, which arrives as
 		// EOF. That is how a stdio session ends, not a failure, and exiting
 		// nonzero on it makes a clean introspection run look like a crash.
@@ -178,6 +184,7 @@ func runServer(ctx context.Context, args []string) {
 			publicURL:        os.Getenv("SKYCLOAK_PUBLIC_URL"),
 			brokerURL:        os.Getenv("SKYCLOAK_BROKER_URL"),
 			consoleIssuer:    strings.TrimSpace(os.Getenv(envConsoleIssuer)),
+			consoleURL:       consoleAddr,
 			platformIssuer:   strings.TrimSpace(os.Getenv(envPlatformIssuer)),
 			platformAudience: strings.TrimSpace(os.Getenv(envPlatformAudience)),
 			platformScopes:   strings.Fields(os.Getenv(envPlatformScopes)),
@@ -265,6 +272,9 @@ type httpConfig struct {
 	// key set and issued for this server's address. Tokens from any other
 	// issuer are answered with 401. Empty keeps the sign-in unchanged.
 	consoleIssuer string
+	// consoleURL is the console address, checked at startup. When set, the
+	// look preview also links to the project's Look tab. Empty adds no link.
+	consoleURL string
 	// consoleExchangeReady says the dashboard's session-key exchange accepts
 	// console tokens. It does not yet, so this stays false outside tests and a
 	// verified console token is refused with 503 rather than forwarded to an
@@ -500,7 +510,7 @@ func (c httpConfig) platformSurface(opts ...platform.Option) surface {
 			c.logf("platform client: %v", err)
 			return
 		}
-		tools.RegisterPlatform(server, client, g.allowWrites)
+		tools.RegisterPlatform(server, client, g.allowWrites, tools.WithConsoleURL(c.consoleURL))
 	}
 }
 
