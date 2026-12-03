@@ -23019,6 +23019,8 @@ paths:
       description: |-
         Sends a signed synthetic payload using the saved subscription configuration.
 
+        Test sends are limited per workspace to 10 per minute and 50 per hour, shared by all webhooks and API keys. Over the limit the API answers `429` with a `Retry-After` header holding the seconds until the next test send is allowed. Rejected sends are not delivered and do not count toward the limit.
+
         Required scope: `webhooks:write`
       parameters:
         - name: webhook_id
