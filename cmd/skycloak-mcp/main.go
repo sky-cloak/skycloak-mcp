@@ -30,6 +30,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -183,6 +184,7 @@ func runServer(ctx context.Context, args []string) {
 			dashboardURL:     authCfg.DashboardURL,
 			publicURL:        os.Getenv("SKYCLOAK_PUBLIC_URL"),
 			brokerURL:        os.Getenv("SKYCLOAK_BROKER_URL"),
+			brokerMode:       brokerModeFromEnv(os.Getenv),
 			consoleIssuer:    strings.TrimSpace(os.Getenv(envConsoleIssuer)),
 			consoleURL:       consoleAddr,
 			platformIssuer:   strings.TrimSpace(os.Getenv(envPlatformIssuer)),
@@ -267,6 +269,9 @@ type httpConfig struct {
 	// then be issued for this address and say which side they cover. Empty
 	// keeps the sign-in against issuer unchanged.
 	brokerURL string
+	// brokerMode, with brokerURL set, makes /mcp ask for the sides scope and serve
+	// each side of a broker token on its own. Off keeps the sign-in as it is.
+	brokerMode bool
 	// consoleIssuer, when set, replaces both of the above: it is the one
 	// authorization server the metadata names, and tokens must be signed by its
 	// key set and issued for this server's address. Tokens from any other
@@ -313,8 +318,14 @@ func (c httpConfig) logf(format string, args ...any) {
 // carries its own credential and is served the tools of its own grant, so any
 // replica serves any request.
 func newHTTPHandler(cfg httpConfig) http.Handler {
-	servers := newSurfaceCache(keyServerOptions, cfg.keySurface())
 	bridge := newOAuthBridge(cfg)
+	keyTools := cfg.keySurface()
+	servers := newSurfaceCache(keyServerOptions, func(server *mcp.Server, g grant) {
+		keyTools(server, g)
+		if g.project && bridge != nil && bridge.platformExchanger != nil {
+			server.AddReceivingMiddleware(renewOnRefusal(bridge.platformExchanger, g.subject, g.requestedWorkspace))
+		}
+	})
 
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		// The credential was resolved by the wrapper below, which is where a
@@ -327,7 +338,15 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 		if err != nil {
 			return nil
 		}
-		return servers.get(grantOf(resolved, httpAllowWrites(cfg.allowWrites, readonly)))
+		g := grantOf(resolved, httpAllowWrites(cfg.allowWrites, readonly))
+		if resolved.project {
+			// A role that only reads sees the read tools, and a refused key is
+			// renewed for this person and workspace.
+			g.allowWrites = g.allowWrites && !resolved.readOnly
+			g.subject = resolved.subject
+			g.requestedWorkspace, _ = workspaceParam(r) // validated before the handler runs
+		}
+		return servers.get(g)
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
 
 	authed := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -514,7 +533,14 @@ func (c httpConfig) platformSurface(opts ...platform.Option) surface {
 // Keycloak client or the other way round.
 func (c httpConfig) keySurface() surface {
 	platformTools := c.platformSurface()
+	signInTools := c.platformSurface(platform.WithSignIn())
 	return func(server *mcp.Server, g grant) {
+		if g.project {
+			// The project side of a broker sign-in: the same tools as the signed-in
+			// path, and never the Managed Keycloak client.
+			signInTools(server, g)
+			return
+		}
 		if strings.HasPrefix(g.apiKey, platform.KeyPrefix) {
 			platformTools(server, g)
 			return
@@ -527,7 +553,7 @@ func (c httpConfig) keySurface() surface {
 // keyServerOptions are what a grant's server starts with: a Platform key
 // gets none of the Managed Keycloak instructions or skills.
 func keyServerOptions(g grant) mcp.ServerOptions {
-	if strings.HasPrefix(g.apiKey, platform.KeyPrefix) {
+	if g.project || strings.HasPrefix(g.apiKey, platform.KeyPrefix) {
 		return mcp.ServerOptions{}
 	}
 	return *managedServerOptions(g.workspace)
@@ -606,6 +632,13 @@ func platformFromEnv(getenv func(string) string, userAgent string) (tools.Platfo
 	}
 	log.Printf("Platform tools enabled against %s", cfg.Endpoint)
 	return client, nil
+}
+
+// brokerModeFromEnv reads the broker mode setting. Anything but a true value
+// leaves it off.
+func brokerModeFromEnv(get func(string) string) bool {
+	on, _ := strconv.ParseBool(strings.TrimSpace(get(envBrokerMode)))
+	return on
 }
 
 func getenv(key, def string) string {
