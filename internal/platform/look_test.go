@@ -164,3 +164,68 @@ func TestRemoveLogoRefusal(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestBackgroundImageRoutes(t *testing.T) {
+	var sent []string
+	var ct string
+	var body []byte
+	base := "/v1/workspaces/" + wsID + "/projects/" + projID + "/branding/draft/background-image"
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x02\x00\x00\x00\x03\x08\x02\x00\x00\x00\x00\x00\x00\x00")
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		sent = append(sent, r.Method+" "+r.URL.Path)
+		switch r.Method {
+		case http.MethodPut:
+			ct = r.Header.Get("Content-Type")
+			body, _ = io.ReadAll(r.Body)
+			writeJSON(w, 200, `{"contentType":"image/png","width":2,"height":3,"size":33}`)
+		case http.MethodGet:
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png)
+		default:
+			w.WriteHeader(204)
+		}
+	})
+	img, err := c.UploadBackgroundImage(context.Background(), projID, "image/png", png)
+	if err != nil || img.ContentType != "image/png" || img.Width != 2 || img.Height != 3 || ct != "image/png" || string(body) != string(png) {
+		t.Fatalf("img=%+v ct=%q err=%v", img, ct, err)
+	}
+	if _, err := c.GetBackgroundImage(context.Background(), projID); err == nil {
+		t.Fatal("a file with no pixels data should not decode as a whole image")
+	}
+	if err := c.DeleteBackgroundImage(context.Background(), projID); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"PUT " + base, "GET " + base, "DELETE " + base}
+	if strings.Join(sent, "|") != strings.Join(want, "|") {
+		t.Fatalf("sent = %v", sent)
+	}
+}
+
+func TestBackgroundImageRefusals(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		switch r.Method {
+		case http.MethodPut:
+			writeProblem(w, 413, `{"code":"too_large","message":"The image is larger than 2 MB.","field":"backgroundImage"}`)
+		default:
+			writeProblem(w, 404, `{"code":"not_found","message":"The draft has no background image."}`)
+		}
+	})
+	_, err := c.UploadBackgroundImage(context.Background(), projID, "image/png", []byte("x"))
+	if e, ok := AsAPIError(err); !ok || e.StatusCode != 413 || e.Field != "backgroundImage" {
+		t.Fatalf("upload err = %v", err)
+	}
+	if _, err := c.GetBackgroundImage(context.Background(), projID); err == nil {
+		t.Fatal("missing image read without error")
+	}
+	if e, ok := AsAPIError(c.DeleteBackgroundImage(context.Background(), projID)); !ok || e.StatusCode != 404 {
+		t.Fatal("delete refusal not passed through")
+	}
+}

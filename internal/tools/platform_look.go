@@ -25,6 +25,9 @@ type LookAPI interface {
 	PublishLook(ctx context.Context, projectID string) (platform.Look, error)
 	RestorePreviousLook(ctx context.Context, projectID string) (platform.Look, error)
 	RemoveLogo(ctx context.Context, projectID string) (platform.Look, error)
+	UploadBackgroundImage(ctx context.Context, projectID, contentType string, data []byte) (platform.BackgroundImage, error)
+	GetBackgroundImage(ctx context.Context, projectID string) (platform.BackgroundImage, error)
+	DeleteBackgroundImage(ctx context.Context, projectID string) error
 }
 
 // notLive is said by every draft tool, so a model never reports a draft change as live.
@@ -52,6 +55,12 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List look presets"},
 	}, listLookPresetsHandler(api))
 
+	addTool(s, &mcp.Tool{
+		Name:        "skycloak_get_look_background_image",
+		Description: "Read the background image of a project's look draft, which is the live one until the draft sets another: its type, size and dimensions. A draft with no image answers not found. The split and full layouts show it on the hosted sign-in pages once the draft is published.",
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get look background image"},
+	}, getBackgroundImageHandler(api))
+
 	if !allowWrites {
 		return
 	}
@@ -62,6 +71,16 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 			"The logo is not part of the draft and cannot be changed here. " + notLive,
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), IdempotentHint: true, Title: "Save look draft"},
 	}, saveLookDraftHandler(api))
+	addTool(s, &mcp.Tool{
+		Name:        "skycloak_upload_look_background_image",
+		Description: "Set the background image of a project's look draft from base64 bytes of a PNG or JPEG of at most 2 MB, replacing the draft's image. The file must really be of that type. The split and full layouts show it, and publishing either layout needs one. " + notLive,
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), IdempotentHint: true, Title: "Upload look background image"},
+	}, uploadBackgroundImageHandler(api))
+	addTool(s, &mcp.Tool{
+		Name:        "skycloak_delete_look_background_image",
+		Description: "Take the background image out of a project's look draft, so publishing the draft removes the live image too. A draft with no image is left as it is. " + notLive,
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(true), IdempotentHint: true, Title: "Delete look background image"},
+	}, deleteBackgroundImageHandler(api))
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_revert_look_field",
 		Description: "Set one field of a project's look draft back to its live value. " + notLive,
