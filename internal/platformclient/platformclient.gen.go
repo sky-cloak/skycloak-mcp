@@ -29,6 +29,24 @@ const (
 	AppProtocolSaml AppProtocol = "saml"
 )
 
+// Defines values for BackgroundImageReadNotSetUpErrorCode.
+const (
+	BackgroundImageReadNotSetUpErrorCodeLogoStorageNotSetUp BackgroundImageReadNotSetUpErrorCode = "logo_storage_not_set_up"
+)
+
+// Defines values for BackgroundImageUnavailableErrorCode.
+const (
+	BackgroundImageUnavailableErrorCodeBackgroundUploadBusy   BackgroundImageUnavailableErrorCode = "background_upload_busy"
+	BackgroundImageUnavailableErrorCodeLogoStorageUnavailable BackgroundImageUnavailableErrorCode = "logo_storage_unavailable"
+	BackgroundImageUnavailableErrorCodeNotAvailableYet        BackgroundImageUnavailableErrorCode = "not_available_yet"
+)
+
+// Defines values for BrandingBackgroundImageContentType.
+const (
+	BrandingBackgroundImageContentTypeImagejpeg BrandingBackgroundImageContentType = "image/jpeg"
+	BrandingBackgroundImageContentTypeImagepng  BrandingBackgroundImageContentType = "image/png"
+)
+
 // Defines values for BrandingCorners.
 const (
 	BrandingCornersPill    BrandingCorners = "pill"
@@ -73,9 +91,10 @@ const (
 
 // Defines values for BrokerProviderType.
 const (
-	BrokerProviderTypeGithub BrokerProviderType = "github"
-	BrokerProviderTypeGoogle BrokerProviderType = "google"
-	BrokerProviderTypeOidc   BrokerProviderType = "oidc"
+	BrokerProviderTypeGithub    BrokerProviderType = "github"
+	BrokerProviderTypeGoogle    BrokerProviderType = "google"
+	BrokerProviderTypeMicrosoft BrokerProviderType = "microsoft"
+	BrokerProviderTypeOidc      BrokerProviderType = "oidc"
 )
 
 // Defines values for ClientType.
@@ -108,6 +127,11 @@ const (
 	GrantTypeRefreshToken      GrantType = "refresh_token"
 )
 
+// Defines values for LogoStorageNotSetUpErrorCode.
+const (
+	LogoStorageNotSetUpErrorCodeLogoStorageNotSetUp LogoStorageNotSetUpErrorCode = "logo_storage_not_set_up"
+)
+
 // Defines values for PreviewScheme.
 const (
 	PreviewSchemeDark  PreviewScheme = "dark"
@@ -116,13 +140,16 @@ const (
 
 // Defines values for PreviewTarget.
 const (
-	PreviewTargetEmailCode     PreviewTarget = "email_code"
-	PreviewTargetEmailInvite   PreviewTarget = "email_invite"
-	PreviewTargetEmailReset    PreviewTarget = "email_reset"
-	PreviewTargetPage          PreviewTarget = "page"
-	PreviewTargetPasswordReset PreviewTarget = "password_reset"
-	PreviewTargetSignUp        PreviewTarget = "sign_up"
-	PreviewTargetTwoStepCode   PreviewTarget = "two_step_code"
+	PreviewTargetAcceptInvitation PreviewTarget = "accept_invitation"
+	PreviewTargetCard             PreviewTarget = "card"
+	PreviewTargetConsent          PreviewTarget = "consent"
+	PreviewTargetEmailCode        PreviewTarget = "email_code"
+	PreviewTargetEmailInvite      PreviewTarget = "email_invite"
+	PreviewTargetEmailReset       PreviewTarget = "email_reset"
+	PreviewTargetPage             PreviewTarget = "page"
+	PreviewTargetPasswordReset    PreviewTarget = "password_reset"
+	PreviewTargetSignUp           PreviewTarget = "sign_up"
+	PreviewTargetTwoStepCode      PreviewTarget = "two_step_code"
 )
 
 // Defines values for ProjectState.
@@ -166,9 +193,13 @@ const (
 	WorkspaceStatusSuspended WorkspaceStatus = "suspended"
 )
 
-// AcrNames What a project calls its three assurance levels in the `acr` claim of its tokens, from the lowest
+// AcrNames What a project calls its four assurance levels in the `acr` claim of its tokens, from the lowest
 // level to the highest. A name is 1 to 255 characters with no space, and no two levels share one.
 type AcrNames struct {
+	// Federated The level reached by signing in through a provider, such as Google, with no password.
+	// `federated` by default. Left out, the project keeps its name.
+	Federated *string `json:"federated,omitempty"`
+
 	// Mfa The level reached with a second factor. `mfa` by default.
 	Mfa string `json:"mfa"`
 
@@ -437,6 +468,65 @@ type AppWithSecret struct {
 	RequirePar *bool `json:"requirePar,omitempty"`
 }
 
+// BackgroundImageReadNotSetUpError The project's region has no logo storage to read the image from. Nothing is changed.
+type BackgroundImageReadNotSetUpError struct {
+	// Code Reading does not work until the region is set up.
+	Code BackgroundImageReadNotSetUpErrorCode `json:"code"`
+
+	// Detail A sentence for people, which may change; the same as `message`.
+	Detail string `json:"detail"`
+
+	// Field The field of the request that was refused, as the API names it, for example `primaryColor`
+	// or `links[2].url`; absent when the error is not about one field.
+	Field *string `json:"field,omitempty"`
+
+	// Message A sentence for people, which may change.
+	Message string `json:"message"`
+
+	// Status The HTTP status.
+	Status int32 `json:"status"`
+
+	// Title The HTTP status's phrase, for example `Bad Request`.
+	Title string `json:"title"`
+
+	// Type `about:blank`: `code` gives the reason and `title` is the status's own phrase.
+	Type string `json:"type"`
+}
+
+// BackgroundImageReadNotSetUpErrorCode Reading does not work until the region is set up.
+type BackgroundImageReadNotSetUpErrorCode string
+
+// BackgroundImageUnavailableError The upload could not be stored right now. The draft's image is unchanged and the same upload can be
+// sent again. The code says which: `logo_storage_unavailable` (the storage did not answer in time),
+// `background_upload_busy` (the project was busy on every attempt) or `not_available_yet` (the
+// project's region cannot be reached).
+type BackgroundImageUnavailableError struct {
+	// Code Why the upload was not stored; the same upload can be sent again.
+	Code BackgroundImageUnavailableErrorCode `json:"code"`
+
+	// Detail A sentence for people, which may change; the same as `message`.
+	Detail string `json:"detail"`
+
+	// Field The field of the request that was refused, as the API names it, for example `primaryColor`
+	// or `links[2].url`; absent when the error is not about one field.
+	Field *string `json:"field,omitempty"`
+
+	// Message A sentence for people, which may change.
+	Message string `json:"message"`
+
+	// Status The HTTP status.
+	Status int32 `json:"status"`
+
+	// Title The HTTP status's phrase, for example `Bad Request`.
+	Title string `json:"title"`
+
+	// Type `about:blank`: `code` gives the reason and `title` is the status's own phrase.
+	Type string `json:"type"`
+}
+
+// BackgroundImageUnavailableErrorCode Why the upload was not stored; the same upload can be sent again.
+type BackgroundImageUnavailableErrorCode string
+
 // Branding How a project's hosted sign-in page and its code, reset and invite emails look. A project has
 // one live branding, which a replacement or a published draft sets and the page and the emails show
 // from then on, and may have a draft beside it that shows nowhere until published. A
@@ -451,6 +541,23 @@ type Branding struct {
 	// Corners `rounded` by default. Left out of a replacement, it is the default.
 	Corners BrandingCorners `json:"corners"`
 
+	// DarkPageLogoContrast The contrast of the logo the dark sign-in page shows against the dark page color: the dark
+	// logo when the project has one, the logo otherwise. The logo's main colors are worked out from
+	// the pixels that show of a PNG or JPEG, and from the fill and stroke colors of an SVG, and the
+	// one that reads worst sets `ratio`, which passes at 3, the least the parts of an interface
+	// need. It has `dark` in `mode`, `logo` in `foreground` and `page` in `background`, and is
+	// `null` or absent when the project has no logo or the logo's colors cannot be worked out. On a
+	// draft it is read on the draft's own colors.
+	DarkPageLogoContrast nullable.Nullable[BrandingContrast] `json:"darkPageLogoContrast,omitempty"`
+
+	// FaviconDarkUrl The project's favicon for dark mode, served on its own sign-in address, or `null` when it is not set.
+	// Only its upload and removal set it, and a replacement of the branding keeps it.
+	FaviconDarkUrl nullable.Nullable[string] `json:"faviconDarkUrl,omitempty"`
+
+	// FaviconUrl The project's favicon for light mode, served on its own sign-in address, or `null` when it is not set.
+	// Only its upload and removal set it, and a replacement of the branding keeps it.
+	FaviconUrl nullable.Nullable[string] `json:"faviconUrl,omitempty"`
+
 	// Font `system` by default.
 	Font Font `json:"font"`
 
@@ -459,6 +566,19 @@ type Branding struct {
 
 	// Links The links shown at the foot of the page and the emails, at most five; none by default.
 	Links []BrandingLink `json:"links"`
+
+	// LogoDarkUrl The address the project's uploaded dark logo is served on, on the project's own sign-in address,
+	// or `null` when it has none. Only the dark logo upload and removal set it, and a replacement of the branding
+	// keeps it.
+	LogoDarkUrl nullable.Nullable[string] `json:"logoDarkUrl,omitempty"`
+
+	// LogoIconDarkUrl The project's logo icon for dark mode, served on its own sign-in address, or `null` when it is not set.
+	// Only its upload and removal set it, and a replacement of the branding keeps it.
+	LogoIconDarkUrl nullable.Nullable[string] `json:"logoIconDarkUrl,omitempty"`
+
+	// LogoIconUrl The project's logo icon for light mode, served on its own sign-in address, or `null` when it is not set.
+	// Only its upload and removal set it, and a replacement of the branding keeps it.
+	LogoIconUrl nullable.Nullable[string] `json:"logoIconUrl,omitempty"`
 
 	// LogoUrl The address the project's uploaded logo is served on, on the project's own sign-in address;
 	// absent when it has none. Only the logo upload sets it, and a replacement of the branding
@@ -476,6 +596,24 @@ type Branding struct {
 	TextColor string     `json:"textColor"`
 	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 }
+
+// BrandingBackgroundImage A project's draft background image, as stored.
+type BrandingBackgroundImage struct {
+	// ContentType `image/png` or `image/jpeg`, the type the file really has.
+	ContentType BrandingBackgroundImageContentType `json:"contentType"`
+
+	// Height The image's height in pixels.
+	Height int32 `json:"height"`
+
+	// Size The file's size in bytes, at most 2 MB.
+	Size int32 `json:"size"`
+
+	// Width The image's width in pixels.
+	Width int32 `json:"width"`
+}
+
+// BrandingBackgroundImageContentType `image/png` or `image/jpeg`, the type the file really has.
+type BrandingBackgroundImageContentType string
 
 // BrandingChange One field in which the draft differs from the live look.
 type BrandingChange struct {
@@ -501,10 +639,10 @@ type BrandingContrast struct {
 	// Background What it is read on: `page`, `card`, `button` or `hover`.
 	Background string `json:"background"`
 
-	// Foreground The color read: `text`, `link`, `focus`, or `buttonText`, the white or black on a button.
+	// Foreground The color read: `text`, `link`, `focus`, `logo`, or `buttonText`, the white or black on a button.
 	Foreground string `json:"foreground"`
 
-	// Minimum The ratio WCAG 2.1 level AA asks for this pair: 4.5, or 3 for the focus ring.
+	// Minimum The ratio WCAG 2.1 level AA asks for this pair: 4.5, or 3 for the focus ring and the logo.
 	Minimum float32 `json:"minimum"`
 
 	// Mode The mode of a palette.
@@ -634,12 +772,18 @@ type BrandingPreset struct {
 	// BackgroundColor The page's background color; the default one when the preset derives it.
 	BackgroundColor string `json:"backgroundColor"`
 
+	// Dark The colors a sign-in page shows in dark mode with the preset applied.
+	Dark BrandingPaletteColors `json:"dark"`
+
 	// Font The typeface of a project's hosted pages and emails. Each is bundled with the sign-in engine,
 	// so the hosted page loads no font from another origin.
 	Font Font `json:"font"`
 
 	// Id The preset's name in calls: `classic`, `ink`, `paper`, `lagoon` or `bloom`.
 	Id BrandingPresetId `json:"id"`
+
+	// Light The colors a sign-in page shows in light mode with the preset applied.
+	Light BrandingPaletteColors `json:"light"`
 
 	// Name The preset's name for people to read.
 	Name string `json:"name"`
@@ -688,8 +832,8 @@ type BrandingRevert struct {
 
 // BrokerProvider A sign-in provider a project's sign-in can send people to. An `oidc` provider finds its
 // endpoints from the issuer's discovery document, so the issuer must serve one over HTTPS. A
-// `google` or `github` provider needs only an OAuth ID and a client secret: the issuer and
-// endpoints are fixed, and a project holds at most one provider of each. A `google`
+// `google` or `github` provider needs only an OAuth ID and a client secret: the
+// issuer and endpoints are fixed, and a project holds at most one provider of each. A `google` or `github`
 // provider of a development project may use Skycloak dev keys instead of its own OAuth ID and
 // client secret.
 type BrokerProvider struct {
@@ -700,6 +844,15 @@ type BrokerProvider struct {
 	// DevKeys Whether the provider signs people in with Skycloak dev keys instead of the project's own OAuth
 	// ID and client secret.
 	DevKeys *bool `json:"devKeys,omitempty"`
+
+	// DirectoryId Only for a `microsoft` provider limited to one directory: the ID of that directory. Left out,
+	// people of every organization may sign in.
+	DirectoryId *string `json:"directoryId,omitempty"`
+
+	// Enabled Whether sign-in offers the provider. A provider is added enabled; a disabled one keeps its keys
+	// and the record of the people who signed in through it, and is not offered until it is enabled
+	// again.
+	Enabled *bool `json:"enabled,omitempty"`
 	Id      *Id   `json:"id,omitempty"`
 
 	// Issuer The provider's issuer: an `https` address, fixed for a `google` or `github` provider.
@@ -722,27 +875,34 @@ type BrokerProvider struct {
 }
 
 // BrokerProviderCreate What a project sends to add a provider. Without a `type` the provider is `oidc`, and it needs
-// a name and an issuer. A `google` or `github` provider sends an OAuth ID and a client secret
-// only; sending an issuer is refused, and a project holds at most one provider of each. A `google`
-// provider of a development project may send `devKeys` instead of an OAuth ID and a client
-// secret.
+// a name and an issuer. A `google`, `microsoft` or `github` provider sends an OAuth ID and a
+// client secret only; sending an issuer is refused, and a project holds at most one provider
+// of each. A `google` or `github` provider of a development project may send `devKeys` instead of an OAuth ID
+// and a client secret.
 type BrokerProviderCreate struct {
 	// ClientSecret The client secret the project holds at the provider. It is kept sealed and never answered.
-	// Required unless `devKeys` is true, and then left out.
+	// Required unless `devKeys` is true, and then left out. For an `apple` provider it is the app's
+	// signing key as JSON with `team_id` and `key_id` (ten letters and digits each) and `private_key`
+	// (the PEM text of the `.p8` file, a P-256 key), checked when it is sent.
 	ClientSecret *string `json:"clientSecret,omitempty"`
 
 	// DevKeys Sign people in with Skycloak dev keys instead of the project's own OAuth ID and client secret.
-	// Only a `google` provider of a development project may, and it sends no `oauthId` and no
+	// Only a `google` or `github` provider of a development project may, and it sends no `oauthId` and no
 	// `clientSecret`. Dev keys are for testing: a project that is not a development project signs in
 	// with its own keys.
 	DevKeys *bool `json:"devKeys,omitempty"`
 
+	// DirectoryId Only for a `microsoft` provider: the ID of the one Microsoft directory whose people may sign
+	// in. Left out, people of every organization may. A value that is not a directory ID, or sent
+	// on another type, answers 400.
+	DirectoryId *string `json:"directoryId,omitempty"`
+
 	// Issuer The provider's issuer: an `https` address without a query or fragment, at most 2048
-	// characters. Required for an `oidc` provider and left out on a `google` or `github` one.
+	// characters. Required for an `oidc` provider and left out on a preset one.
 	Issuer *string `json:"issuer,omitempty"`
 
 	// Name A name for the provider, 1 to 100 characters, for the project's admins. Required for an
-	// `oidc` provider; left out on a `google` or `github` provider, it is `Google` or `GitHub`.
+	// `oidc` provider; left out on a preset provider, it is `Google`, `Microsoft` or `GitHub`.
 	Name *string `json:"name,omitempty"`
 
 	// OauthId The OAuth ID the project holds at the provider, 1 to 512 characters. Required unless `devKeys`
@@ -816,6 +976,34 @@ type GrantType string
 // Id A resource's identifier, assigned by the platform.
 type Id = openapi_types.UUID
 
+// LogoStorageNotSetUpError The project's region has no logo storage to keep the file in. Nothing was saved.
+type LogoStorageNotSetUpError struct {
+	// Code Sending again does not help until the region is set up.
+	Code LogoStorageNotSetUpErrorCode `json:"code"`
+
+	// Detail A sentence for people, which may change; the same as `message`.
+	Detail string `json:"detail"`
+
+	// Field The field of the request that was refused, as the API names it, for example `primaryColor`
+	// or `links[2].url`; absent when the error is not about one field.
+	Field *string `json:"field,omitempty"`
+
+	// Message A sentence for people, which may change.
+	Message string `json:"message"`
+
+	// Status The HTTP status.
+	Status int32 `json:"status"`
+
+	// Title The HTTP status's phrase, for example `Bad Request`.
+	Title string `json:"title"`
+
+	// Type `about:blank`: `code` gives the reason and `title` is the status's own phrase.
+	Type string `json:"type"`
+}
+
+// LogoStorageNotSetUpErrorCode Sending again does not help until the region is set up.
+type LogoStorageNotSetUpErrorCode string
+
 // PreviewScheme The color scheme a preview is drawn in.
 type PreviewScheme string
 
@@ -859,6 +1047,11 @@ type Project struct {
 	// until it is restored or purged.
 	State       *ProjectState `json:"state,omitempty"`
 	WorkspaceId *Id           `json:"workspaceId,omitempty"`
+}
+
+// ProjectBrandingBackgroundImageUpload503Error defines model for ProjectBrandingBackgroundImageUpload503Error.
+type ProjectBrandingBackgroundImageUpload503Error struct {
+	union json.RawMessage
 }
 
 // ProjectPage A page of a list. Pass `nextCursor` back as `cursor` to read the next page.
@@ -936,8 +1129,9 @@ type Settings struct {
 	// AccessTokenLifetime Seconds an access token is accepted: 60 to 3600, 300 by default.
 	AccessTokenLifetime int32 `json:"accessTokenLifetime"`
 
-	// AcrNames The names of the three assurance levels in the `acr` claim. A replacement may leave it out to
-	// keep the project's names as they are; when it sends it, it sends all three. An empty name, one
+	// AcrNames The names of the four assurance levels in the `acr` claim. A replacement may leave it out to
+	// keep the project's names as they are; when it sends it, it sends the password, mfa and passkey
+	// names, and the federated one if it changes. An empty name, one
 	// with a space, one over 255 characters, or one another level has answers 400 naming the field.
 	AcrNames *AcrNames `json:"acrNames,omitempty"`
 
@@ -1001,8 +1195,9 @@ type SettingsUpdate struct {
 	// AccessTokenLifetime Seconds an access token is accepted: 60 to 3600, 300 by default.
 	AccessTokenLifetime int32 `json:"accessTokenLifetime"`
 
-	// AcrNames The names of the three assurance levels in the `acr` claim. A replacement may leave it out to
-	// keep the project's names as they are; when it sends it, it sends all three. An empty name, one
+	// AcrNames The names of the four assurance levels in the `acr` claim. A replacement may leave it out to
+	// keep the project's names as they are; when it sends it, it sends the password, mfa and passkey
+	// names, and the federated one if it changes. An empty name, one
 	// with a space, one over 255 characters, or one another level has answers 400 naming the field.
 	AcrNames *AcrNames `json:"acrNames,omitempty"`
 
@@ -1205,6 +1400,68 @@ type ProjectBrokerSettingSetJSONRequestBody = BrokerSetting
 
 // ProjectSettingsUpdateJSONRequestBody defines body for ProjectSettingsUpdate for application/json ContentType.
 type ProjectSettingsUpdateJSONRequestBody = SettingsUpdate
+
+// AsLogoStorageNotSetUpError returns the union data inside the ProjectBrandingBackgroundImageUpload503Error as a LogoStorageNotSetUpError
+func (t ProjectBrandingBackgroundImageUpload503Error) AsLogoStorageNotSetUpError() (LogoStorageNotSetUpError, error) {
+	var body LogoStorageNotSetUpError
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromLogoStorageNotSetUpError overwrites any union data inside the ProjectBrandingBackgroundImageUpload503Error as the provided LogoStorageNotSetUpError
+func (t *ProjectBrandingBackgroundImageUpload503Error) FromLogoStorageNotSetUpError(v LogoStorageNotSetUpError) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeLogoStorageNotSetUpError performs a merge with any union data inside the ProjectBrandingBackgroundImageUpload503Error, using the provided LogoStorageNotSetUpError
+func (t *ProjectBrandingBackgroundImageUpload503Error) MergeLogoStorageNotSetUpError(v LogoStorageNotSetUpError) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBackgroundImageUnavailableError returns the union data inside the ProjectBrandingBackgroundImageUpload503Error as a BackgroundImageUnavailableError
+func (t ProjectBrandingBackgroundImageUpload503Error) AsBackgroundImageUnavailableError() (BackgroundImageUnavailableError, error) {
+	var body BackgroundImageUnavailableError
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBackgroundImageUnavailableError overwrites any union data inside the ProjectBrandingBackgroundImageUpload503Error as the provided BackgroundImageUnavailableError
+func (t *ProjectBrandingBackgroundImageUpload503Error) FromBackgroundImageUnavailableError(v BackgroundImageUnavailableError) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBackgroundImageUnavailableError performs a merge with any union data inside the ProjectBrandingBackgroundImageUpload503Error, using the provided BackgroundImageUnavailableError
+func (t *ProjectBrandingBackgroundImageUpload503Error) MergeBackgroundImageUnavailableError(v BackgroundImageUnavailableError) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ProjectBrandingBackgroundImageUpload503Error) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ProjectBrandingBackgroundImageUpload503Error) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
 
 // AsSamlFieldAttribute returns the union data inside the SamlAttribute as a SamlFieldAttribute
 func (t SamlAttribute) AsSamlFieldAttribute() (SamlFieldAttribute, error) {
@@ -1449,6 +1706,15 @@ type ClientInterface interface {
 
 	ProjectBrandingDraftSave(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftSaveJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ProjectBrandingBackgroundImageDelete request
+	ProjectBrandingBackgroundImageDelete(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingBackgroundImageRead request
+	ProjectBrandingBackgroundImageRead(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingBackgroundImageUploadWithBody request with any body
+	ProjectBrandingBackgroundImageUploadWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ProjectBrandingChangesList request
 	ProjectBrandingChangesList(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1457,8 +1723,41 @@ type ClientInterface interface {
 
 	ProjectBrandingDraftRevert(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftRevertJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ProjectBrandingDeleteFavicon request
+	ProjectBrandingDeleteFavicon(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingUploadFaviconWithBody request with any body
+	ProjectBrandingUploadFaviconWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingDeleteFaviconDark request
+	ProjectBrandingDeleteFaviconDark(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingUploadFaviconDarkWithBody request with any body
+	ProjectBrandingUploadFaviconDarkWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ProjectBrandingDeleteLogo request
 	ProjectBrandingDeleteLogo(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingUploadLogoWithBody request with any body
+	ProjectBrandingUploadLogoWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingDeleteLogoDark request
+	ProjectBrandingDeleteLogoDark(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingUploadLogoDarkWithBody request with any body
+	ProjectBrandingUploadLogoDarkWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingDeleteLogoIcon request
+	ProjectBrandingDeleteLogoIcon(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingUploadLogoIconWithBody request with any body
+	ProjectBrandingUploadLogoIconWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingDeleteLogoIconDark request
+	ProjectBrandingDeleteLogoIconDark(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingUploadLogoIconDarkWithBody request with any body
+	ProjectBrandingUploadLogoIconDarkWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ProjectBrandingPresetsList request
 	ProjectBrandingPresetsList(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1711,6 +2010,42 @@ func (c *Client) ProjectBrandingDraftSave(ctx context.Context, workspaceId Id, p
 	return c.Client.Do(req)
 }
 
+func (c *Client) ProjectBrandingBackgroundImageDelete(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingBackgroundImageDeleteRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingBackgroundImageRead(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingBackgroundImageReadRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingBackgroundImageUploadWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingBackgroundImageUploadRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ProjectBrandingChangesList(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewProjectBrandingChangesListRequest(c.Server, workspaceId, projectId)
 	if err != nil {
@@ -1747,8 +2082,140 @@ func (c *Client) ProjectBrandingDraftRevert(ctx context.Context, workspaceId Id,
 	return c.Client.Do(req)
 }
 
+func (c *Client) ProjectBrandingDeleteFavicon(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingDeleteFaviconRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingUploadFaviconWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingUploadFaviconRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingDeleteFaviconDark(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingDeleteFaviconDarkRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingUploadFaviconDarkWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingUploadFaviconDarkRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ProjectBrandingDeleteLogo(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewProjectBrandingDeleteLogoRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingUploadLogoWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingUploadLogoRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingDeleteLogoDark(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingDeleteLogoDarkRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingUploadLogoDarkWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingUploadLogoDarkRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingDeleteLogoIcon(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingDeleteLogoIconRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingUploadLogoIconWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingUploadLogoIconRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingDeleteLogoIconDark(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingDeleteLogoIconDarkRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingUploadLogoIconDarkWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingUploadLogoIconDarkRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2645,6 +3112,131 @@ func NewProjectBrandingDraftSaveRequestWithBody(server string, workspaceId Id, p
 	return req, nil
 }
 
+// NewProjectBrandingBackgroundImageDeleteRequest generates requests for ProjectBrandingBackgroundImageDelete
+func NewProjectBrandingBackgroundImageDeleteRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/draft/background-image", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewProjectBrandingBackgroundImageReadRequest generates requests for ProjectBrandingBackgroundImageRead
+func NewProjectBrandingBackgroundImageReadRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/draft/background-image", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewProjectBrandingBackgroundImageUploadRequestWithBody generates requests for ProjectBrandingBackgroundImageUpload with any type of body
+func NewProjectBrandingBackgroundImageUploadRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/draft/background-image", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewProjectBrandingChangesListRequest generates requests for ProjectBrandingChangesList
 func NewProjectBrandingChangesListRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
 	var err error
@@ -2740,6 +3332,174 @@ func NewProjectBrandingDraftRevertRequestWithBody(server string, workspaceId Id,
 	return req, nil
 }
 
+// NewProjectBrandingDeleteFaviconRequest generates requests for ProjectBrandingDeleteFavicon
+func NewProjectBrandingDeleteFaviconRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/favicon", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewProjectBrandingUploadFaviconRequestWithBody generates requests for ProjectBrandingUploadFavicon with any type of body
+func NewProjectBrandingUploadFaviconRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/favicon", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectBrandingDeleteFaviconDarkRequest generates requests for ProjectBrandingDeleteFaviconDark
+func NewProjectBrandingDeleteFaviconDarkRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/favicon-dark", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewProjectBrandingUploadFaviconDarkRequestWithBody generates requests for ProjectBrandingUploadFaviconDark with any type of body
+func NewProjectBrandingUploadFaviconDarkRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/favicon-dark", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewProjectBrandingDeleteLogoRequest generates requests for ProjectBrandingDeleteLogo
 func NewProjectBrandingDeleteLogoRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
 	var err error
@@ -2777,6 +3537,301 @@ func NewProjectBrandingDeleteLogoRequest(server string, workspaceId Id, projectI
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewProjectBrandingUploadLogoRequestWithBody generates requests for ProjectBrandingUploadLogo with any type of body
+func NewProjectBrandingUploadLogoRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/logo", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectBrandingDeleteLogoDarkRequest generates requests for ProjectBrandingDeleteLogoDark
+func NewProjectBrandingDeleteLogoDarkRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/logo-dark", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewProjectBrandingUploadLogoDarkRequestWithBody generates requests for ProjectBrandingUploadLogoDark with any type of body
+func NewProjectBrandingUploadLogoDarkRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/logo-dark", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectBrandingDeleteLogoIconRequest generates requests for ProjectBrandingDeleteLogoIcon
+func NewProjectBrandingDeleteLogoIconRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/logo-icon", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewProjectBrandingUploadLogoIconRequestWithBody generates requests for ProjectBrandingUploadLogoIcon with any type of body
+func NewProjectBrandingUploadLogoIconRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/logo-icon", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectBrandingDeleteLogoIconDarkRequest generates requests for ProjectBrandingDeleteLogoIconDark
+func NewProjectBrandingDeleteLogoIconDarkRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/logo-icon-dark", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewProjectBrandingUploadLogoIconDarkRequestWithBody generates requests for ProjectBrandingUploadLogoIconDark with any type of body
+func NewProjectBrandingUploadLogoIconDarkRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/logo-icon-dark", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -3472,6 +4527,15 @@ type ClientWithResponsesInterface interface {
 
 	ProjectBrandingDraftSaveWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftSaveJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftSaveResponse, error)
 
+	// ProjectBrandingBackgroundImageDeleteWithResponse request
+	ProjectBrandingBackgroundImageDeleteWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingBackgroundImageDeleteResponse, error)
+
+	// ProjectBrandingBackgroundImageReadWithResponse request
+	ProjectBrandingBackgroundImageReadWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingBackgroundImageReadResponse, error)
+
+	// ProjectBrandingBackgroundImageUploadWithBodyWithResponse request with any body
+	ProjectBrandingBackgroundImageUploadWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingBackgroundImageUploadResponse, error)
+
 	// ProjectBrandingChangesListWithResponse request
 	ProjectBrandingChangesListWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingChangesListResponse, error)
 
@@ -3480,8 +4544,41 @@ type ClientWithResponsesInterface interface {
 
 	ProjectBrandingDraftRevertWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingDraftRevertJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingDraftRevertResponse, error)
 
+	// ProjectBrandingDeleteFaviconWithResponse request
+	ProjectBrandingDeleteFaviconWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDeleteFaviconResponse, error)
+
+	// ProjectBrandingUploadFaviconWithBodyWithResponse request with any body
+	ProjectBrandingUploadFaviconWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUploadFaviconResponse, error)
+
+	// ProjectBrandingDeleteFaviconDarkWithResponse request
+	ProjectBrandingDeleteFaviconDarkWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDeleteFaviconDarkResponse, error)
+
+	// ProjectBrandingUploadFaviconDarkWithBodyWithResponse request with any body
+	ProjectBrandingUploadFaviconDarkWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUploadFaviconDarkResponse, error)
+
 	// ProjectBrandingDeleteLogoWithResponse request
 	ProjectBrandingDeleteLogoWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDeleteLogoResponse, error)
+
+	// ProjectBrandingUploadLogoWithBodyWithResponse request with any body
+	ProjectBrandingUploadLogoWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUploadLogoResponse, error)
+
+	// ProjectBrandingDeleteLogoDarkWithResponse request
+	ProjectBrandingDeleteLogoDarkWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDeleteLogoDarkResponse, error)
+
+	// ProjectBrandingUploadLogoDarkWithBodyWithResponse request with any body
+	ProjectBrandingUploadLogoDarkWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUploadLogoDarkResponse, error)
+
+	// ProjectBrandingDeleteLogoIconWithResponse request
+	ProjectBrandingDeleteLogoIconWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDeleteLogoIconResponse, error)
+
+	// ProjectBrandingUploadLogoIconWithBodyWithResponse request with any body
+	ProjectBrandingUploadLogoIconWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUploadLogoIconResponse, error)
+
+	// ProjectBrandingDeleteLogoIconDarkWithResponse request
+	ProjectBrandingDeleteLogoIconDarkWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDeleteLogoIconDarkResponse, error)
+
+	// ProjectBrandingUploadLogoIconDarkWithBodyWithResponse request with any body
+	ProjectBrandingUploadLogoIconDarkWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUploadLogoIconDarkResponse, error)
 
 	// ProjectBrandingPresetsListWithResponse request
 	ProjectBrandingPresetsListWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingPresetsListResponse, error)
@@ -3857,6 +4954,88 @@ func (r ProjectBrandingDraftSaveResponse) StatusCode() int {
 	return 0
 }
 
+type ProjectBrandingBackgroundImageDeleteResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingBackgroundImageDeleteResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingBackgroundImageDeleteResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingBackgroundImageReadResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+	ApplicationproblemJSON503 *BackgroundImageReadNotSetUpError
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingBackgroundImageReadResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingBackgroundImageReadResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingBackgroundImageUploadResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *BrandingBackgroundImage
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON413 *Error
+	ApplicationproblemJSON429 *Error
+	ApplicationproblemJSON503 *ProjectBrandingBackgroundImageUpload503Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingBackgroundImageUploadResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingBackgroundImageUploadResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ProjectBrandingChangesListResponse struct {
 	Body                      []byte
 	HTTPResponse              *http.Response
@@ -3911,6 +5090,118 @@ func (r ProjectBrandingDraftRevertResponse) StatusCode() int {
 	return 0
 }
 
+type ProjectBrandingDeleteFaviconResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingDeleteFaviconResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingDeleteFaviconResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingUploadFaviconResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON413 *Error
+	ApplicationproblemJSON429 *Error
+	ApplicationproblemJSON503 *LogoStorageNotSetUpError
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingUploadFaviconResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingUploadFaviconResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingDeleteFaviconDarkResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingDeleteFaviconDarkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingDeleteFaviconDarkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingUploadFaviconDarkResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON413 *Error
+	ApplicationproblemJSON429 *Error
+	ApplicationproblemJSON503 *LogoStorageNotSetUpError
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingUploadFaviconDarkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingUploadFaviconDarkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ProjectBrandingDeleteLogoResponse struct {
 	Body                      []byte
 	HTTPResponse              *http.Response
@@ -3932,6 +5223,203 @@ func (r ProjectBrandingDeleteLogoResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r ProjectBrandingDeleteLogoResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingUploadLogoResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON413 *Error
+	ApplicationproblemJSON429 *Error
+	ApplicationproblemJSON503 *LogoStorageNotSetUpError
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingUploadLogoResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingUploadLogoResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingDeleteLogoDarkResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingDeleteLogoDarkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingDeleteLogoDarkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingUploadLogoDarkResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON413 *Error
+	ApplicationproblemJSON429 *Error
+	ApplicationproblemJSON503 *LogoStorageNotSetUpError
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingUploadLogoDarkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingUploadLogoDarkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingDeleteLogoIconResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingDeleteLogoIconResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingDeleteLogoIconResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingUploadLogoIconResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON413 *Error
+	ApplicationproblemJSON429 *Error
+	ApplicationproblemJSON503 *LogoStorageNotSetUpError
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingUploadLogoIconResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingUploadLogoIconResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingDeleteLogoIconDarkResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingDeleteLogoIconDarkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingDeleteLogoIconDarkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectBrandingUploadLogoIconDarkResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Branding
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON413 *Error
+	ApplicationproblemJSON429 *Error
+	ApplicationproblemJSON503 *LogoStorageNotSetUpError
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingUploadLogoIconDarkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingUploadLogoIconDarkResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -4412,6 +5900,33 @@ func (c *ClientWithResponses) ProjectBrandingDraftSaveWithResponse(ctx context.C
 	return ParseProjectBrandingDraftSaveResponse(rsp)
 }
 
+// ProjectBrandingBackgroundImageDeleteWithResponse request returning *ProjectBrandingBackgroundImageDeleteResponse
+func (c *ClientWithResponses) ProjectBrandingBackgroundImageDeleteWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingBackgroundImageDeleteResponse, error) {
+	rsp, err := c.ProjectBrandingBackgroundImageDelete(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingBackgroundImageDeleteResponse(rsp)
+}
+
+// ProjectBrandingBackgroundImageReadWithResponse request returning *ProjectBrandingBackgroundImageReadResponse
+func (c *ClientWithResponses) ProjectBrandingBackgroundImageReadWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingBackgroundImageReadResponse, error) {
+	rsp, err := c.ProjectBrandingBackgroundImageRead(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingBackgroundImageReadResponse(rsp)
+}
+
+// ProjectBrandingBackgroundImageUploadWithBodyWithResponse request with arbitrary body returning *ProjectBrandingBackgroundImageUploadResponse
+func (c *ClientWithResponses) ProjectBrandingBackgroundImageUploadWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingBackgroundImageUploadResponse, error) {
+	rsp, err := c.ProjectBrandingBackgroundImageUploadWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingBackgroundImageUploadResponse(rsp)
+}
+
 // ProjectBrandingChangesListWithResponse request returning *ProjectBrandingChangesListResponse
 func (c *ClientWithResponses) ProjectBrandingChangesListWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingChangesListResponse, error) {
 	rsp, err := c.ProjectBrandingChangesList(ctx, workspaceId, projectId, reqEditors...)
@@ -4438,6 +5953,42 @@ func (c *ClientWithResponses) ProjectBrandingDraftRevertWithResponse(ctx context
 	return ParseProjectBrandingDraftRevertResponse(rsp)
 }
 
+// ProjectBrandingDeleteFaviconWithResponse request returning *ProjectBrandingDeleteFaviconResponse
+func (c *ClientWithResponses) ProjectBrandingDeleteFaviconWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDeleteFaviconResponse, error) {
+	rsp, err := c.ProjectBrandingDeleteFavicon(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingDeleteFaviconResponse(rsp)
+}
+
+// ProjectBrandingUploadFaviconWithBodyWithResponse request with arbitrary body returning *ProjectBrandingUploadFaviconResponse
+func (c *ClientWithResponses) ProjectBrandingUploadFaviconWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUploadFaviconResponse, error) {
+	rsp, err := c.ProjectBrandingUploadFaviconWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingUploadFaviconResponse(rsp)
+}
+
+// ProjectBrandingDeleteFaviconDarkWithResponse request returning *ProjectBrandingDeleteFaviconDarkResponse
+func (c *ClientWithResponses) ProjectBrandingDeleteFaviconDarkWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDeleteFaviconDarkResponse, error) {
+	rsp, err := c.ProjectBrandingDeleteFaviconDark(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingDeleteFaviconDarkResponse(rsp)
+}
+
+// ProjectBrandingUploadFaviconDarkWithBodyWithResponse request with arbitrary body returning *ProjectBrandingUploadFaviconDarkResponse
+func (c *ClientWithResponses) ProjectBrandingUploadFaviconDarkWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUploadFaviconDarkResponse, error) {
+	rsp, err := c.ProjectBrandingUploadFaviconDarkWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingUploadFaviconDarkResponse(rsp)
+}
+
 // ProjectBrandingDeleteLogoWithResponse request returning *ProjectBrandingDeleteLogoResponse
 func (c *ClientWithResponses) ProjectBrandingDeleteLogoWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDeleteLogoResponse, error) {
 	rsp, err := c.ProjectBrandingDeleteLogo(ctx, workspaceId, projectId, reqEditors...)
@@ -4445,6 +5996,69 @@ func (c *ClientWithResponses) ProjectBrandingDeleteLogoWithResponse(ctx context.
 		return nil, err
 	}
 	return ParseProjectBrandingDeleteLogoResponse(rsp)
+}
+
+// ProjectBrandingUploadLogoWithBodyWithResponse request with arbitrary body returning *ProjectBrandingUploadLogoResponse
+func (c *ClientWithResponses) ProjectBrandingUploadLogoWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUploadLogoResponse, error) {
+	rsp, err := c.ProjectBrandingUploadLogoWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingUploadLogoResponse(rsp)
+}
+
+// ProjectBrandingDeleteLogoDarkWithResponse request returning *ProjectBrandingDeleteLogoDarkResponse
+func (c *ClientWithResponses) ProjectBrandingDeleteLogoDarkWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDeleteLogoDarkResponse, error) {
+	rsp, err := c.ProjectBrandingDeleteLogoDark(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingDeleteLogoDarkResponse(rsp)
+}
+
+// ProjectBrandingUploadLogoDarkWithBodyWithResponse request with arbitrary body returning *ProjectBrandingUploadLogoDarkResponse
+func (c *ClientWithResponses) ProjectBrandingUploadLogoDarkWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUploadLogoDarkResponse, error) {
+	rsp, err := c.ProjectBrandingUploadLogoDarkWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingUploadLogoDarkResponse(rsp)
+}
+
+// ProjectBrandingDeleteLogoIconWithResponse request returning *ProjectBrandingDeleteLogoIconResponse
+func (c *ClientWithResponses) ProjectBrandingDeleteLogoIconWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDeleteLogoIconResponse, error) {
+	rsp, err := c.ProjectBrandingDeleteLogoIcon(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingDeleteLogoIconResponse(rsp)
+}
+
+// ProjectBrandingUploadLogoIconWithBodyWithResponse request with arbitrary body returning *ProjectBrandingUploadLogoIconResponse
+func (c *ClientWithResponses) ProjectBrandingUploadLogoIconWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUploadLogoIconResponse, error) {
+	rsp, err := c.ProjectBrandingUploadLogoIconWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingUploadLogoIconResponse(rsp)
+}
+
+// ProjectBrandingDeleteLogoIconDarkWithResponse request returning *ProjectBrandingDeleteLogoIconDarkResponse
+func (c *ClientWithResponses) ProjectBrandingDeleteLogoIconDarkWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingDeleteLogoIconDarkResponse, error) {
+	rsp, err := c.ProjectBrandingDeleteLogoIconDark(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingDeleteLogoIconDarkResponse(rsp)
+}
+
+// ProjectBrandingUploadLogoIconDarkWithBodyWithResponse request with arbitrary body returning *ProjectBrandingUploadLogoIconDarkResponse
+func (c *ClientWithResponses) ProjectBrandingUploadLogoIconDarkWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUploadLogoIconDarkResponse, error) {
+	rsp, err := c.ProjectBrandingUploadLogoIconDarkWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingUploadLogoIconDarkResponse(rsp)
 }
 
 // ProjectBrandingPresetsListWithResponse request returning *ProjectBrandingPresetsListResponse
@@ -5348,6 +6962,196 @@ func ParseProjectBrandingDraftSaveResponse(rsp *http.Response) (*ProjectBranding
 	return response, nil
 }
 
+// ParseProjectBrandingBackgroundImageDeleteResponse parses an HTTP response from a ProjectBrandingBackgroundImageDeleteWithResponse call
+func ParseProjectBrandingBackgroundImageDeleteResponse(rsp *http.Response) (*ProjectBrandingBackgroundImageDeleteResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingBackgroundImageDeleteResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingBackgroundImageReadResponse parses an HTTP response from a ProjectBrandingBackgroundImageReadWithResponse call
+func ParseProjectBrandingBackgroundImageReadResponse(rsp *http.Response) (*ProjectBrandingBackgroundImageReadResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingBackgroundImageReadResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest BackgroundImageReadNotSetUpError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingBackgroundImageUploadResponse parses an HTTP response from a ProjectBrandingBackgroundImageUploadWithResponse call
+func ParseProjectBrandingBackgroundImageUploadResponse(rsp *http.Response) (*ProjectBrandingBackgroundImageUploadResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingBackgroundImageUploadResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BrandingBackgroundImage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ProjectBrandingBackgroundImageUpload503Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseProjectBrandingChangesListResponse parses an HTTP response from a ProjectBrandingChangesListWithResponse call
 func ParseProjectBrandingChangesListResponse(rsp *http.Response) (*ProjectBrandingChangesListResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -5470,6 +7274,278 @@ func ParseProjectBrandingDraftRevertResponse(rsp *http.Response) (*ProjectBrandi
 	return response, nil
 }
 
+// ParseProjectBrandingDeleteFaviconResponse parses an HTTP response from a ProjectBrandingDeleteFaviconWithResponse call
+func ParseProjectBrandingDeleteFaviconResponse(rsp *http.Response) (*ProjectBrandingDeleteFaviconResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingDeleteFaviconResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingUploadFaviconResponse parses an HTTP response from a ProjectBrandingUploadFaviconWithResponse call
+func ParseProjectBrandingUploadFaviconResponse(rsp *http.Response) (*ProjectBrandingUploadFaviconResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingUploadFaviconResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest LogoStorageNotSetUpError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingDeleteFaviconDarkResponse parses an HTTP response from a ProjectBrandingDeleteFaviconDarkWithResponse call
+func ParseProjectBrandingDeleteFaviconDarkResponse(rsp *http.Response) (*ProjectBrandingDeleteFaviconDarkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingDeleteFaviconDarkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingUploadFaviconDarkResponse parses an HTTP response from a ProjectBrandingUploadFaviconDarkWithResponse call
+func ParseProjectBrandingUploadFaviconDarkResponse(rsp *http.Response) (*ProjectBrandingUploadFaviconDarkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingUploadFaviconDarkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest LogoStorageNotSetUpError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseProjectBrandingDeleteLogoResponse parses an HTTP response from a ProjectBrandingDeleteLogoWithResponse call
 func ParseProjectBrandingDeleteLogoResponse(rsp *http.Response) (*ProjectBrandingDeleteLogoResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -5525,6 +7601,489 @@ func ParseProjectBrandingDeleteLogoResponse(rsp *http.Response) (*ProjectBrandin
 			return nil, err
 		}
 		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingUploadLogoResponse parses an HTTP response from a ProjectBrandingUploadLogoWithResponse call
+func ParseProjectBrandingUploadLogoResponse(rsp *http.Response) (*ProjectBrandingUploadLogoResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingUploadLogoResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest LogoStorageNotSetUpError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingDeleteLogoDarkResponse parses an HTTP response from a ProjectBrandingDeleteLogoDarkWithResponse call
+func ParseProjectBrandingDeleteLogoDarkResponse(rsp *http.Response) (*ProjectBrandingDeleteLogoDarkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingDeleteLogoDarkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingUploadLogoDarkResponse parses an HTTP response from a ProjectBrandingUploadLogoDarkWithResponse call
+func ParseProjectBrandingUploadLogoDarkResponse(rsp *http.Response) (*ProjectBrandingUploadLogoDarkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingUploadLogoDarkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest LogoStorageNotSetUpError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingDeleteLogoIconResponse parses an HTTP response from a ProjectBrandingDeleteLogoIconWithResponse call
+func ParseProjectBrandingDeleteLogoIconResponse(rsp *http.Response) (*ProjectBrandingDeleteLogoIconResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingDeleteLogoIconResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingUploadLogoIconResponse parses an HTTP response from a ProjectBrandingUploadLogoIconWithResponse call
+func ParseProjectBrandingUploadLogoIconResponse(rsp *http.Response) (*ProjectBrandingUploadLogoIconResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingUploadLogoIconResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest LogoStorageNotSetUpError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingDeleteLogoIconDarkResponse parses an HTTP response from a ProjectBrandingDeleteLogoIconDarkWithResponse call
+func ParseProjectBrandingDeleteLogoIconDarkResponse(rsp *http.Response) (*ProjectBrandingDeleteLogoIconDarkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingDeleteLogoIconDarkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingUploadLogoIconDarkResponse parses an HTTP response from a ProjectBrandingUploadLogoIconDarkWithResponse call
+func ParseProjectBrandingUploadLogoIconDarkResponse(rsp *http.Response) (*ProjectBrandingUploadLogoIconDarkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingUploadLogoIconDarkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Branding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest LogoStorageNotSetUpError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
 
 	}
 
