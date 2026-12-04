@@ -218,3 +218,44 @@ func TestBackgroundImageUploadUnavailableIsANamedUnion(t *testing.T) {
 		t.Errorf("code %q", notSetUp.Code)
 	}
 }
+
+// Each cause in the 503 union is read back as its own member.
+func TestBackgroundImageUploadUnavailableCoversBothMembers(t *testing.T) {
+	cases := []struct {
+		code  string
+		check func(t *testing.T, u ProjectBrandingBackgroundImageUpload503Error)
+	}{
+		{"logo_storage_not_set_up", func(t *testing.T, u ProjectBrandingBackgroundImageUpload503Error) {
+			m, err := u.AsLogoStorageNotSetUpError()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.Code != LogoStorageNotSetUpErrorCodeLogoStorageNotSetUp {
+				t.Errorf("code %q", m.Code)
+			}
+		}},
+		{"background_upload_busy", func(t *testing.T, u ProjectBrandingBackgroundImageUpload503Error) {
+			m, err := u.AsBackgroundImageUnavailableError()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.Code != BackgroundImageUnavailableErrorCodeBackgroundUploadBusy {
+				t.Errorf("code %q", m.Code)
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.code, func(t *testing.T) {
+			body := `{"type":"about:blank","title":"Service Unavailable","status":503,"detail":"d","message":"m","code":"` + tc.code + `"}`
+			c, _ := imageClient(t, 503, "application/problem+json", body)
+			r, err := c.ProjectBrandingBackgroundImageUploadWithBodyWithResponse(context.Background(), wsID, projID, "image/png", strings.NewReader("x"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.ApplicationproblemJSON503 == nil {
+				t.Fatal("no 503 body")
+			}
+			tc.check(t, *r.ApplicationproblemJSON503)
+		})
+	}
+}

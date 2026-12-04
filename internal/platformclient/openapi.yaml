@@ -1686,7 +1686,7 @@ paths:
       operationId: ProjectBranding_uploadLogoDark
       description: |-
         Uploads a project's dark logo, kept beside its logo: the body is the file, a PNG, JPEG or SVG of at most 512 KB, with its type as the
-        Content-Type, and the file is checked as the logo is, with a refusal naming `logo` in `field`.
+        Content-Type, and the file is checked as the logo is, with a refusal naming `logoDark` in `field`.
         The platform serves the file on the project's own sign-in address and writes that address into
         the branding as `logoDarkUrl`, live at once, with no publish; the logo is left as it is. The
         answer is the branding as it now is. A project of another workspace, or a deleted one, answers

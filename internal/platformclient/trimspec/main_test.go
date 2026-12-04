@@ -126,6 +126,63 @@ components:
 	}
 }
 
+const unionHead = `openapi: 3.0.0
+info:
+  title: T
+  version: '1'
+paths:
+  /a:
+    post:
+      operationId: Thing_make
+      responses:
+        '503':
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/One'
+                  - $ref: '#/components/schemas/Two'
+`
+
+const unionComponents = `components:
+  schemas:
+    One:
+      type: string
+    Two:
+      type: integer
+`
+
+func TestTrimKeepsUnionsOfSeveralMediaTypesApart(t *testing.T) {
+	const second = `            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/One'
+                  - $ref: '#/components/schemas/Two'
+`
+	out, err := trim([]byte(unionHead+second+unionComponents), map[string]bool{"Thing_make": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	for _, want := range []string{
+		"ThingMake503ApplicationProblemJsonError:",
+		"ThingMake503ApplicationJsonError:",
+		"$ref: '#/components/schemas/ThingMake503ApplicationProblemJsonError'",
+		"$ref: '#/components/schemas/ThingMake503ApplicationJsonError'",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("trimmed spec lacks %q:\n%s", want, s)
+		}
+	}
+}
+
+func TestTrimRefusesAUnionNameThatIsTakenBySchema(t *testing.T) {
+	spec := unionHead + unionComponents + "    ThingMake503Error:\n      type: string\n"
+	if _, err := trim([]byte(spec), map[string]bool{"Thing_make": true}); err == nil {
+		t.Error("a union name that is already a schema was accepted")
+	}
+}
+
 func TestTrimRefusesAnUnknownOperation(t *testing.T) {
 	if _, err := trim([]byte(tiny), map[string]bool{"Nope": true}); err == nil {
 		t.Fatal("no error for an operation the spec lacks")

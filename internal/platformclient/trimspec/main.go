@@ -89,7 +89,9 @@ func trim(src []byte, keep map[string]bool) ([]byte, error) {
 			found[id] = true
 			hasOp = true
 			removeKey(v, "x-preview")
-			hoistUnions(v, id, components)
+			if err := hoistUnions(v, id, components); err != nil {
+				return nil, err
+			}
 			if t := get(v, "tags"); t != nil {
 				for _, n := range t.Content {
 					tags[n.Value] = true
@@ -163,12 +165,15 @@ func trim(src []byte, keep map[string]bool) ([]byte, error) {
 // into a named component and points the response at it. The client generator
 // types an inline union as an anonymous struct, which callers cannot name.
 // The name is the operation id in camel case plus the status code, for
-// example ProjectBrandingBackgroundImageUpload503Error.
-func hoistUnions(op *yaml.Node, id string, components *yaml.Node) {
+// example ProjectBrandingBackgroundImageUpload503Error. When one response has
+// a union under more than one media type, the media type is added to each
+// name so they stay apart. A name that is already a schema is an error, so a
+// hoisted union never replaces or shadows another schema.
+func hoistUnions(op *yaml.Node, id string, components *yaml.Node) error {
 	responses := get(op, "responses")
 	schemas := get(components, "schemas")
 	if responses == nil || schemas == nil {
-		return
+		return nil
 	}
 	for i := 0; i+1 < len(responses.Content); i += 2 {
 		code := responses.Content[i].Value
@@ -176,19 +181,26 @@ func hoistUnions(op *yaml.Node, id string, components *yaml.Node) {
 		if content == nil {
 			continue
 		}
+		unions := 0
+		for j := 0; j+1 < len(content.Content); j += 2 {
+			if isUnion(get(content.Content[j+1], "schema")) {
+				unions++
+			}
+		}
 		for j := 0; j+1 < len(content.Content); j += 2 {
 			media := content.Content[j+1]
 			schema := get(media, "schema")
-			if schema == nil || (get(schema, "anyOf") == nil && get(schema, "oneOf") == nil) {
+			if !isUnion(schema) {
 				continue
 			}
-			name := ""
-			for _, part := range strings.Split(id, "_") {
-				if part != "" {
-					name += strings.ToUpper(part[:1]) + part[1:]
-				}
+			name := camel(id) + code
+			if unions > 1 {
+				name += camel(content.Content[j].Value)
 			}
-			name += code + "Error"
+			name += "Error"
+			if get(schemas, name) != nil {
+				return fmt.Errorf("operation %s: the union name %s is already a schema", id, name)
+			}
 			schemas.Content = append(schemas.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name}, schema)
 			ref := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{
 				{Kind: yaml.ScalarNode, Tag: "!!str", Value: "$ref"},
@@ -201,6 +213,25 @@ func hoistUnions(op *yaml.Node, id string, components *yaml.Node) {
 			}
 		}
 	}
+	return nil
+}
+
+// isUnion reports whether a schema node is an inline anyOf or oneOf.
+func isUnion(schema *yaml.Node) bool {
+	return schema != nil && (get(schema, "anyOf") != nil || get(schema, "oneOf") != nil)
+}
+
+// camel joins the alphanumeric runs of s, each with a capital first letter,
+// so "Thing_make" gives "ThingMake" and "application/problem+json" gives
+// "ApplicationProblemJson".
+func camel(s string) string {
+	out := ""
+	for _, part := range strings.FieldsFunc(s, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9')
+	}) {
+		out += strings.ToUpper(part[:1]) + part[1:]
+	}
+	return out
 }
 
 // get returns the value under key in a mapping node, or nil.
