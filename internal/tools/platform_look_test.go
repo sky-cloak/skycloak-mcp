@@ -17,7 +17,6 @@ type stubLook struct {
 	draft   platform.LookDraft
 	changes platform.LookChanges
 	presets []platform.LookPreset
-	html    string
 	err     error
 
 	calls []string
@@ -72,11 +71,6 @@ func (s *stubLook) ApplyLookPreset(_ context.Context, p, id string) (platform.Lo
 	return s.draft, s.err
 }
 
-func (s *stubLook) PreviewLook(_ context.Context, p string, l platform.Look, target, scheme string) (string, error) {
-	s.calls = append(s.calls, "preview "+p+" "+l.PrimaryColor+" "+target+" "+scheme)
-	return s.html, s.err
-}
-
 func (s *stubLook) PublishLook(_ context.Context, p string) (platform.Look, error) {
 	s.calls = append(s.calls, "publish "+p)
 	return s.look, s.err
@@ -94,7 +88,6 @@ func newStubLook() *stubLook {
 		draft:   platform.LookDraft{Look: l, ChangeCount: 2},
 		changes: platform.LookChanges{ChangeCount: 1, Changes: []platform.LookChange{{Field: "productName", Live: nil, Draft: "Acme"}}},
 		presets: []platform.LookPreset{{ID: "ink", Name: "Ink", PrimaryColor: "#111111", Font: "inter"}},
-		html:    "<!doctype html><title>preview</title>",
 	}
 }
 
@@ -331,17 +324,17 @@ func TestApplyLookPreset(t *testing.T) {
 	}
 }
 
-// A preview renders the draft as it is and returns the API's HTML.
-func TestPreviewLookRendersTheDraft(t *testing.T) {
+// A preview reads the draft, renders nothing and refuses a target or scheme it does not know.
+func TestPreviewLookReadsTheDraftOnly(t *testing.T) {
 	l := newStubLook()
 	res, out, err := previewLookHandler(l, "")(t.Context(), nil, PreviewLookInput{ProjectID: "p1", Scheme: "dark"})
 	if err != nil || res.IsError {
 		t.Fatalf("res=%q err=%v", resultText(res), err)
 	}
-	if !slices.Equal(l.calls, []string{"draft p1", "preview p1 #112233 page dark"}) {
+	if !slices.Equal(l.calls, []string{"draft p1"}) {
 		t.Fatalf("calls = %v", l.calls)
 	}
-	if out.HTML != l.html || out.Target != "page" || !strings.Contains(resultText(res), l.html) || !strings.Contains(resultText(res), "Nothing was saved") {
+	if out.Target != "page" || out.Scheme != "dark" || !strings.Contains(resultText(res), "Nothing is live") {
 		t.Fatalf("out=%+v text=%q", out, resultText(res))
 	}
 	for _, in := range []PreviewLookInput{{ProjectID: "p1", Target: "home"}, {ProjectID: "p1", Scheme: "blue"}, {}} {
