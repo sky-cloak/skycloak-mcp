@@ -22,7 +22,6 @@ type LookAPI interface {
 	RevertLookField(ctx context.Context, projectID, field string) (platform.LookDraft, error)
 	ListLookPresets(ctx context.Context, projectID string) ([]platform.LookPreset, error)
 	ApplyLookPreset(ctx context.Context, projectID, presetID string) (platform.LookDraft, error)
-	PreviewLook(ctx context.Context, projectID string, look platform.Look, target, scheme string) (string, error)
 	PublishLook(ctx context.Context, projectID string) (platform.Look, error)
 	RestorePreviousLook(ctx context.Context, projectID string) (platform.Look, error)
 	RemoveLogo(ctx context.Context, projectID string) (platform.Look, error)
@@ -80,7 +79,7 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 	}, applyLookPresetHandler(api))
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_preview_look",
-		Description: "Render the sign-in page, another hosted page or an email with a project's look draft, and return the HTML document. When the server knows the console address it also returns a link to the project's Look tab in the console. Nothing is saved and nothing goes live. Show it only in a sandboxed frame. Needs the same access as changing the look.",
+		Description: "Return a link to the project's Look tab in the console, where the look draft shows on the sign-in page, the other hosted pages and the emails, with a one-line summary: draft or live, layout and contrast result. It returns no HTML. The link opens for a person signed in to the console, and the other pages and emails are picked in the Look tab, so every target gives the same link. Nothing is saved and nothing goes live. Give the person the link when they ask to see the look.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Preview look"},
 	}, previewLookHandler(api, consoleURL))
 	addTool(s, &mcp.Tool{
@@ -318,12 +317,16 @@ type PreviewLookInput struct {
 	Scheme    string `json:"scheme,omitempty" jsonschema:"light or dark; left out, it follows the device"`
 }
 
-// PreviewLookOutput is the rendered preview.
+// PreviewLookOutput is the link to the Look tab and the summary of the draft.
 type PreviewLookOutput struct {
-	Target     string `json:"target"`
-	Scheme     string `json:"scheme,omitempty"`
-	HTML       string `json:"html" jsonschema:"one HTML document; show it only in a sandboxed frame"`
-	ConsoleURL string `json:"console_url,omitempty" jsonschema:"link to the project's Look tab in the console; present only when the server has a console address"`
+	Target      string `json:"target"`
+	Scheme      string `json:"scheme,omitempty"`
+	ConsoleURL  string `json:"console_url,omitempty" jsonschema:"link to the project's Look tab in the console; it opens for a person signed in to the console; empty when the server has no console address"`
+	Status      string `json:"status" jsonschema:"draft when the look draft differs from the live look, live when it does not"`
+	ChangeCount int    `json:"change_count" jsonschema:"how many fields differ from the live look"`
+	Layout      string `json:"layout" jsonschema:"the layout of the look draft"`
+	Contrast    string `json:"contrast" jsonschema:"pass when every pair of colors reads, otherwise fail"`
+	Summary     string `json:"summary" jsonschema:"one line: draft or live, layout and contrast result"`
 }
 
 func previewLookHandler(api LookAPI, consoleURL string) mcp.ToolHandlerFor[PreviewLookInput, PreviewLookOutput] {
@@ -343,19 +346,32 @@ func previewLookHandler(api LookAPI, consoleURL string) mcp.ToolHandlerFor[Previ
 		if err != nil {
 			return platformToolError(err), PreviewLookOutput{}, nil
 		}
-		html, err := api.PreviewLook(ctx, in.ProjectID, d.Look, in.Target, in.Scheme)
-		if err != nil {
-			return platformToolError(err), PreviewLookOutput{}, nil
+		out := PreviewLookOutput{
+			Target:      in.Target,
+			Scheme:      in.Scheme,
+			ConsoleURL:  lookTabLink(consoleURL, in.ProjectID),
+			Status:      "live",
+			ChangeCount: d.ChangeCount,
+			Layout:      d.Look.Layout,
+			Contrast:    "pass",
 		}
-		text := fmt.Sprintf("Preview of the look draft (%s). Nothing was saved and nothing is live. The HTML document follows; show it only in a sandboxed frame.\n%s", in.Target, html)
-		res := lookText(text)
-		out := PreviewLookOutput{Target: in.Target, Scheme: in.Scheme, HTML: html}
-		// The link goes in a text part of its own, so the HTML above stays exactly as the API returned it.
-		if link := lookTabLink(consoleURL, in.ProjectID); link != "" {
-			res.Content = append(res.Content, &mcp.TextContent{Text: "Open this project's Look tab in the console: " + link})
-			out.ConsoleURL = link
+		if d.ChangeCount > 0 {
+			out.Status = "draft"
 		}
-		return res, out, nil
+		for _, c := range d.Contrast {
+			if !c.Passes {
+				out.Contrast = "fail"
+				break
+			}
+		}
+		out.Summary = fmt.Sprintf("Look %s (%d field(s) differ from the live look), layout %s, contrast %s.", out.Status, out.ChangeCount, out.Layout, out.Contrast)
+		text := out.Summary
+		if out.ConsoleURL != "" {
+			text += "\nOpen the Look tab in the console, signed in, to see it on each page and email: " + out.ConsoleURL
+		} else {
+			text += "\nThe server has no console address, so there is no link; open the project's Look tab in the console."
+		}
+		return lookText(text + "\n" + notLive), out, nil
 	}
 }
 
