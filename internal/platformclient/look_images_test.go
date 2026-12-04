@@ -206,7 +206,7 @@ func TestBackgroundImageUploadUnavailableIsANamedUnion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var named *ProjectBrandingBackgroundImageUpload503Error = r.ApplicationproblemJSON503
+	named := r.ApplicationproblemJSON503 // *ProjectBrandingBackgroundImageUpload503Error
 	if named == nil {
 		t.Fatal("no 503 body")
 	}
