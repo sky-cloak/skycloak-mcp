@@ -559,8 +559,9 @@ paths:
         send every field, with `links` empty for none and `productName` left out for none; a
         `layout` or `corners` left out is the default. A color that is not hex, an unknown font,
         layout or corner style, a name too long, or a link with no label or with an address that is not
-        `https` answers 400 naming the field in `field`, and changes nothing. A project of another
-        workspace, or a deleted one, answers 404.
+        `https` answers 400 naming the field in `field`, and changes nothing. A `split` or `full`
+        layout with no live background image answers 400 naming `backgroundImage`, as a publish does.
+        A project of another workspace, or a deleted one, answers 404.
       parameters:
         - name: workspaceId
           in: path
@@ -826,6 +827,243 @@ paths:
                 $ref: '#/components/schemas/Error'
       tags:
         - Branding
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/draft/background-image:
+    put:
+      operationId: ProjectBrandingBackgroundImage_upload
+      description: |-
+        Uploads the background image of a project's look draft: the body is the file, a PNG or JPEG of
+        at most 2 MB, with its type as the Content-Type. The file must
+        really be of that type, judged by its content, or the upload answers 400 saying why; a refusal of the file, the 413
+        included, names `backgroundImage` in `field`. The image replaces the draft's one and shows on
+        the live sign-in pages only once the draft is published; the image
+        it replaces is removed from storage when the draft is published, also when the look changes with it.
+        A restore of the previous look leaves the live image as it is. A
+        project of another workspace, or a deleted one, answers 404. A project whose region has no
+        logo storage set up, or has storage but no cleanup login for it, answers 503 with the code
+        `logo_storage_not_set_up`; sending again does not help until the region is set up. Any other 503 is
+        a failure to store the file for now, with the code `logo_storage_unavailable`,
+        `background_upload_busy` or `not_available_yet`, and the same upload can be sent again. A 503 does not change the draft's image; a file that still reached storage
+        is removed later. Publishing a `split` or `full` layout with no background image answers 400 naming
+        `backgroundImage`; the draft itself may be saved without one.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandingBackgroundImage'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: 'The image is larger than the upload takes: at most 2 MB.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The project's region has no logo storage to keep the file in. Nothing was saved.
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/LogoStorageNotSetUpError'
+                  - $ref: '#/components/schemas/BackgroundImageUnavailableError'
+      tags:
+        - Branding
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+    get:
+      operationId: ProjectBrandingBackgroundImage_read
+      description: |-
+        Reads the file of the draft's background image, which is the live one until the draft sets
+        another. A draft with no image answers 404. A deleted project may be read. A project of another
+        workspace answers 404. A project whose region has no
+        logo storage set up answers 503 with the code `logo_storage_not_set_up`.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The draft's background image as a file, with its type.
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The project's region has no logo storage to read the image from. Nothing is changed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/BackgroundImageReadNotSetUpError'
+      tags:
+        - Branding
+    delete:
+      operationId: ProjectBrandingBackgroundImage_delete
+      description: |-
+        Takes the background image out of the draft, so that publishing it removes the live image
+        too; the image is removed from storage when it is no longer shown. A draft with no image
+        answers 204 as well. A project of another workspace, or a deleted one, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '204':
+          description: 'Answered by a delete: the resource is gone.'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
   /v1/workspaces/{workspaceId}/projects/{projectId}/branding/draft/changes:
     get:
       operationId: ProjectBrandingChanges_list
@@ -962,12 +1200,977 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/BrandingRevert'
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/favicon:
+    put:
+      operationId: ProjectBranding_uploadFavicon
+      description: |-
+        Uploads a project's favicon for light mode: the body is the file, a PNG, JPEG or SVG of at most 512 KB, with its type as the
+        Content-Type, and the file is checked as the logo is, with a refusal naming `favicon` in `field`.
+        The platform serves the file on the project's own sign-in address and writes that address into
+        the branding as `faviconUrl`, live at once, with no publish; every other image is left as it is. The
+        answer is the branding as it now is. A project of another workspace, or a deleted one, answers
+        404. A project whose region has no logo storage set up answers 503 with the code
+        `logo_storage_not_set_up`, and nothing is stored.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: 'The image is larger than the upload takes: at most 512 KB.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The project's region has no logo storage to keep the file in. Nothing was saved.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/LogoStorageNotSetUpError'
+      tags:
+        - Branding
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/svg+xml:
+            schema:
+              type: string
+              format: binary
+    delete:
+      operationId: ProjectBranding_deleteFavicon
+      description: |-
+        Removes a project's favicon for light mode: sets `faviconUrl` to `null` at once. Every other image is left as it is. The
+        stored file is kept. A project with none answers the same, with its branding unchanged. The
+        answer is the branding as it now is. A project of another workspace, or a deleted one, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/favicon-dark:
+    put:
+      operationId: ProjectBranding_uploadFaviconDark
+      description: |-
+        Uploads a project's favicon for dark mode: the body is the file, a PNG, JPEG or SVG of at most 512 KB, with its type as the
+        Content-Type, and the file is checked as the logo is, with a refusal naming `faviconDark` in `field`.
+        The platform serves the file on the project's own sign-in address and writes that address into
+        the branding as `faviconDarkUrl`, live at once, with no publish; every other image is left as it is. The
+        answer is the branding as it now is. A project of another workspace, or a deleted one, answers
+        404. A project whose region has no logo storage set up answers 503 with the code
+        `logo_storage_not_set_up`, and nothing is stored.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: 'The image is larger than the upload takes: at most 512 KB.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The project's region has no logo storage to keep the file in. Nothing was saved.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/LogoStorageNotSetUpError'
+      tags:
+        - Branding
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/svg+xml:
+            schema:
+              type: string
+              format: binary
+    delete:
+      operationId: ProjectBranding_deleteFaviconDark
+      description: |-
+        Removes a project's favicon for dark mode: sets `faviconDarkUrl` to `null` at once. Every other image is left as it is. The
+        stored file is kept. A project with none answers the same, with its branding unchanged. The
+        answer is the branding as it now is. A project of another workspace, or a deleted one, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/logo:
+    put:
+      operationId: ProjectBranding_uploadLogo
+      description: |-
+        Uploads a project's logo: the body is the file, a PNG, JPEG or SVG of at most 512 KB, with its
+        type as the Content-Type. The file must really be of that type, and an SVG may hold no script
+        and no reference outside the file, or the upload answers 400 saying why; a refusal of the file,
+        the 413 included, names `logo` in `field`. The platform serves
+        the file on the project's own sign-in address and writes that address into the branding as
+        `logoUrl`, live at once; the answer is the branding as it now is. A project of another
+        workspace, or a deleted one, answers 404. A project whose region has no logo storage set up
+        answers 503 with the code `logo_storage_not_set_up`, and nothing is stored.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: 'The image is larger than the upload takes: at most 512 KB.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The project's region has no logo storage to keep the file in. Nothing was saved.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/LogoStorageNotSetUpError'
+      tags:
+        - Branding
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/svg+xml:
+            schema:
+              type: string
+              format: binary
+    delete:
+      operationId: ProjectBranding_deleteLogo
+      description: |-
+        Removes a project's logo: clears `logoUrl` at once, so the hosted sign-in pages and the emails
+        sent from then on show the product name, or nothing, in its place. The stored file is kept, and
+        its old address still serves it, so an email sent earlier keeps showing it. The draft is not
+        touched. A project with no logo answers the same, with its branding unchanged. The answer is
+        the branding as it now is. A project of another workspace, or a deleted one, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/logo-dark:
+    put:
+      operationId: ProjectBranding_uploadLogoDark
+      description: |-
+        Uploads a project's dark logo, kept beside its logo: the body is the file, a PNG, JPEG or SVG of at most 512 KB, with its type as the
+        Content-Type, and the file is checked as the logo is, with a refusal naming `logo` in `field`.
+        The platform serves the file on the project's own sign-in address and writes that address into
+        the branding as `logoDarkUrl`, live at once, with no publish; the logo is left as it is. The
+        answer is the branding as it now is. A project of another workspace, or a deleted one, answers
+        404. A project whose region has no logo storage set up answers 503 with the code
+        `logo_storage_not_set_up`, and nothing is stored.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: 'The image is larger than the upload takes: at most 512 KB.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The project's region has no logo storage to keep the file in. Nothing was saved.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/LogoStorageNotSetUpError'
+      tags:
+        - Branding
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/svg+xml:
+            schema:
+              type: string
+              format: binary
+    delete:
+      operationId: ProjectBranding_deleteLogoDark
+      description: |-
+        Removes a project's dark logo: sets `logoDarkUrl` to `null` at once. The logo is left as it is, and removing the logo leaves the
+        dark logo. The stored file is kept. A project with no dark logo answers the same, with its
+        branding unchanged. The answer is the branding as it now is. A project of another workspace, or
+        a deleted one, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/logo-icon:
+    put:
+      operationId: ProjectBranding_uploadLogoIcon
+      description: |-
+        Uploads a project's logo icon for light mode: the body is the file, a PNG, JPEG or SVG of at most 512 KB, with its type as the
+        Content-Type, and the file is checked as the logo is, with a refusal naming `logoIcon` in `field`.
+        The platform serves the file on the project's own sign-in address and writes that address into
+        the branding as `logoIconUrl`, live at once, with no publish; every other image is left as it is. The
+        answer is the branding as it now is. A project of another workspace, or a deleted one, answers
+        404. A project whose region has no logo storage set up answers 503 with the code
+        `logo_storage_not_set_up`, and nothing is stored.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: 'The image is larger than the upload takes: at most 512 KB.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The project's region has no logo storage to keep the file in. Nothing was saved.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/LogoStorageNotSetUpError'
+      tags:
+        - Branding
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/svg+xml:
+            schema:
+              type: string
+              format: binary
+    delete:
+      operationId: ProjectBranding_deleteLogoIcon
+      description: |-
+        Removes a project's logo icon for light mode: sets `logoIconUrl` to `null` at once. Every other image is left as it is. The
+        stored file is kept. A project with none answers the same, with its branding unchanged. The
+        answer is the branding as it now is. A project of another workspace, or a deleted one, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
+  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/logo-icon-dark:
+    put:
+      operationId: ProjectBranding_uploadLogoIconDark
+      description: |-
+        Uploads a project's logo icon for dark mode: the body is the file, a PNG, JPEG or SVG of at most 512 KB, with its type as the
+        Content-Type, and the file is checked as the logo is, with a refusal naming `logoIconDark` in `field`.
+        The platform serves the file on the project's own sign-in address and writes that address into
+        the branding as `logoIconDarkUrl`, live at once, with no publish; every other image is left as it is. The
+        answer is the branding as it now is. A project of another workspace, or a deleted one, answers
+        404. A project whose region has no logo storage set up answers 503 with the code
+        `logo_storage_not_set_up`, and nothing is stored.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: 'The image is larger than the upload takes: at most 512 KB.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The project's region has no logo storage to keep the file in. Nothing was saved.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/LogoStorageNotSetUpError'
+      tags:
+        - Branding
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/svg+xml:
+            schema:
+              type: string
+              format: binary
+    delete:
+      operationId: ProjectBranding_deleteLogoIconDark
+      description: |-
+        Removes a project's logo icon for dark mode: sets `logoIconDarkUrl` to `null` at once. Every other image is left as it is. The
+        stored file is kept. A project with none answers the same, with its branding unchanged. The
+        answer is the branding as it now is. A project of another workspace, or a deleted one, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branding'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Branding
   /v1/workspaces/{workspaceId}/projects/{projectId}/branding/presets:
     get:
       operationId: ProjectBrandingPresets_list
       description: |-
         Lists the five presets, `classic`, `ink`, `paper`, `lagoon` and `bloom`, in that order, each
-        with the brand color, the accent, background and text colors and the font it sets. A project
+        with the brand color, the accent, background and text colors and the font it sets, and the light and dark
+        palette it gives a page. A project
         of another workspace, or a deleted one, answers 404.
       parameters:
         - name: workspaceId
@@ -1100,73 +2303,6 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/BrandingPresetApply'
-  /v1/workspaces/{workspaceId}/projects/{projectId}/branding/logo:
-    delete:
-      operationId: ProjectBranding_deleteLogo
-      description: |-
-        Removes a project's logo: clears `logoUrl` at once, so the hosted sign-in pages and the emails
-        sent from then on show the product name, or nothing, in its place. The stored file is kept, and
-        its old address still serves it, so an email sent earlier keeps showing it. The draft is not
-        touched. A project with no logo answers the same, with its branding unchanged. The answer is
-        the branding as it now is. A project of another workspace, or a deleted one, answers 404.
-      parameters:
-        - name: workspaceId
-          in: path
-          required: true
-          schema:
-            $ref: '#/components/schemas/Id'
-        - name: projectId
-          in: path
-          required: true
-          schema:
-            $ref: '#/components/schemas/Id'
-      responses:
-        '200':
-          description: The request has succeeded.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Branding'
-        '400':
-          description: The request is malformed or a field is invalid.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '401':
-          description: The API key is missing, unknown, expired or revoked.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: The API key may not act on this workspace.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: No such resource, or the caller may not see it.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '429':
-          description: The caller sent more requests than its API key's or its workspace's limit allows.
-          headers:
-            Retry-After:
-              required: true
-              description: Whole seconds to wait before the next request can succeed.
-              schema:
-                type: integer
-                format: int32
-                minimum: 1
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      tags:
-        - Branding
   /v1/workspaces/{workspaceId}/projects/{projectId}/branding/preview:
     post:
       operationId: ProjectBranding_preview
@@ -1257,8 +2393,12 @@ paths:
       description: |-
         Makes the draft the live look at once, on the hosted sign-in page and in the emails, and
         keeps the look it replaces for a restore. The draft is then the live look again. A project
-        with no draft, or a draft that changes nothing, keeps its live look and its previous one.
-        Answers the live branding. A project of another workspace, or a deleted one, answers 404.
+        with no draft, or a draft that changes no branding field, keeps its live look and its previous
+        one, though a draft image still goes live.
+        The draft's background image goes live with it, and the image it replaces is removed from
+        storage. Publishing a `split` or `full` layout with no background image answers 400 naming
+        `backgroundImage`, and nothing is published. Answers the live branding. A project of another
+        workspace, or a deleted one, answers 404.
       parameters:
         - name: workspaceId
           in: path
@@ -1322,9 +2462,10 @@ paths:
       operationId: ProjectBranding_restorePrevious
       description: |-
         Puts back the look that was live before the last publish, restore or replacement, and keeps
-        the look it replaces in its place, so a second restore returns to where it began. The draft
-        stays as it is. Goes one step back only. Answers the live branding. A project that never
-        replaced its look answers 409. A project of another workspace, or a deleted one, answers 404.
+        the look it replaces in its place, so a second restore returns to where it began. The look
+        comes back as it was and brings back no image a publish removed, so a split or full look shows the card until an image is published. The draft stays as it is. Goes one step back only. Answers the
+        live branding. A project that never replaced its look answers 409. A project of another workspace, or a
+        deleted one, answers 404.
       parameters:
         - name: workspaceId
           in: path
@@ -1899,6 +3040,14 @@ components:
         - mfa
         - passkey
       properties:
+        federated:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: ^\S+$
+          description: |-
+            The level reached by signing in through a provider, such as Google, with no password.
+            `federated` by default. Left out, the project keeps its name.
         password:
           type: string
           minLength: 1
@@ -1918,7 +3067,7 @@ components:
           pattern: ^\S+$
           description: The level reached with a passkey. `passkey` by default.
       description: |-
-        What a project calls its three assurance levels in the `acr` claim of its tokens, from the lowest
+        What a project calls its four assurance levels in the `acr` claim of its tokens, from the lowest
         level to the highest. A name is 1 to 255 characters with no space, and no two levels share one.
     App:
       type: object
@@ -2357,9 +3506,94 @@ components:
           description: The client secret, absent for a public app. It is never shown again.
           readOnly: true
       description: An app with its client secret, answered only when it is created or its secret rotated.
+    BackgroundImageReadNotSetUpError:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - message
+        - code
+      properties:
+        type:
+          type: string
+          description: "`about:blank`: `code` gives the reason and `title` is the status's own phrase."
+        title:
+          type: string
+          description: The HTTP status's phrase, for example `Bad Request`.
+        status:
+          type: integer
+          format: int32
+          description: The HTTP status.
+        detail:
+          type: string
+          description: A sentence for people, which may change; the same as `message`.
+        message:
+          type: string
+          description: A sentence for people, which may change.
+        field:
+          type: string
+          description: |-
+            The field of the request that was refused, as the API names it, for example `primaryColor`
+            or `links[2].url`; absent when the error is not about one field.
+        code:
+          type: string
+          enum:
+            - logo_storage_not_set_up
+          description: Reading does not work until the region is set up.
+      description: The project's region has no logo storage to read the image from. Nothing is changed.
+    BackgroundImageUnavailableError:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - message
+        - code
+      properties:
+        type:
+          type: string
+          description: "`about:blank`: `code` gives the reason and `title` is the status's own phrase."
+        title:
+          type: string
+          description: The HTTP status's phrase, for example `Bad Request`.
+        status:
+          type: integer
+          format: int32
+          description: The HTTP status.
+        detail:
+          type: string
+          description: A sentence for people, which may change; the same as `message`.
+        message:
+          type: string
+          description: A sentence for people, which may change.
+        field:
+          type: string
+          description: |-
+            The field of the request that was refused, as the API names it, for example `primaryColor`
+            or `links[2].url`; absent when the error is not about one field.
+        code:
+          type: string
+          enum:
+            - logo_storage_unavailable
+            - background_upload_busy
+            - not_available_yet
+          description: Why the upload was not stored; the same upload can be sent again.
+      description: |-
+        The upload could not be stored right now. The draft's image is unchanged and the same upload can be
+        sent again. The code says which: `logo_storage_unavailable` (the storage did not answer in time),
+        `background_upload_busy` (the project was busy on every attempt) or `not_available_yet` (the
+        project's region cannot be reached).
     Branding:
       type: object
       required:
+        - logoDarkUrl
+        - logoIconUrl
+        - logoIconDarkUrl
+        - faviconUrl
+        - faviconDarkUrl
         - primaryColor
         - accentColor
         - backgroundColor
@@ -2377,6 +3611,61 @@ components:
             The address the project's uploaded logo is served on, on the project's own sign-in address;
             absent when it has none. Only the logo upload sets it, and a replacement of the branding
             keeps it.
+          readOnly: true
+        logoDarkUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: |-
+            The address the project's uploaded dark logo is served on, on the project's own sign-in address,
+            or `null` when it has none. Only the dark logo upload and removal set it, and a replacement of the branding
+            keeps it.
+          readOnly: true
+        logoIconUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: |-
+            The project's logo icon for light mode, served on its own sign-in address, or `null` when it is not set.
+            Only its upload and removal set it, and a replacement of the branding keeps it.
+          readOnly: true
+        logoIconDarkUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: |-
+            The project's logo icon for dark mode, served on its own sign-in address, or `null` when it is not set.
+            Only its upload and removal set it, and a replacement of the branding keeps it.
+          readOnly: true
+        faviconUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: |-
+            The project's favicon for light mode, served on its own sign-in address, or `null` when it is not set.
+            Only its upload and removal set it, and a replacement of the branding keeps it.
+          readOnly: true
+        faviconDarkUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: |-
+            The project's favicon for dark mode, served on its own sign-in address, or `null` when it is not set.
+            Only its upload and removal set it, and a replacement of the branding keeps it.
+          readOnly: true
+        darkPageLogoContrast:
+          type: object
+          allOf:
+            - $ref: '#/components/schemas/BrandingContrast'
+          nullable: true
+          description: |-
+            The contrast of the logo the dark sign-in page shows against the dark page color: the dark
+            logo when the project has one, the logo otherwise. The logo's main colors are worked out from
+            the pixels that show of a PNG or JPEG, and from the fill and stroke colors of an SVG, and the
+            one that reads worst sets `ratio`, which passes at 3, the least the parts of an interface
+            need. It has `dark` in `mode`, `logo` in `foreground` and `page` in `background`, and is
+            `null` or absent when the project has no logo or the logo's colors cannot be worked out. On a
+            draft it is read on the draft's own colors.
           readOnly: true
         primaryColor:
           type: string
@@ -2427,6 +3716,33 @@ components:
         one live branding, which a replacement or a published draft sets and the page and the emails show
         from then on, and may have a draft beside it that shows nowhere until published. A
         project that never set it has the defaults each field names.
+    BrandingBackgroundImage:
+      type: object
+      required:
+        - contentType
+        - size
+        - width
+        - height
+      properties:
+        contentType:
+          type: string
+          enum:
+            - image/png
+            - image/jpeg
+          description: '`image/png` or `image/jpeg`, the type the file really has.'
+        size:
+          type: integer
+          format: int32
+          description: The file's size in bytes, at most 2 MB.
+        width:
+          type: integer
+          format: int32
+          description: The image's width in pixels.
+        height:
+          type: integer
+          format: int32
+          description: The image's height in pixels.
+      description: A project's draft background image, as stored.
     BrandingChange:
       type: object
       required:
@@ -2472,7 +3788,7 @@ components:
           $ref: '#/components/schemas/BrandingPaletteMode'
         foreground:
           type: string
-          description: 'The color read: `text`, `link`, `focus`, or `buttonText`, the white or black on a button.'
+          description: 'The color read: `text`, `link`, `focus`, `logo`, or `buttonText`, the white or black on a button.'
         background:
           type: string
           description: 'What it is read on: `page`, `card`, `button` or `hover`.'
@@ -2481,7 +3797,7 @@ components:
           description: The contrast ratio, from 1 to 21, to two decimals.
         minimum:
           type: number
-          description: 'The ratio WCAG 2.1 level AA asks for this pair: 4.5, or 3 for the focus ring.'
+          description: 'The ratio WCAG 2.1 level AA asks for this pair: 4.5, or 3 for the focus ring and the logo.'
         passes:
           type: boolean
           description: Whether `ratio` reaches `minimum`.
@@ -2677,6 +3993,8 @@ components:
         - backgroundColor
         - textColor
         - font
+        - light
+        - dark
       properties:
         id:
           allOf:
@@ -2703,6 +4021,14 @@ components:
           description: The color of text; the default one when the preset derives it.
         font:
           $ref: '#/components/schemas/Font'
+        light:
+          allOf:
+            - $ref: '#/components/schemas/BrandingPaletteColors'
+          description: The colors a sign-in page shows in light mode with the preset applied.
+        dark:
+          allOf:
+            - $ref: '#/components/schemas/BrandingPaletteColors'
+          description: The colors a sign-in page shows in dark mode with the preset applied.
       description: A named look a draft can start from.
     BrandingPresetApply:
       type: object
@@ -2770,6 +4096,7 @@ components:
         - authorizationEndpoint
         - tokenEndpoint
         - devKeys
+        - enabled
         - createdAt
       properties:
         id:
@@ -2789,6 +4116,12 @@ components:
           type: string
           format: uri
           description: "The provider's issuer: an `https` address, fixed for a `google` or `github` provider."
+          readOnly: true
+        directoryId:
+          type: string
+          description: |-
+            Only for a `microsoft` provider limited to one directory: the ID of that directory. Left out,
+            people of every organization may sign in.
           readOnly: true
         oauthId:
           type: string
@@ -2815,6 +4148,13 @@ components:
             Whether the provider signs people in with Skycloak dev keys instead of the project's own OAuth
             ID and client secret.
           readOnly: true
+        enabled:
+          type: boolean
+          description: |-
+            Whether sign-in offers the provider. A provider is added enabled; a disabled one keeps its keys
+            and the record of the people who signed in through it, and is not offered until it is enabled
+            again.
+          readOnly: true
         createdAt:
           type: string
           format: date-time
@@ -2822,8 +4162,8 @@ components:
       description: |-
         A sign-in provider a project's sign-in can send people to. An `oidc` provider finds its
         endpoints from the issuer's discovery document, so the issuer must serve one over HTTPS. A
-        `google` or `github` provider needs only an OAuth ID and a client secret: the issuer and
-        endpoints are fixed, and a project holds at most one provider of each. A `google`
+        `google` or `github` provider needs only an OAuth ID and a client secret: the
+        issuer and endpoints are fixed, and a project holds at most one provider of each. A `google` or `github`
         provider of a development project may use Skycloak dev keys instead of its own OAuth ID and
         client secret.
     BrokerProviderCreate:
@@ -2839,14 +4179,14 @@ components:
           maxLength: 100
           description: |-
             A name for the provider, 1 to 100 characters, for the project's admins. Required for an
-            `oidc` provider; left out on a `google` or `github` provider, it is `Google` or `GitHub`.
+            `oidc` provider; left out on a preset provider, it is `Google`, `Microsoft` or `GitHub`.
         issuer:
           type: string
           format: uri
           maxLength: 2048
           description: |-
             The provider's issuer: an `https` address without a query or fragment, at most 2048
-            characters. Required for an `oidc` provider and left out on a `google` or `github` one.
+            characters. Required for an `oidc` provider and left out on a preset one.
         oauthId:
           type: string
           minLength: 1
@@ -2860,20 +4200,29 @@ components:
           maxLength: 4096
           description: |-
             The client secret the project holds at the provider. It is kept sealed and never answered.
-            Required unless `devKeys` is true, and then left out.
+            Required unless `devKeys` is true, and then left out. For an `apple` provider it is the app's
+            signing key as JSON with `team_id` and `key_id` (ten letters and digits each) and `private_key`
+            (the PEM text of the `.p8` file, a P-256 key), checked when it is sent.
         devKeys:
           type: boolean
           description: |-
             Sign people in with Skycloak dev keys instead of the project's own OAuth ID and client secret.
-            Only a `google` provider of a development project may, and it sends no `oauthId` and no
+            Only a `google` or `github` provider of a development project may, and it sends no `oauthId` and no
             `clientSecret`. Dev keys are for testing: a project that is not a development project signs in
             with its own keys.
+        directoryId:
+          type: string
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+          description: |-
+            Only for a `microsoft` provider: the ID of the one Microsoft directory whose people may sign
+            in. Left out, people of every organization may. A value that is not a directory ID, or sent
+            on another type, answers 400.
       description: |-
         What a project sends to add a provider. Without a `type` the provider is `oidc`, and it needs
-        a name and an issuer. A `google` or `github` provider sends an OAuth ID and a client secret
-        only; sending an issuer is refused, and a project holds at most one provider of each. A `google`
-        provider of a development project may send `devKeys` instead of an OAuth ID and a client
-        secret.
+        a name and an issuer. A `google`, `microsoft` or `github` provider sends an OAuth ID and a
+        client secret only; sending an issuer is refused, and a project holds at most one provider
+        of each. A `google` or `github` provider of a development project may send `devKeys` instead of an OAuth ID
+        and a client secret.
     BrokerProviderPage:
       type: object
       required:
@@ -2893,6 +4242,7 @@ components:
       enum:
         - oidc
         - google
+        - microsoft
         - github
       description: The kind of a sign-in provider.
     BrokerSetting:
@@ -2982,6 +4332,43 @@ components:
       type: string
       format: uuid
       description: A resource's identifier, assigned by the platform.
+    LogoStorageNotSetUpError:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - message
+        - code
+      properties:
+        type:
+          type: string
+          description: "`about:blank`: `code` gives the reason and `title` is the status's own phrase."
+        title:
+          type: string
+          description: The HTTP status's phrase, for example `Bad Request`.
+        status:
+          type: integer
+          format: int32
+          description: The HTTP status.
+        detail:
+          type: string
+          description: A sentence for people, which may change; the same as `message`.
+        message:
+          type: string
+          description: A sentence for people, which may change.
+        field:
+          type: string
+          description: |-
+            The field of the request that was refused, as the API names it, for example `primaryColor`
+            or `links[2].url`; absent when the error is not about one field.
+        code:
+          type: string
+          enum:
+            - logo_storage_not_set_up
+          description: Sending again does not help until the region is set up.
+      description: The project's region has no logo storage to keep the file in. Nothing was saved.
     PreviewScheme:
       type: string
       enum:
@@ -2998,6 +4385,9 @@ components:
         - sign_up
         - two_step_code
         - password_reset
+        - accept_invitation
+        - consent
+        - card
       description: What a branding preview renders.
     Project:
       type: object
@@ -3295,8 +4685,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/AcrNames'
           description: |-
-            The names of the three assurance levels in the `acr` claim. A replacement may leave it out to
-            keep the project's names as they are; when it sends it, it sends all three. An empty name, one
+            The names of the four assurance levels in the `acr` claim. A replacement may leave it out to
+            keep the project's names as they are; when it sends it, it sends the password, mfa and passkey
+            names, and the federated one if it changes. An empty name, one
             with a space, one over 255 characters, or one another level has answers 400 naming the field.
         updatedAt:
           type: string
@@ -3391,8 +4782,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/AcrNames'
           description: |-
-            The names of the three assurance levels in the `acr` claim. A replacement may leave it out to
-            keep the project's names as they are; when it sends it, it sends all three. An empty name, one
+            The names of the four assurance levels in the `acr` claim. A replacement may leave it out to
+            keep the project's names as they are; when it sends it, it sends the password, mfa and passkey
+            names, and the federated one if it changes. An empty name, one
             with a space, one over 255 characters, or one another level has answers 400 naming the field.
         hostedSignUp:
           type: boolean
