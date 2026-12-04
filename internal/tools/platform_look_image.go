@@ -41,12 +41,21 @@ func uploadBackgroundImageHandler(api LookAPI) mcp.ToolHandlerFor[UploadBackgrou
 			return errResult("project_id is required"), platform.BackgroundImage{}, nil
 		}
 		raw := strings.Join(strings.Fields(in.ImageBase64), "")
+		if strings.HasPrefix(raw, "data:") {
+			if i := strings.Index(raw, ","); i >= 0 {
+				raw = raw[i+1:]
+			}
+		}
 		if raw == "" {
 			return errResult("image_base64 is required"), platform.BackgroundImage{}, nil
 		}
-		data, err := base64.StdEncoding.DecodeString(raw)
+		// Refuse before decoding: base64 is 4 characters for every 3 bytes.
+		if len(raw) > base64.StdEncoding.EncodedLen(platform.MaxBackgroundImageBytes)+2 {
+			return errResult("The image is larger than 2 MB."), platform.BackgroundImage{}, nil
+		}
+		data, err := decodeBase64(raw)
 		if err != nil {
-			return errResult("image_base64 is not valid base64"), platform.BackgroundImage{}, nil
+			return errResult("image_base64 is not valid base64: send the file bytes as standard or URL-safe base64, padded or not, with or without a data: prefix"), platform.BackgroundImage{}, nil
 		}
 		if len(data) > platform.MaxBackgroundImageBytes {
 			return errResult("The image is larger than 2 MB."), platform.BackgroundImage{}, nil
@@ -80,4 +89,13 @@ func deleteBackgroundImageHandler(api LookAPI) mcp.ToolHandlerFor[ProjectInput, 
 		}
 		return lookText("The look draft has no background image now. " + notLive), DeleteBackgroundImageOutput{ProjectID: in.ProjectID, Deleted: true}, nil
 	}
+}
+
+// decodeBase64 reads standard or URL-safe base64, with or without padding.
+func decodeBase64(s string) ([]byte, error) {
+	s = strings.TrimRight(s, "=")
+	if strings.ContainsAny(s, "-_") {
+		return base64.RawURLEncoding.DecodeString(s)
+	}
+	return base64.RawStdEncoding.DecodeString(s)
 }

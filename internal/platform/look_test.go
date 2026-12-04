@@ -1,7 +1,11 @@
 package platform
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"net/http"
 	"strings"
@@ -227,5 +231,37 @@ func TestBackgroundImageRefusals(t *testing.T) {
 	}
 	if e, ok := AsAPIError(c.DeleteBackgroundImage(context.Background(), projID)); !ok || e.StatusCode != 404 {
 		t.Fatal("delete refusal not passed through")
+	}
+}
+
+func TestGetBackgroundImageReadsPNGAndJPEG(t *testing.T) {
+	var pngBuf, jpgBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 4, 3))); err != nil {
+		t.Fatal(err)
+	}
+	if err := jpeg.Encode(&jpgBuf, image.NewRGBA(image.Rect(0, 0, 6, 5)), nil); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		ct   string
+		body []byte
+		w, h int
+	}{
+		{"image/png", pngBuf.Bytes(), 4, 3},
+		{"image/jpeg", jpgBuf.Bytes(), 6, 5},
+	}
+	for _, tc := range cases {
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/workspaces" {
+				writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+				return
+			}
+			w.Header().Set("Content-Type", tc.ct)
+			_, _ = w.Write(tc.body)
+		})
+		img, err := c.GetBackgroundImage(context.Background(), projID)
+		if err != nil || img.ContentType != tc.ct || img.Width != tc.w || img.Height != tc.h || img.Size != len(tc.body) {
+			t.Fatalf("%s: img=%+v err=%v", tc.ct, img, err)
+		}
 	}
 }

@@ -75,3 +75,30 @@ func TestGetAndDeleteBackgroundImage(t *testing.T) {
 		t.Fatal("empty project accepted")
 	}
 }
+
+func TestUploadBackgroundImageAcceptsOtherBase64Forms(t *testing.T) {
+	data := onePixelPNG(t)
+	std := base64.StdEncoding.EncodeToString(data)
+	forms := map[string]string{
+		"unpadded":   base64.RawStdEncoding.EncodeToString(data),
+		"url safe":   base64.URLEncoding.EncodeToString(data),
+		"url unpad":  base64.RawURLEncoding.EncodeToString(data),
+		"data: head": "data:image/png;base64," + std,
+	}
+	for name, in := range forms {
+		l := newStubLook()
+		res, _, err := uploadBackgroundImageHandler(l)(t.Context(), nil, UploadBackgroundImageInput{ProjectID: "p1", ImageBase64: in})
+		if err != nil || res.IsError || !bytes.Equal(l.sentData, data) {
+			t.Fatalf("%s: res=%q err=%v", name, resultText(res), err)
+		}
+	}
+}
+
+func TestUploadBackgroundImageRefusesOversizedInputBeforeDecoding(t *testing.T) {
+	l := newStubLook()
+	in := strings.Repeat("!", 4*platform.MaxBackgroundImageBytes)
+	res, _, _ := uploadBackgroundImageHandler(l)(t.Context(), nil, UploadBackgroundImageInput{ProjectID: "p1", ImageBase64: in})
+	if !res.IsError || !strings.Contains(resultText(res), "2 MB") {
+		t.Fatalf("res=%q", resultText(res))
+	}
+}
