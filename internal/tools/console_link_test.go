@@ -1,10 +1,13 @@
 package tools
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/sky-cloak/skycloak-mcp/internal/platform"
 )
 
 func TestParseConsoleURL(t *testing.T) {
@@ -47,32 +50,71 @@ func TestLookTabLink(t *testing.T) {
 	}
 }
 
-func TestPreviewLookLinksToTheLookTab(t *testing.T) {
-	l := newStubLook()
-	res, out, err := previewLookHandler(l, "https://console.example.test")(t.Context(), nil, PreviewLookInput{ProjectID: "p 1"})
-	if err != nil || res.IsError {
-		t.Fatalf("res=%q err=%v", resultText(res), err)
-	}
-	const link = "https://console.example.test/projects/p%201/sign-in/look"
-	if out.ConsoleURL != link || len(res.Content) != 2 {
-		t.Fatalf("out=%+v content=%d", out, len(res.Content))
-	}
-	if txt := res.Content[1].(*mcp.TextContent).Text; !strings.Contains(txt, link) || strings.Contains(txt, l.html) {
-		t.Fatalf("link text = %q", txt)
-	}
-	if !strings.Contains(res.Content[0].(*mcp.TextContent).Text, l.html) || out.HTML != l.html {
-		t.Fatal("the HTML changed")
+// noDocument fails when s holds an HTML document or page markup.
+func noDocument(t *testing.T, what, s string) {
+	t.Helper()
+	low := strings.ToLower(s)
+	for _, m := range []string{"<!doctype", "<html", "<body", "<head", "<title", "<div"} {
+		if strings.Contains(low, m) {
+			t.Errorf("%s holds page markup %q: %s", what, m, s)
+		}
 	}
 }
 
-// With no console address the result is what it was before the setting existed.
+func TestPreviewLookLinksToTheLookTabForEveryTarget(t *testing.T) {
+	const link = "https://console.example.test/projects/p%201/sign-in/look"
+	for _, target := range append([]string{""}, platform.LookPreviewTargets...) {
+		l := newStubLook()
+		l.draft.Look.Layout = "split"
+		l.draft.Contrast = []platform.LookContrast{{Mode: "light", Passes: true}, {Mode: "dark", Passes: false}}
+		res, out, err := previewLookHandler(l, "https://console.example.test")(t.Context(), nil, PreviewLookInput{ProjectID: "p 1", Target: target})
+		if err != nil || res.IsError {
+			t.Fatalf("target %q: res=%q err=%v", target, resultText(res), err)
+		}
+		if out.ConsoleURL != link || len(res.Content) != 1 || !strings.Contains(resultText(res), link) {
+			t.Fatalf("target %q: out=%+v text=%q", target, out, resultText(res))
+		}
+		if out.Status != "draft" || out.Layout != "split" || out.Contrast != "fail" || out.ChangeCount != 2 {
+			t.Fatalf("target %q: summary fields = %+v", target, out)
+		}
+		for _, w := range []string{"draft", "layout split", "contrast fail"} {
+			if !strings.Contains(out.Summary, w) || !strings.Contains(resultText(res), w) {
+				t.Errorf("target %q: summary %q lacks %q", target, out.Summary, w)
+			}
+		}
+		raw, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		noDocument(t, "text of "+target, resultText(res))
+		noDocument(t, "structured output of "+target, string(raw))
+		if strings.Contains(link, "token") || strings.Contains(link, "?") {
+			t.Fatalf("link %q is not plain", link)
+		}
+		if len(l.calls) != 1 || l.calls[0] != "draft p 1" {
+			t.Fatalf("target %q: calls = %v", target, l.calls)
+		}
+	}
+}
+
+func TestPreviewLookSaysLiveWhenTheDraftMatches(t *testing.T) {
+	l := newStubLook()
+	l.draft.ChangeCount = 0
+	l.draft.Contrast = []platform.LookContrast{{Passes: true}}
+	_, out, _ := previewLookHandler(l, "https://console.example.test")(t.Context(), nil, PreviewLookInput{ProjectID: "p1"})
+	if out.Status != "live" || out.Contrast != "pass" || out.Layout != "card" {
+		t.Fatalf("out = %+v", out)
+	}
+}
+
+// With no console address the result still has the summary, and no link.
 func TestPreviewLookWithoutConsoleAddressHasNoLink(t *testing.T) {
 	l := newStubLook()
 	res, out, err := previewLookHandler(l, "")(t.Context(), nil, PreviewLookInput{ProjectID: "p1"})
-	if err != nil || res.IsError || len(res.Content) != 1 || out.ConsoleURL != "" {
+	if err != nil || res.IsError || len(res.Content) != 1 || out.ConsoleURL != "" || out.Summary == "" {
 		t.Fatalf("res=%+v out=%+v err=%v", res, out, err)
 	}
-	if strings.Contains(resultText(res), "console") {
+	if strings.Contains(resultText(res), "http") {
 		t.Fatalf("text = %q", resultText(res))
 	}
 }

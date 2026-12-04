@@ -110,7 +110,7 @@ func runServer(ctx context.Context, args []string) {
 	httpAddr := fs.String("http-addr", ":8080", "listen address for the http transport")
 	allowWrites := fs.Bool("allow-writes", false, "enable mutating tools (requires a write-scoped key)")
 	allowCredentials := fs.Bool("allow-credentials", false, "when signing in inline, also request the cluster-credentials scope")
-	consoleURL := fs.String("console-url", os.Getenv(envConsoleURL), "address of the console, so preview_look can link to a project's Look tab (env "+envConsoleURL+"; empty adds no link)")
+	consoleURL := fs.String("console-url", os.Getenv(envConsoleURL), "address of the console, so preview_look can link to a project's Look tab (env "+envConsoleURL+"; empty gives no link)")
 	showVersion := fs.Bool("version", false, "print version and exit")
 	_ = fs.Parse(args)
 
