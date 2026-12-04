@@ -1,8 +1,13 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image"
+	_ "image/jpeg" // register the decoders GetBackgroundImage reads sizes with
+	_ "image/png"
+	"net/http"
 	"time"
 
 	"github.com/sky-cloak/skycloak-mcp/internal/platformclient"
@@ -434,4 +439,81 @@ func (l Look) String() string {
 		s += ", logo " + l.LogoURL
 	}
 	return s
+}
+
+// BackgroundImage is a project's draft background image, as stored.
+type BackgroundImage struct {
+	ContentType string `json:"content_type" jsonschema:"image/png or image/jpeg"`
+	Width       int    `json:"width" jsonschema:"the image's width in pixels"`
+	Height      int    `json:"height" jsonschema:"the image's height in pixels"`
+	Size        int    `json:"size" jsonschema:"the file's size in bytes"`
+}
+
+// MaxBackgroundImageBytes is the largest background image the API takes.
+const MaxBackgroundImageBytes = 2 << 20
+
+// UploadBackgroundImage stores data, a PNG or JPEG of the given content type, as
+// the draft's background image. The live look does not change until a publish.
+func (c *Client) UploadBackgroundImage(ctx context.Context, projectID, contentType string, data []byte) (BackgroundImage, error) {
+	ws, pid, err := c.project(ctx, projectID)
+	if err != nil {
+		return BackgroundImage{}, err
+	}
+	resp, err := c.gen.ProjectBrandingBackgroundImageUploadWithBodyWithResponse(ctx, ws, pid, contentType, bytes.NewReader(data))
+	if err != nil {
+		return BackgroundImage{}, err
+	}
+	if resp.JSON200 == nil {
+		return BackgroundImage{}, c.statusError(resp.HTTPResponse, resp.Body)
+	}
+	return BackgroundImage{
+		ContentType: string(resp.JSON200.ContentType),
+		Width:       int(resp.JSON200.Width),
+		Height:      int(resp.JSON200.Height),
+		Size:        int(resp.JSON200.Size),
+	}, nil
+}
+
+// GetBackgroundImage reads the file of the draft's background image, which is
+// the live one until the draft sets another, and says what it is. A draft with
+// no image answers the API's 404.
+func (c *Client) GetBackgroundImage(ctx context.Context, projectID string) (BackgroundImage, error) {
+	ws, pid, err := c.project(ctx, projectID)
+	if err != nil {
+		return BackgroundImage{}, err
+	}
+	resp, err := c.gen.ProjectBrandingBackgroundImageReadWithResponse(ctx, ws, pid)
+	if err != nil {
+		return BackgroundImage{}, err
+	}
+	if resp.StatusCode() != http.StatusOK {
+		return BackgroundImage{}, c.statusError(resp.HTTPResponse, resp.Body)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(resp.Body))
+	if err != nil {
+		return BackgroundImage{}, fmt.Errorf("read the background image: %w", err)
+	}
+	return BackgroundImage{
+		ContentType: resp.HTTPResponse.Header.Get("Content-Type"),
+		Width:       cfg.Width,
+		Height:      cfg.Height,
+		Size:        len(resp.Body),
+	}, nil
+}
+
+// DeleteBackgroundImage takes the background image out of the draft. A draft
+// with none answers the same.
+func (c *Client) DeleteBackgroundImage(ctx context.Context, projectID string) error {
+	ws, pid, err := c.project(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	resp, err := c.gen.ProjectBrandingBackgroundImageDeleteWithResponse(ctx, ws, pid)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode() != http.StatusNoContent {
+		return c.statusError(resp.HTTPResponse, resp.Body)
+	}
+	return nil
 }

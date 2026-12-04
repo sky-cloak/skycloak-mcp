@@ -19,8 +19,11 @@ type stubLook struct {
 	presets []platform.LookPreset
 	err     error
 
-	calls []string
-	saved platform.Look
+	calls    []string
+	saved    platform.Look
+	image    platform.BackgroundImage
+	sentType string
+	sentData []byte
 }
 
 func (s *stubLook) GetLook(_ context.Context, p string) (platform.Look, error) {
@@ -49,6 +52,22 @@ func (s *stubLook) RemoveLogo(_ context.Context, p string) (platform.Look, error
 	l := s.look
 	l.LogoURL = ""
 	return l, s.err
+}
+
+func (s *stubLook) UploadBackgroundImage(_ context.Context, p, ct string, data []byte) (platform.BackgroundImage, error) {
+	s.calls = append(s.calls, "upload-image "+p)
+	s.sentType, s.sentData = ct, data
+	return platform.BackgroundImage{ContentType: ct, Width: 1, Height: 1, Size: len(data)}, s.err
+}
+
+func (s *stubLook) GetBackgroundImage(_ context.Context, p string) (platform.BackgroundImage, error) {
+	s.calls = append(s.calls, "get-image "+p)
+	return s.image, s.err
+}
+
+func (s *stubLook) DeleteBackgroundImage(_ context.Context, p string) error {
+	s.calls = append(s.calls, "delete-image "+p)
+	return s.err
 }
 
 func (s *stubLook) ListLookChanges(_ context.Context, p string) (platform.LookChanges, error) {
@@ -91,9 +110,9 @@ func newStubLook() *stubLook {
 	}
 }
 
-var lookReadTools = []string{"skycloak_get_look", "skycloak_get_look_draft", "skycloak_list_look_changes", "skycloak_list_look_presets"}
+var lookReadTools = []string{"skycloak_get_look", "skycloak_get_look_background_image", "skycloak_get_look_draft", "skycloak_list_look_changes", "skycloak_list_look_presets"}
 
-var lookWriteTools = []string{"skycloak_apply_look_preset", "skycloak_discard_look_draft", "skycloak_preview_look", "skycloak_publish_look", "skycloak_restore_previous_look", "skycloak_revert_look_field", "skycloak_save_look_draft"}
+var lookWriteTools = []string{"skycloak_apply_look_preset", "skycloak_delete_look_background_image", "skycloak_discard_look_draft", "skycloak_preview_look", "skycloak_publish_look", "skycloak_restore_previous_look", "skycloak_revert_look_field", "skycloak_save_look_draft", "skycloak_upload_look_background_image"}
 
 // Read-only, the look write tools are not offered at all; with writes, every look tool is.
 func TestLookToolsGatedOnWrites(t *testing.T) {
@@ -124,17 +143,20 @@ func TestLookToolsPassAPIErrorsThrough(t *testing.T) {
 	l.err = refusal
 	cs := lookSession(t, l)
 	args := map[string]map[string]any{
-		"skycloak_get_look":              {},
-		"skycloak_get_look_draft":        {},
-		"skycloak_list_look_changes":     {},
-		"skycloak_list_look_presets":     {},
-		"skycloak_save_look_draft":       {"primary_color": "#000000"},
-		"skycloak_revert_look_field":     {"field": "font"},
-		"skycloak_discard_look_draft":    {},
-		"skycloak_apply_look_preset":     {"preset_id": "ink"},
-		"skycloak_preview_look":          {},
-		"skycloak_publish_look":          {"confirm": true},
-		"skycloak_restore_previous_look": {"confirm": true},
+		"skycloak_get_look":                     {},
+		"skycloak_get_look_draft":               {},
+		"skycloak_get_look_background_image":    {},
+		"skycloak_upload_look_background_image": {"image_base64": pngBase64},
+		"skycloak_delete_look_background_image": {},
+		"skycloak_list_look_changes":            {},
+		"skycloak_list_look_presets":            {},
+		"skycloak_save_look_draft":              {"primary_color": "#000000"},
+		"skycloak_revert_look_field":            {"field": "font"},
+		"skycloak_discard_look_draft":           {},
+		"skycloak_apply_look_preset":            {"preset_id": "ink"},
+		"skycloak_preview_look":                 {},
+		"skycloak_publish_look":                 {"confirm": true},
+		"skycloak_restore_previous_look":        {"confirm": true},
 	}
 	for name, a := range args {
 		a["project_id"] = "p1"
