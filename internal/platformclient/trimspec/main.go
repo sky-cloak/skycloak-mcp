@@ -89,6 +89,7 @@ func trim(src []byte, keep map[string]bool) ([]byte, error) {
 			found[id] = true
 			hasOp = true
 			removeKey(v, "x-preview")
+			hoistUnions(v, id, components)
 			if t := get(v, "tags"); t != nil {
 				for _, n := range t.Content {
 					tags[n.Value] = true
@@ -156,6 +157,50 @@ func trim(src []byte, keep map[string]bool) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// hoistUnions moves an inline anyOf or oneOf response schema of an operation
+// into a named component and points the response at it. The client generator
+// types an inline union as an anonymous struct, which callers cannot name.
+// The name is the operation id in camel case plus the status code, for
+// example ProjectBrandingBackgroundImageUpload503Error.
+func hoistUnions(op *yaml.Node, id string, components *yaml.Node) {
+	responses := get(op, "responses")
+	schemas := get(components, "schemas")
+	if responses == nil || schemas == nil {
+		return
+	}
+	for i := 0; i+1 < len(responses.Content); i += 2 {
+		code := responses.Content[i].Value
+		content := get(responses.Content[i+1], "content")
+		if content == nil {
+			continue
+		}
+		for j := 0; j+1 < len(content.Content); j += 2 {
+			media := content.Content[j+1]
+			schema := get(media, "schema")
+			if schema == nil || (get(schema, "anyOf") == nil && get(schema, "oneOf") == nil) {
+				continue
+			}
+			name := ""
+			for _, part := range strings.Split(id, "_") {
+				if part != "" {
+					name += strings.ToUpper(part[:1]) + part[1:]
+				}
+			}
+			name += code + "Error"
+			schemas.Content = append(schemas.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name}, schema)
+			ref := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{
+				{Kind: yaml.ScalarNode, Tag: "!!str", Value: "$ref"},
+				{Kind: yaml.ScalarNode, Tag: "!!str", Value: "#/components/schemas/" + name},
+			}}
+			for k := 0; k+1 < len(media.Content); k += 2 {
+				if media.Content[k].Value == "schema" {
+					media.Content[k+1] = ref
+				}
+			}
+		}
+	}
 }
 
 // get returns the value under key in a mapping node, or nil.

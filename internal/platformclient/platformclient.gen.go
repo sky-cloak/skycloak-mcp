@@ -1049,6 +1049,11 @@ type Project struct {
 	WorkspaceId *Id           `json:"workspaceId,omitempty"`
 }
 
+// ProjectBrandingBackgroundImageUpload503Error defines model for ProjectBrandingBackgroundImageUpload503Error.
+type ProjectBrandingBackgroundImageUpload503Error struct {
+	union json.RawMessage
+}
+
 // ProjectPage A page of a list. Pass `nextCursor` back as `cursor` to read the next page.
 type ProjectPage struct {
 	// Items The items on this page, oldest first.
@@ -1395,6 +1400,68 @@ type ProjectBrokerSettingSetJSONRequestBody = BrokerSetting
 
 // ProjectSettingsUpdateJSONRequestBody defines body for ProjectSettingsUpdate for application/json ContentType.
 type ProjectSettingsUpdateJSONRequestBody = SettingsUpdate
+
+// AsLogoStorageNotSetUpError returns the union data inside the ProjectBrandingBackgroundImageUpload503Error as a LogoStorageNotSetUpError
+func (t ProjectBrandingBackgroundImageUpload503Error) AsLogoStorageNotSetUpError() (LogoStorageNotSetUpError, error) {
+	var body LogoStorageNotSetUpError
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromLogoStorageNotSetUpError overwrites any union data inside the ProjectBrandingBackgroundImageUpload503Error as the provided LogoStorageNotSetUpError
+func (t *ProjectBrandingBackgroundImageUpload503Error) FromLogoStorageNotSetUpError(v LogoStorageNotSetUpError) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeLogoStorageNotSetUpError performs a merge with any union data inside the ProjectBrandingBackgroundImageUpload503Error, using the provided LogoStorageNotSetUpError
+func (t *ProjectBrandingBackgroundImageUpload503Error) MergeLogoStorageNotSetUpError(v LogoStorageNotSetUpError) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBackgroundImageUnavailableError returns the union data inside the ProjectBrandingBackgroundImageUpload503Error as a BackgroundImageUnavailableError
+func (t ProjectBrandingBackgroundImageUpload503Error) AsBackgroundImageUnavailableError() (BackgroundImageUnavailableError, error) {
+	var body BackgroundImageUnavailableError
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBackgroundImageUnavailableError overwrites any union data inside the ProjectBrandingBackgroundImageUpload503Error as the provided BackgroundImageUnavailableError
+func (t *ProjectBrandingBackgroundImageUpload503Error) FromBackgroundImageUnavailableError(v BackgroundImageUnavailableError) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBackgroundImageUnavailableError performs a merge with any union data inside the ProjectBrandingBackgroundImageUpload503Error, using the provided BackgroundImageUnavailableError
+func (t *ProjectBrandingBackgroundImageUpload503Error) MergeBackgroundImageUnavailableError(v BackgroundImageUnavailableError) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ProjectBrandingBackgroundImageUpload503Error) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ProjectBrandingBackgroundImageUpload503Error) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
 
 // AsSamlFieldAttribute returns the union data inside the SamlAttribute as a SamlFieldAttribute
 func (t SamlAttribute) AsSamlFieldAttribute() (SamlFieldAttribute, error) {
@@ -4950,9 +5017,7 @@ type ProjectBrandingBackgroundImageUploadResponse struct {
 	ApplicationproblemJSON404 *Error
 	ApplicationproblemJSON413 *Error
 	ApplicationproblemJSON429 *Error
-	ApplicationproblemJSON503 *struct {
-		union json.RawMessage
-	}
+	ApplicationproblemJSON503 *ProjectBrandingBackgroundImageUpload503Error
 }
 
 // Status returns HTTPResponse.Status
@@ -7076,9 +7141,7 @@ func ParseProjectBrandingBackgroundImageUploadResponse(rsp *http.Response) (*Pro
 		response.ApplicationproblemJSON429 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest struct {
-			union json.RawMessage
-		}
+		var dest ProjectBrandingBackgroundImageUpload503Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

@@ -912,9 +912,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                anyOf:
-                  - $ref: '#/components/schemas/LogoStorageNotSetUpError'
-                  - $ref: '#/components/schemas/BackgroundImageUnavailableError'
+                $ref: '#/components/schemas/ProjectBrandingBackgroundImageUpload503Error'
       tags:
         - Branding
       requestBody:
@@ -4921,6 +4919,10 @@ components:
         - active
         - suspended
       description: Whether a workspace is open to its members and API keys.
+    ProjectBrandingBackgroundImageUpload503Error:
+      anyOf:
+        - $ref: '#/components/schemas/LogoStorageNotSetUpError'
+        - $ref: '#/components/schemas/BackgroundImageUnavailableError'
   securitySchemes:
     BearerAuth:
       type: http

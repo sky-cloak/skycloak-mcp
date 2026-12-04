@@ -77,6 +77,55 @@ func TestTrimKeepsOnlyListedOperationsAndWhatTheyUse(t *testing.T) {
 	}
 }
 
+func TestTrimNamesInlineResponseUnions(t *testing.T) {
+	const spec = `openapi: 3.0.0
+info:
+  title: T
+  version: '1'
+paths:
+  /a:
+    post:
+      operationId: Thing_make
+      responses:
+        '503':
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/One'
+                  - $ref: '#/components/schemas/Two'
+components:
+  schemas:
+    One:
+      type: string
+    Two:
+      type: integer
+    Unused:
+      type: string
+`
+	keep := map[string]bool{"Thing_make": true}
+	out, err := trim([]byte(spec), keep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	for _, want := range []string{"$ref: '#/components/schemas/ThingMake503Error'", "ThingMake503Error:", "anyOf:", "One:", "Two:"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("trimmed spec lacks %q:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "Unused") {
+		t.Error("trimmed spec kept an unused schema")
+	}
+	again, err := trim(out, keep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(again, out) {
+		t.Error("trimming a second time changed the spec")
+	}
+}
+
 func TestTrimRefusesAnUnknownOperation(t *testing.T) {
 	if _, err := trim([]byte(tiny), map[string]bool{"Nope": true}); err == nil {
 		t.Fatal("no error for an operation the spec lacks")
