@@ -25620,6 +25620,12 @@ components:
           type: string
           format: date-time
       description: Email template branding configuration for a Keycloak realm.
+    EndpointRateLimitScope:
+      type: string
+      enum:
+        - per_ip
+        - shared
+      description: How an endpoint limit counts requests.
     EndpointRateLimit:
       type: object
       required:
@@ -25635,6 +25641,8 @@ components:
           type: integer
           minimum: 1
           description: Maximum requests per minute for this path.
+        scope:
+          $ref: '#/components/schemas/EndpointRateLimitScope'
     EndpointStat:
       type: object
       required:
@@ -27347,8 +27355,8 @@ components:
           description: Global requests-per-minute ceiling across all clients.
         per_ip_rpm:
           type: integer
-          minimum: 1
-          description: Per-source-IP requests-per-minute ceiling.
+          description: Per-source-IP requests-per-minute ceiling. Must be 0 (disabled) or at least 60.
+          minimum: 0
         endpoint_limits:
           type: array
           items:

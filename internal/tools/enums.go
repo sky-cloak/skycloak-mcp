@@ -129,6 +129,7 @@ var (
 	enumWAFPreset           = apiEnum{schema: "WAFPreset", values: []string{"full_crs", "owasp_top_10", "custom"}}
 	enumBotChallengeMode    = apiEnum{schema: "BotChallengeMode", values: []string{"none", "javascript", "captcha"}}
 	enumGeoBlockingMode     = apiEnum{schema: "GeoBlockingMode", values: []string{"allowlist", "blocklist"}}
+	enumEndpointLimitScope  = apiEnum{schema: "EndpointRateLimitScope", values: []string{"per_ip", "shared"}}
 
 	enumProviderID = apiEnum{schema: "SkycloakProviderId", values: []string{
 		"oidc", "saml", "keycloak-oidc", "google", "github", "microsoft", "facebook",
@@ -199,6 +200,7 @@ var enumParams = []enumParam{
 	{"skycloak_update_cluster_security", "geo_blocking.mode", enumGeoBlockingMode},
 	{"skycloak_update_cluster_security", "bot_management.mode", enumSecurityMode},
 	{"skycloak_update_cluster_security", "bot_management.challenge_mode", enumBotChallengeMode},
+	{"skycloak_update_cluster_security", "rate_limiting.endpoint_limits[].scope", enumEndpointLimitScope},
 	{"skycloak_create_identity_provider", "provider_id", enumProviderID},
 }
 
@@ -224,12 +226,18 @@ func normaliseSIEMTransport(syslog *skycloak.SIEMSyslogConfig, s3 *skycloak.SIEM
 	}
 }
 
-// normaliseClusterSecurity folds the mode and preset fields of the edge-security
+// normaliseClusterSecurity folds the mode, preset and scope fields of the edge-security
 // sections in place.
 func normaliseClusterSecurity(sec *skycloak.ClusterSecurity) {
 	if sec.WAF != nil {
 		sec.WAF.Mode = enumSecurityMode.canonical(sec.WAF.Mode)
 		sec.WAF.Preset = enumWAFPreset.canonical(sec.WAF.Preset)
+	}
+	if sec.RateLimiting != nil {
+		for i := range sec.RateLimiting.EndpointLimits {
+			lim := &sec.RateLimiting.EndpointLimits[i]
+			lim.Scope = enumEndpointLimitScope.canonical(lim.Scope)
+		}
 	}
 	if sec.GeoBlocking != nil {
 		sec.GeoBlocking.Mode = enumGeoBlockingMode.canonical(sec.GeoBlocking.Mode)

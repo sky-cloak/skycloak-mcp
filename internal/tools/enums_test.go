@@ -136,6 +136,9 @@ func (r recAPI) UpdateClusterSecurity(_ context.Context, _ string, sec *skycloak
 		r.seen["skycloak_update_cluster_security.waf.mode"] = sec.WAF.Mode
 		r.seen["skycloak_update_cluster_security.waf.preset"] = sec.WAF.Preset
 	}
+	if sec.RateLimiting != nil && len(sec.RateLimiting.EndpointLimits) > 0 {
+		r.seen["skycloak_update_cluster_security.rate_limiting.endpoint_limits[].scope"] = sec.RateLimiting.EndpointLimits[0].Scope
+	}
 	if sec.GeoBlocking != nil {
 		r.seen["skycloak_update_cluster_security.geo_blocking.mode"] = sec.GeoBlocking.Mode
 	}
@@ -284,6 +287,9 @@ var enumProbes = map[string]func(v string) map[string]any{
 	},
 	"skycloak_update_cluster_security.waf.preset": func(v string) map[string]any {
 		return map[string]any{"cluster_id": "c1", "waf": map[string]any{"enabled": true, "mode": "detect", "preset": v, "paranoia_level": 1}}
+	},
+	"skycloak_update_cluster_security.rate_limiting.endpoint_limits[].scope": func(v string) map[string]any {
+		return map[string]any{"cluster_id": "c1", "rate_limiting": map[string]any{"enabled": true, "endpoint_limits": []any{map[string]any{"path": "/p", "rpm": 5, "scope": v}}}}
 	},
 	"skycloak_update_cluster_security.geo_blocking.mode": func(v string) map[string]any {
 		return map[string]any{"cluster_id": "c1", "geo_blocking": map[string]any{"enabled": true, "mode": v, "countries": []any{"FR"}}}
