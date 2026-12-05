@@ -329,7 +329,7 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 	keyTools := cfg.keySurface()
 	servers := newSurfaceCache(keyServerOptions, func(server *mcp.Server, g grant) {
 		keyTools(server, g)
-		if g.project && bridge != nil && bridge.platformExchanger != nil {
+		if (g.project || g.projectKey != "") && bridge != nil && bridge.platformExchanger != nil {
 			server.AddReceivingMiddleware(renewOnRefusal(bridge.platformExchanger, g.subject, g.requestedWorkspace))
 		}
 	})
@@ -346,10 +346,12 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 			return nil
 		}
 		g := grantOf(resolved, httpAllowWrites(cfg.allowWrites, readonly))
-		if resolved.project {
+		if resolved.hasProject() {
 			// A role that only reads sees the read tools, and a refused key is
 			// renewed for this person and workspace.
-			g.allowWrites = g.allowWrites && !resolved.readOnly
+			if resolved.project {
+				g.allowWrites = g.allowWrites && !resolved.readOnly
+			}
 			g.subject = resolved.subject
 			g.requestedWorkspace, _ = workspaceParam(r) // validated before the handler runs
 		}
@@ -546,6 +548,16 @@ func (c httpConfig) keySurface() surface {
 	platformTools := c.platformSurface()
 	signInTools := c.platformSurface(platform.WithSignIn())
 	return func(server *mcp.Server, g grant) {
+		if g.projectKey != "" {
+			// Both sides of a broker sign-in on one server. Each side's tools are
+			// built on that side's own key, so a call can only reach its own side.
+			registerManagedTools(server, skycloak.New(c.endpoint, g.apiKey, c.apiVersion, skycloak.WithUserAgent(c.userAgent)), g.allowWrites, g.scopes, g.workspace)
+			projectGrant := g
+			projectGrant.apiKey = g.projectKey
+			projectGrant.allowWrites = g.allowWrites && !g.projectReadOnly
+			signInTools(server, projectGrant)
+			return
+		}
 		if g.project {
 			// The project side of a broker sign-in: the same tools as the signed-in
 			// path, and never the Managed Keycloak client.

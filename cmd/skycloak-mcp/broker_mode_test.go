@@ -120,13 +120,12 @@ func TestBrokerModeRoutesEachSideToItsToolsAndExchange(t *testing.T) {
 	}
 }
 
-func TestBrokerModeRefusesBothSidesAndNeither(t *testing.T) {
+func TestBrokerModeRefusesAnEmptySides(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
 		sides []string
 		want  string
 	}{
-		{"both", []string{"managed_keycloak", "platform"}, "covers both"},
 		{"neither", nil, "does not cover"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
