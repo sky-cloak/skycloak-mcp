@@ -345,3 +345,39 @@ func TestProjectExchangeFailureLogNamesTheDefaultProjectHost(t *testing.T) {
 		t.Fatalf("log = %q, want %q when no project endpoint is set", logs.String(), want)
 	}
 }
+
+func TestBrokerModeProjectExchange401ReChallengesOnFirstSignIn(t *testing.T) {
+	st := newModeStack(t, true)
+	st.api.set(func(a *fakeSecondAPI) {
+		a.status, a.body = http.StatusUnauthorized, map[string]any{"error": "The grant has ended."}
+	})
+	status, body, header := postStatus(t, st.ts.URL, sidesToken(t, st, "platform"))
+	if status != http.StatusUnauthorized || !strings.Contains(body, "sign in again") {
+		t.Fatalf("status = %d body = %q, want a 401 asking to sign in again", status, body)
+	}
+	challenge := header.Get("WWW-Authenticate")
+	if !strings.Contains(challenge, "resource_metadata=") || !strings.Contains(challenge, "sides") {
+		t.Fatalf("challenge = %q, want the /mcp challenge asking for the sides scope", challenge)
+	}
+	if calls, _, _, _ := st.api.snapshot(); calls != 1 {
+		t.Fatalf("exchanges = %d, want 1", calls)
+	}
+}
+
+func TestBrokerModeProjectExchange400ListsWorkspaces(t *testing.T) {
+	st := newModeStack(t, true)
+	st.api.set(func(a *fakeSecondAPI) {
+		a.status, a.body = http.StatusBadRequest, map[string]any{
+			"error": "several workspaces",
+			"workspaces": []map[string]string{
+				{"id": "3f1c2a7e-0000-4000-8000-000000000001", "name": "Acme"},
+				{"id": "3f1c2a7e-0000-4000-8000-000000000002", "name": "Beta"},
+			},
+		}
+	})
+	status, body, _ := postStatus(t, st.ts.URL, sidesToken(t, st, "platform"))
+	if status != http.StatusBadRequest || !strings.Contains(body, "?workspace=") ||
+		!strings.Contains(body, "Acme (3f1c2a7e-0000-4000-8000-000000000001)") || !strings.Contains(body, "Beta") {
+		t.Fatalf("status = %d body = %q, want a 400 naming both workspaces", status, body)
+	}
+}
