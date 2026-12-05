@@ -174,6 +174,10 @@ func runServer(ctx context.Context, args []string) {
 		// production defaults, so the OAuth path is on unless a deployment
 		// deliberately blanks them.
 		authCfg := auth.ConfigFromEnv()
+		brokerMode, err := brokerModeFromEnv(os.Getenv)
+		if err != nil {
+			log.Fatalf("http config: %v", err)
+		}
 		cfg := httpConfig{
 			endpoint:         endpoint,
 			apiVersion:       apiVersion,
@@ -184,7 +188,7 @@ func runServer(ctx context.Context, args []string) {
 			dashboardURL:     authCfg.DashboardURL,
 			publicURL:        os.Getenv("SKYCLOAK_PUBLIC_URL"),
 			brokerURL:        os.Getenv("SKYCLOAK_BROKER_URL"),
-			brokerMode:       brokerModeFromEnv(os.Getenv),
+			brokerMode:       brokerMode,
 			consoleIssuer:    strings.TrimSpace(os.Getenv(envConsoleIssuer)),
 			consoleURL:       consoleAddr,
 			platformIssuer:   strings.TrimSpace(os.Getenv(envPlatformIssuer)),
@@ -381,6 +385,10 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 		// key, whatever it looks like, so an API-key-only deployment behaves
 		// exactly as it did before OAuth existed.
 		if kind == credentialToken && bridge != nil {
+			if bridge.mode {
+				// The project exchange logs under this id, as the project sign-in path does.
+				r = withRequestID(r)
+			}
 			var err error
 			resolved, err = bridge.resolve(r.Context(), raw, workspace, resourceAudiences(cfg, r))
 			if err != nil {
@@ -634,11 +642,18 @@ func platformFromEnv(getenv func(string) string, userAgent string) (tools.Platfo
 	return client, nil
 }
 
-// brokerModeFromEnv reads the broker mode setting. Anything but a true value
-// leaves it off.
-func brokerModeFromEnv(get func(string) string) bool {
-	on, _ := strconv.ParseBool(strings.TrimSpace(get(envBrokerMode)))
-	return on
+// brokerModeFromEnv reads the broker mode setting. Unset is off; a value that
+// is not a boolean is an error, so a typo cannot quietly leave the mode off.
+func brokerModeFromEnv(get func(string) string) (bool, error) {
+	v := strings.TrimSpace(get(envBrokerMode))
+	if v == "" {
+		return false, nil
+	}
+	on, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("%s=%q is not true or false", envBrokerMode, v)
+	}
+	return on, nil
 }
 
 func getenv(key, def string) string {

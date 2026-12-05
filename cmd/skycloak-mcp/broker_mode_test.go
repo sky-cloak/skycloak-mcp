@@ -9,9 +9,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/sky-cloak/skycloak-mcp/internal/oauth"
+	"github.com/sky-cloak/skycloak-mcp/internal/platform"
 )
 
 // modeStack serves /mcp in broker mode: the realm stands in for the broker,
@@ -228,10 +232,88 @@ func TestBrokerModeSettingIsValidated(t *testing.T) {
 }
 
 func TestBrokerModeFromEnvIsOffByDefault(t *testing.T) {
-	for value, want := range map[string]bool{"": false, "false": false, "no": false, "true": true, " true ": true, "1": true} {
+	for value, want := range map[string]bool{"": false, "false": false, "0": false, "true": true, " true ": true, "1": true} {
 		get := func(string) string { return value }
-		if got := brokerModeFromEnv(get); got != want {
-			t.Errorf("%q = %v, want %v", value, got, want)
+		got, err := brokerModeFromEnv(get)
+		if err != nil || got != want {
+			t.Errorf("%q = %v, %v; want %v", value, got, err, want)
 		}
+	}
+	for _, value := range []string{"no", "yes", "on", "ture"} {
+		get := func(string) string { return value }
+		if _, err := brokerModeFromEnv(get); err == nil {
+			t.Errorf("%q must be refused", value)
+		}
+	}
+}
+
+func platformGrantToken(t *testing.T, st *modeStack, grantID string) string {
+	t.Helper()
+	return st.brokerToken(t, func(c jwt.MapClaims) {
+		c["sides"] = []string{"platform"}
+		c["grant_id"] = grantID
+	})
+}
+
+func TestBrokerModeRenewsAProjectKeyTheAPIRefuses(t *testing.T) {
+	st := newModeStack(t, true)
+	st.api.set(func(a *fakeSecondAPI) { a.keys = []string{"sk_plt_first", "sk_plt_second"} })
+	token := platformGrantToken(t, st, "grant-1")
+	_, session := signedInTools(t, st.ts.URL+"/mcp", token)
+
+	st.api.set(func(a *fakeSecondAPI) { a.revoked = map[string]bool{"sk_plt_first": true} })
+	if ok, text := listProjects(t, session); !ok {
+		t.Fatalf("the call was not retried with a new key: %s", text)
+	}
+	calls, auth, _, toolAuth := st.api.snapshot()
+	if calls != 2 || auth[1] != "Bearer "+token {
+		t.Fatalf("exchanges = %d, want one re-exchange with the call's token", calls)
+	}
+	if last := toolAuth[len(toolAuth)-1]; last != "Bearer sk_plt_second" {
+		t.Fatalf("retried with %q", last)
+	}
+	logs := st.logs.String()
+	if !strings.Contains(logs, "request=") || strings.Contains(logs, "request=-") {
+		t.Errorf("the project exchange was logged without a request id:\n%s", logs)
+	}
+	if strings.Contains(logs, "eyJ") || strings.Contains(logs, "sk_plt_") {
+		t.Fatalf("a credential reached the log:\n%s", logs)
+	}
+}
+
+func TestBrokerModeRefusedProjectRenewalAsksToConnectAgain(t *testing.T) {
+	st := newModeStack(t, true)
+	_, session := signedInTools(t, st.ts.URL+"/mcp", platformGrantToken(t, st, "grant-1"))
+
+	st.api.set(func(a *fakeSecondAPI) {
+		a.revoked = map[string]bool{"sk_plt_session_key": true}
+		a.status, a.body = http.StatusUnauthorized, map[string]any{"error": "The grant has ended."}
+	})
+	ok, text := listProjects(t, session)
+	if ok || !strings.Contains(text, "reconnect this server") {
+		t.Fatalf("result = %q, want a connect again error", text)
+	}
+	if calls, _, _, _ := st.api.snapshot(); calls != 2 {
+		t.Fatalf("exchanges = %d, want exactly one re-exchange", calls)
+	}
+}
+
+func TestBrokerModeProjectExchangeStaysInTheResolveBudget(t *testing.T) {
+	release := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+	}))
+	t.Cleanup(func() { close(release); slow.Close() })
+	b := &oauthBridge{mode: true, platformExchanger: platform.NewExchanger(slow.URL, nil)}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	claims := &oauth.Claims{Subject: "u1", Sides: []string{oauth.SidePlatform}}
+	start := time.Now()
+	_, err := b.resolveSide(ctx, "tok", "", claims)
+	if err == nil {
+		t.Fatal("a hung project exchange must fail")
+	}
+	if waited := time.Since(start); waited > time.Second {
+		t.Fatalf("waited %v past the budget", waited)
 	}
 }

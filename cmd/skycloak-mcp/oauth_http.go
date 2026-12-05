@@ -559,7 +559,7 @@ func (b *oauthBridge) resolveSide(ctx context.Context, token, workspaceID string
 	case managed:
 		return b.managedCredential(ctx, token, workspaceID, claims)
 	case project:
-		session, err := b.platformExchanger.Session(ctx, token, claims.Subject, workspaceID)
+		session, err := b.projectSession(ctx, token, claims.Subject, workspaceID)
 		if err != nil {
 			return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: err}
 		}
@@ -572,4 +572,25 @@ func (b *oauthBridge) resolveSide(ctx context.Context, token, workspaceID string
 		}, nil
 	}
 	return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoSides}
+}
+
+// projectSession waits for the project exchange no longer than ctx allows. The
+// exchanger runs its request detached so one flight serves every waiter, which
+// would otherwise hold this request past the resolve budget.
+func (b *oauthBridge) projectSession(ctx context.Context, token, subject, workspaceID string) (*platform.Session, error) {
+	type result struct {
+		s   *platform.Session
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		s, err := b.platformExchanger.Session(ctx, token, subject, workspaceID)
+		done <- result{s, err}
+	}()
+	select {
+	case r := <-done:
+		return r.s, r.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
