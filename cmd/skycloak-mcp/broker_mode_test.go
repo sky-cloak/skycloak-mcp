@@ -13,9 +13,6 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"github.com/sky-cloak/skycloak-mcp/internal/oauth"
-	"github.com/sky-cloak/skycloak-mcp/internal/platform"
 )
 
 // modeStack serves /mcp in broker mode: the realm stands in for the broker,
@@ -303,21 +300,28 @@ func TestBrokerModeRefusedProjectRenewalAsksToConnectAgain(t *testing.T) {
 
 func TestBrokerModeProjectExchangeStaysInTheResolveBudget(t *testing.T) {
 	release := make(chan struct{})
-	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		<-release
-	}))
+	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
 	t.Cleanup(func() { close(release); slow.Close() })
-	b := &oauthBridge{mode: true, platformExchanger: platform.NewExchanger(slow.URL, nil)}
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	claims := &oauth.Claims{Subject: "u1", Sides: []string{oauth.SidePlatform}}
-	start := time.Now()
-	_, err := b.resolveSide(ctx, "tok", "", claims)
-	if err == nil {
-		t.Fatal("a hung project exchange must fail")
+	saved := resolveBudget
+	resolveBudget = 300 * time.Millisecond
+	t.Cleanup(func() { resolveBudget = saved })
+
+	st := newModeStack(t, true)
+	cfg := httpConfig{
+		endpoint: st.upstream.srv.URL, apiVersion: "v1", userAgent: "test", allowWrites: true,
+		brokerURL: st.realm.srv.URL, brokerMode: true, dashboardURL: st.dash.srv.URL,
+		publicURL: brokerResource, platformEndpoint: slow.URL, logger: log.New(st.logs, "", 0),
 	}
-	if waited := time.Since(start); waited > time.Second {
-		t.Fatalf("waited %v past the budget", waited)
+	ts := httptest.NewServer(newHTTPHandler(cfg))
+	t.Cleanup(ts.Close)
+
+	start := time.Now()
+	status, _, _ := postStatus(t, ts.URL, sidesToken(t, st, "platform"))
+	if waited := time.Since(start); waited > 2*time.Second {
+		t.Fatalf("/mcp waited %v on a hung project exchange, past the resolve budget", waited)
+	}
+	if status != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502", status)
 	}
 }
 

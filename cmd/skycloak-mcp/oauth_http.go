@@ -325,7 +325,7 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 
 // resolveBudget bounds token verification and the session-key exchange together,
 // under the 5 second probe an MCP client gives initialize.
-const resolveBudget = 4 * time.Second
+var resolveBudget = 4 * time.Second
 
 // exchangeUnavailableMessage is what a client is told when the session key
 // exchange did not complete: it hung, was reset, or the dashboard failed.
