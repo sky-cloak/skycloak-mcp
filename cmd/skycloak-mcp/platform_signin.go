@@ -34,6 +34,10 @@ const (
 	// issuer only. Unset keeps the earlier sign-in on /mcp.
 	envConsoleIssuer = "SKYCLOAK_CONSOLE_ISSUER"
 
+	// envBrokerMode, when true with a broker set, makes /mcp ask for the sides
+	// scope and serve each side of a broker token on its own. Unset is off.
+	envBrokerMode = "SKYCLOAK_BROKER_MODE"
+
 	// envConsoleURL is the address of the console itself, which the look preview
 	// links to. It is not an issuer: nothing is verified against it.
 	envConsoleURL = "SKYCLOAK_CONSOLE_URL"
