@@ -153,10 +153,10 @@ func TestBrokerModeProjectExchangeRefusalIsPassedOn(t *testing.T) {
 	st := newModeStack(t, true)
 	st.api.set(func(a *fakeSecondAPI) {
 		a.status = http.StatusForbidden
-		a.body = map[string]string{"message": "no Platform workspace for this email"}
+		a.body = map[string]string{"error": "the sign-in has no verified email address"}
 	})
 	status, body, _ := postStatus(t, st.ts.URL, sidesToken(t, st, "platform"))
-	if status != http.StatusForbidden || !strings.Contains(body, "no Platform workspace") {
+	if status != http.StatusForbidden || !strings.Contains(body, "no verified email address") {
 		t.Fatalf("status = %d body = %q", status, body)
 	}
 }
@@ -226,7 +226,10 @@ func TestBrokerModeSettingIsValidated(t *testing.T) {
 	if err := cfg.validate(); err == nil {
 		t.Error("broker mode with a console issuer must be refused")
 	}
-	if err := (httpConfig{brokerMode: true, brokerURL: "https://broker.example.test", publicURL: brokerResource}).validate(); err != nil {
+	if err := (httpConfig{brokerMode: true, brokerURL: "https://broker.example.test", publicURL: brokerResource}).validate(); err == nil {
+		t.Error("broker mode without a dashboard must be refused: Managed Keycloak sign-ins would have nowhere to go")
+	}
+	if err := (httpConfig{brokerMode: true, brokerURL: "https://broker.example.test", dashboardURL: "https://dash.example.test", publicURL: brokerResource}).validate(); err != nil {
 		t.Errorf("broker mode with a broker: %v", err)
 	}
 }
@@ -300,7 +303,7 @@ func TestBrokerModeRefusedProjectRenewalAsksToConnectAgain(t *testing.T) {
 
 func TestBrokerModeProjectExchangeStaysInTheResolveBudget(t *testing.T) {
 	release := make(chan struct{})
-	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		<-release
 	}))
 	t.Cleanup(func() { close(release); slow.Close() })
@@ -315,5 +318,18 @@ func TestBrokerModeProjectExchangeStaysInTheResolveBudget(t *testing.T) {
 	}
 	if waited := time.Since(start); waited > time.Second {
 		t.Fatalf("waited %v past the budget", waited)
+	}
+}
+
+func TestBrokerModeProjectNetworkFailureNamesTheProjectHost(t *testing.T) {
+	st := newModeStack(t, true)
+	st.api.srv.Close()
+	status, _, _ := postStatus(t, st.ts.URL, sidesToken(t, st, "platform"))
+	if status != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502", status)
+	}
+	logs := st.logs.String()
+	if !strings.Contains(logs, "project_host=") || strings.Contains(logs, "dashboard_host=") {
+		t.Fatalf("a project exchange failure must name the project host, not the dashboard:\n%s", logs)
 	}
 }

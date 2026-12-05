@@ -211,6 +211,10 @@ var errNoSides = errors.New("this sign-in does not cover a Managed Keycloak acco
 // verify tokens against.
 var errBrokerModeNeedsBroker = errors.New(envBrokerMode + " requires SKYCLOAK_BROKER_URL")
 
+// errBrokerModeNeedsDashboard is returned when broker mode has nowhere to send
+// a Managed Keycloak sign-in.
+var errBrokerModeNeedsDashboard = errors.New(envBrokerMode + " requires SKYCLOAK_DASHBOARD_URL")
+
 // errBrokerModeWithConsole is returned when two settings both claim the one
 // authorization server of /mcp.
 var errBrokerModeWithConsole = errors.New(envBrokerMode + " cannot be combined with " + envConsoleIssuer)
@@ -241,6 +245,9 @@ func (c httpConfig) validate() error {
 		}
 		if c.consoleIssuer != "" {
 			return errBrokerModeWithConsole
+		}
+		if strings.TrimSpace(c.dashboardURL) == "" {
+			return errBrokerModeNeedsDashboard
 		}
 	}
 	if c.consoleIssuer != "" {
@@ -341,7 +348,9 @@ type oauthFailure struct {
 	// subject is empty at the verify stage: there is no verified caller yet.
 	subject   string
 	workspace string
-	err       error
+	// project marks a failure of the project exchange rather than the dashboard's.
+	project bool
+	err     error
 }
 
 func (f *oauthFailure) Error() string { return f.err.Error() }
@@ -475,9 +484,13 @@ func logOAuthRejection(cfg httpConfig, status int, err error) {
 			fields = append(fields, "workspace="+failure.workspace)
 		}
 		if failure.stage == stageExchange && !errors.As(err, new(*platform.ExchangeError)) {
-			// Which dashboard we called: a deployment pointed at the wrong control
-			// plane fails exactly like a broken one otherwise.
-			fields = append(fields, "dashboard_host="+hostOf(cfg.dashboardURL))
+			// Which upstream we called: a deployment pointed at the wrong one fails
+			// exactly like a broken one otherwise.
+			if failure.project {
+				fields = append(fields, "project_host="+hostOf(cfg.platformEndpoint))
+			} else {
+				fields = append(fields, "dashboard_host="+hostOf(cfg.dashboardURL))
+			}
 		}
 	}
 
@@ -561,7 +574,7 @@ func (b *oauthBridge) resolveSide(ctx context.Context, token, workspaceID string
 	case project:
 		session, err := b.projectSession(ctx, token, claims.Subject, workspaceID)
 		if err != nil {
-			return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: err}
+			return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, project: true, err: err}
 		}
 		return resolvedCredential{
 			apiKey:    session.APIKey,
