@@ -66,13 +66,13 @@ func TestBrokerModeServesTheUnionOfBothSides(t *testing.T) {
 func TestBrokerModeKeepsTheOtherSideWhenOneExchangeFails(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
-		break_     func(st *modeStack)
+		breakIt    func(st *modeStack)
 		want, miss string
 		side       string
 	}{
 		{
 			name: "project",
-			break_: func(st *modeStack) {
+			breakIt: func(st *modeStack) {
 				st.api.set(func(a *fakeSecondAPI) {
 					a.status = http.StatusForbidden
 					a.body = map[string]string{"error": "no access"}
@@ -81,14 +81,14 @@ func TestBrokerModeKeepsTheOtherSideWhenOneExchangeFails(t *testing.T) {
 			want: "skycloak_list_clusters", miss: "skycloak_list_projects", side: "side=project",
 		},
 		{
-			name:   "managed",
-			break_: func(st *modeStack) { st.dash.status = http.StatusBadGateway },
-			want:   "skycloak_list_projects", miss: "skycloak_list_clusters", side: "side=managed_keycloak",
+			name:    "managed",
+			breakIt: func(st *modeStack) { st.dash.status = http.StatusBadGateway },
+			want:    "skycloak_list_projects", miss: "skycloak_list_clusters", side: "side=managed_keycloak",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			st := newModeStack(t, true)
-			tt.break_(st)
+			tt.breakIt(st)
 			token := sidesToken(t, st, bothSides...)
 
 			names, _ := signedInTools(t, st.ts.URL+"/mcp", token)
