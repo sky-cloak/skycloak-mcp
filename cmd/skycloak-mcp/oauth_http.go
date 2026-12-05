@@ -178,7 +178,16 @@ type resolvedCredential struct {
 	// project is true when the key was exchanged for the project side of a
 	// broker sign-in, which is served the project tools.
 	project bool
+	// projectKey and projectReadOnly are set when the sign-in holds a session on
+	// both sides: apiKey is then the Managed Keycloak key and projectKey the
+	// project one, and project stays false.
+	projectKey      string
+	projectReadOnly bool
 }
+
+// hasProject is true when a project session is held, alone or beside Managed
+// Keycloak's.
+func (c resolvedCredential) hasProject() bool { return c.project || c.projectKey != "" }
 
 type resolvedCredentialKey struct{}
 
@@ -198,11 +207,6 @@ var errNoScopes = errors.New("your Skycloak role grants no access to this worksp
 // errNoSide means the broker signed the person in but their sign-in covers no
 // Managed Keycloak account, so there is nothing here to act on.
 var errNoSide = errors.New("this sign-in does not cover a Managed Keycloak account")
-
-// errBothSides means a broker token covers Managed Keycloak and the project
-// side at once. One connection serves one side, so the person signs in again
-// with one of them.
-var errBothSides = errors.New("this sign-in covers both a Managed Keycloak account and a project account: sign in again and choose one")
 
 // errNoSides means a broker token in broker mode covers neither side.
 var errNoSides = errors.New("this sign-in does not cover a Managed Keycloak account or a project account")
@@ -290,13 +294,15 @@ type oauthBridge struct {
 	// console is true when tokens come from the console issuer: signature,
 	// issuer, audience and expiry are checked, as on the signed-in path.
 	console bool
-	// mode is true in broker mode: a token names the one side it covers, and
-	// that side is exchanged and served on its own.
+	// mode is true in broker mode: each side a token names is exchanged, and the
+	// tools of every side that answered are served together.
 	mode bool
 	// budget bounds verification and the exchange together on each request.
 	budget time.Duration
 	// platformExchanger swaps a token that covers the project side for a key.
 	platformExchanger *platform.Exchanger
+	// cfg is kept to log a side that failed while the other was served.
+	cfg httpConfig
 }
 
 func newExchanger(cfg httpConfig) *oauth.Exchanger {
@@ -318,6 +324,7 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 		console:   cfg.consoleIssuer != "",
 		mode:      cfg.brokerModeOn(),
 		budget:    resolveBudget,
+		cfg:       cfg,
 	}
 	if cfg.resolveBudget > 0 {
 		b.budget = cfg.resolveBudget
@@ -457,7 +464,7 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 		case http.StatusBadRequest, http.StatusForbidden, http.StatusTooManyRequests:
 			status, body = exchangeErr.Status, exchangeErr.Error()
 		}
-	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, errBothSides), errors.Is(err, errNoSides), errors.Is(err, errNoOrganization), errors.Is(err, oauth.ErrNotPermitted):
+	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, errNoSides), errors.Is(err, errNoOrganization), errors.Is(err, oauth.ErrNotPermitted):
 		status, body = http.StatusForbidden, err.Error()
 	default:
 		// The exchange itself failed. That is our dependency, not the caller's
@@ -475,7 +482,17 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 // key are all credentials and never appear; every value here comes from an
 // error message or from configuration.
 func logOAuthRejection(cfg httpConfig, status int, err error) {
-	fields := []string{"stage=unknown", fmt.Sprintf("status=%d", status)}
+	fields := failureFields(cfg, err)
+	// The status follows the stage, which is always the first field.
+	fields = append(fields[:1], append([]string{fmt.Sprintf("status=%d", status)}, fields[1:]...)...)
+	fields = append(fields, "err="+quoteDetail(err.Error()))
+	cfg.logf("oauth request rejected: %s", strings.Join(fields, " "))
+}
+
+// failureFields describes a failed resolution as log fields, the stage first.
+// Everything in them comes from an error or from configuration.
+func failureFields(cfg httpConfig, err error) []string {
+	fields := []string{"stage=unknown"}
 
 	var failure *oauthFailure
 	if errors.As(err, &failure) {
@@ -514,9 +531,7 @@ func logOAuthRejection(cfg httpConfig, status int, err error) {
 	if errors.As(err, &statusErr) {
 		fields = append(fields, fmt.Sprintf("dashboard_status=%d", statusErr.Status))
 	}
-
-	fields = append(fields, "err="+quoteDetail(err.Error()))
-	cfg.logf("oauth request rejected: %s", strings.Join(fields, " "))
+	return fields
 }
 
 // maxLoggedDetail caps the error text a rejection line carries. Part of that
@@ -566,31 +581,82 @@ func hostOf(raw string) string {
 	return u.Host
 }
 
-// resolveSide serves a broker token in broker mode. The token names the side
-// it covers: Managed Keycloak goes to the dashboard's session-key exchange and
-// its tools, the project side to the project exchange and its tools. A token
-// that covers both, or neither, is refused before anything is exchanged.
+// resolveSide serves a broker token in broker mode. Each side the token names
+// is exchanged on its own: Managed Keycloak at the dashboard's session-key
+// exchange, the project side at the project exchange. A token that names
+// neither is refused before anything is exchanged. When it names both and one
+// exchange fails, the person keeps the other side's tools and the failure is
+// logged; only when every exchange fails is the sign-in refused.
 func (b *oauthBridge) resolveSide(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
 	managed, project := claims.HasSide(oauth.SideManagedKeycloak), claims.HasSide(oauth.SidePlatform)
 	switch {
 	case managed && project:
-		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errBothSides}
+		return b.resolveBothSides(ctx, token, workspaceID, claims)
 	case managed:
 		return b.managedCredential(ctx, token, workspaceID, claims)
 	case project:
-		session, err := b.projectSession(ctx, token, claims.Subject, workspaceID)
-		if err != nil {
-			return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, project: true, err: err}
-		}
-		return resolvedCredential{
-			apiKey:    session.APIKey,
-			subject:   claims.Subject,
-			readOnly:  session.ReadOnly,
-			project:   true,
-			workspace: tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason},
-		}, nil
+		return b.projectCredential(ctx, token, workspaceID, claims)
 	}
 	return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoSides}
+}
+
+// projectCredential swaps a verified token for a project session key.
+func (b *oauthBridge) projectCredential(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
+	session, err := b.projectSession(ctx, token, claims.Subject, workspaceID)
+	if err != nil {
+		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, project: true, err: err}
+	}
+	return resolvedCredential{
+		apiKey:    session.APIKey,
+		subject:   claims.Subject,
+		readOnly:  session.ReadOnly,
+		project:   true,
+		workspace: tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason},
+	}, nil
+}
+
+// resolveBothSides exchanges the token on both sides at once, so the second
+// exchange does not spend the first one's share of the budget. Each side gets
+// its own session; nothing links the two accounts.
+func (b *oauthBridge) resolveBothSides(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
+	var (
+		managed    resolvedCredential
+		managedErr error
+		done       = make(chan struct{})
+	)
+	go func() {
+		defer close(done)
+		managed, managedErr = b.managedCredential(ctx, token, workspaceID, claims)
+	}()
+	project, projectErr := b.projectCredential(ctx, token, workspaceID, claims)
+	<-done
+
+	switch {
+	case managedErr == nil && projectErr == nil:
+		managed.projectKey = project.apiKey
+		managed.projectReadOnly = project.readOnly
+		managed.subject = claims.Subject
+		return managed, nil
+	case managedErr == nil:
+		b.logSideFailure("project", projectErr)
+		return managed, nil
+	case projectErr == nil:
+		b.logSideFailure("managed_keycloak", managedErr)
+		return project, nil
+	}
+	// Neither side answered. The project failure is logged here and the
+	// Managed Keycloak one is what the caller is told, as for a single side.
+	b.logSideFailure("project", projectErr)
+	return resolvedCredential{}, managedErr
+}
+
+// logSideFailure records that one side of a two-sided sign-in was left out of
+// the session. The line carries the stage, the statuses and the person's
+// subject, never the token or a key.
+func (b *oauthBridge) logSideFailure(side string, err error) {
+	fields := append([]string{"side=" + side}, failureFields(b.cfg, err)...)
+	fields = append(fields, "err="+quoteDetail(err.Error()))
+	b.cfg.logf("broker side left out of the session: %s", strings.Join(fields, " "))
 }
 
 // projectSession waits for the project exchange no longer than ctx allows. The

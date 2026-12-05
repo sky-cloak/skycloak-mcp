@@ -37,16 +37,27 @@ type grant struct {
 	// project is true for the project side of a broker sign-in on /mcp, which is
 	// served the project tools.
 	project bool
+	// projectKey is set when a broker sign-in holds a session on both sides:
+	// apiKey is then the Managed Keycloak key, projectKey the project one, and
+	// the server carries the tools of both, each on its own key.
+	projectKey string
+	// projectReadOnly is true when the project side's role only reads.
+	projectReadOnly bool
 }
 
 func grantOf(c resolvedCredential, allowWrites bool) grant {
-	return grant{apiKey: c.apiKey, allowWrites: allowWrites, scopes: c.scopes, workspace: c.workspace, project: c.project}
+	return grant{
+		apiKey: c.apiKey, allowWrites: allowWrites, scopes: c.scopes, workspace: c.workspace, project: c.project,
+		projectKey: c.projectKey, projectReadOnly: c.projectReadOnly,
+	}
 }
 
 // fingerprint is a digest of the grant, never the credential itself.
 func (g grant) fingerprint() string {
 	who := sha256.Sum256([]byte(g.subject + "\x00" + g.requestedWorkspace))
-	return grantDigest(g.apiKey, g.allowWrites, g.scopes, g.workspace) + "|" + strconv.FormatBool(g.project) + "|" + hex.EncodeToString(who[:8])
+	projectKey := sha256.Sum256([]byte(g.projectKey))
+	return grantDigest(g.apiKey, g.allowWrites, g.scopes, g.workspace) + "|" + strconv.FormatBool(g.project) +
+		"|" + hex.EncodeToString(projectKey[:8]) + "|" + strconv.FormatBool(g.projectReadOnly) + "|" + hex.EncodeToString(who[:8])
 }
 
 // surface registers the tools a grant is allowed on a server. One that cannot
