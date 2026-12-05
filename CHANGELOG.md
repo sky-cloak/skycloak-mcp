@@ -6,6 +6,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- `skycloak_update_cluster_security` and `skycloak_get_cluster_security` rate limiting now carry the endpoint limit `scope` (`per_ip`, the default, or `shared`). The tool schema says a limit's path is matched exactly without its query string, that `per_ip_rpm` is `0` (off) or at least `60`, and that changes take 1 to 2 minutes to apply. A `per_ip_rpm` of `0` is now sent as `0` instead of being left out.
+
 ### Fixed
 - Console token verification now accepts only signing keys whose key id starts with `mcp-`. A token signed by any other key in the console's key set is refused with a `401` and the unknown key id reason, and the log never holds the token.
 - After a person reconnects on the hosted project sign-in path, tool calls no longer fail with "the API key is invalid or revoked" until the cached key lapses. Session keys are cached per sign-in grant when the token carries a `grant_id`, on `/mcp` too, so a new grant never reuses the key of the one it replaced. Tokens without one are cached as before. When the API refuses a cached key with 401, the call drops it, exchanges its token again once and retries once; if that exchange is refused, the call says to reconnect.

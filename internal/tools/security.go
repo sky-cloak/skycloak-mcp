@@ -58,7 +58,7 @@ func getClusterSecurityHandler(api API) mcp.ToolHandlerFor[ListDomainsInput, sky
 type UpdateClusterSecurityInput struct {
 	ClusterID       string                    `json:"cluster_id" jsonschema:"the cluster ID"`
 	IPAccessControl *skycloak.IPAccessControl `json:"ip_access_control,omitempty" jsonschema:"per-path IP allow rules"`
-	RateLimiting    *skycloak.RateLimiting    `json:"rate_limiting,omitempty" jsonschema:"request-rate ceilings"`
+	RateLimiting    *skycloak.RateLimiting    `json:"rate_limiting,omitempty" jsonschema:"request-rate ceilings: global_rpm (at least 1), per_ip_rpm (0 turns the per-IP limit off, otherwise at least 60) and endpoint_limits, each with a path matched exactly without its query string, an rpm and a scope of per_ip (the default) or shared. Changes take 1 to 2 minutes to apply"`
 	WAF             *skycloak.WAF             `json:"waf,omitempty" jsonschema:"web application firewall settings"`
 	GeoBlocking     *skycloak.GeoBlocking     `json:"geo_blocking,omitempty" jsonschema:"country-based access control"`
 	BotManagement   *skycloak.BotManagement   `json:"bot_management,omitempty" jsonschema:"bot detection and challenge settings"`

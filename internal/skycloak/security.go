@@ -30,17 +30,20 @@ type IPAccessControl struct {
 	PathRules []IPPathRule `json:"path_rules"`
 }
 
-// EndpointLimit caps requests-per-minute on a path.
+// EndpointLimit caps requests-per-minute on a path. The path is matched
+// exactly, ignoring the query string. Scope is "per_ip" (each client IP has its
+// own count, the default) or "shared" (all clients share one count).
 type EndpointLimit struct {
-	Path string `json:"path"`
-	RPM  int64  `json:"rpm"`
+	Path  string `json:"path" jsonschema:"URL path to limit, matched exactly and ignoring the query string"`
+	RPM   int64  `json:"rpm" jsonschema:"maximum requests per minute for this path, at least 1"`
+	Scope string `json:"scope,omitempty" jsonschema:"how the limit counts: per_ip (each client IP counted on its own, the default) or shared (all clients counted together) (case-insensitive)"`
 }
 
 // RateLimiting configures request-rate ceilings.
 type RateLimiting struct {
 	Enabled        bool            `json:"enabled"`
-	GlobalRPM      int64           `json:"global_rpm,omitempty"`
-	PerIPRPM       int64           `json:"per_ip_rpm,omitempty"`
+	GlobalRPM      int64           `json:"global_rpm,omitempty" jsonschema:"requests-per-minute ceiling across all clients, at least 1"`
+	PerIPRPM       *int64          `json:"per_ip_rpm,omitempty" jsonschema:"requests-per-minute ceiling for each client IP: 0 disables it, otherwise at least 60"`
 	EndpointLimits []EndpointLimit `json:"endpoint_limits,omitempty"`
 }
 
@@ -107,10 +110,18 @@ func securityFromAPI(c *apiclient.ClusterSecurityConfig) *ClusterSecurity {
 		out.IPAccessControl = ipc
 	}
 	if c.RateLimiting != nil {
-		rl := &RateLimiting{Enabled: c.RateLimiting.Enabled, GlobalRPM: derefIntStar(c.RateLimiting.GlobalRpm), PerIPRPM: derefIntStar(c.RateLimiting.PerIpRpm)}
+		rl := &RateLimiting{Enabled: c.RateLimiting.Enabled, GlobalRPM: derefIntStar(c.RateLimiting.GlobalRpm)}
+		if c.RateLimiting.PerIpRpm != nil {
+			p := int64(*c.RateLimiting.PerIpRpm)
+			rl.PerIPRPM = &p
+		}
 		if c.RateLimiting.EndpointLimits != nil {
 			for _, e := range *c.RateLimiting.EndpointLimits {
 				rl.EndpointLimits = append(rl.EndpointLimits, EndpointLimit{Path: e.Path, RPM: int64(e.Rpm)})
+				if e.Scope != nil {
+					lim := &rl.EndpointLimits[len(rl.EndpointLimits)-1]
+					lim.Scope = string(*e.Scope)
+				}
 			}
 		}
 		out.RateLimiting = rl
@@ -166,14 +177,18 @@ func (s *ClusterSecurity) applyToAPI(c *apiclient.ClusterSecurityConfig) {
 			g := int(s.RateLimiting.GlobalRPM)
 			rl.GlobalRpm = &g
 		}
-		if s.RateLimiting.PerIPRPM > 0 {
-			p := int(s.RateLimiting.PerIPRPM)
+		if s.RateLimiting.PerIPRPM != nil {
+			p := int(*s.RateLimiting.PerIPRPM)
 			rl.PerIpRpm = &p
 		}
 		if len(s.RateLimiting.EndpointLimits) > 0 {
 			lims := make([]apiclient.EndpointRateLimit, 0, len(s.RateLimiting.EndpointLimits))
 			for _, e := range s.RateLimiting.EndpointLimits {
 				lims = append(lims, apiclient.EndpointRateLimit{Path: e.Path, Rpm: int(e.RPM)})
+				if e.Scope != "" {
+					sc := apiclient.EndpointRateLimitScope(e.Scope)
+					lims[len(lims)-1].Scope = &sc
+				}
 			}
 			rl.EndpointLimits = &lims
 		}
