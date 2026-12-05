@@ -44,6 +44,10 @@ var (
 // same validation reads.
 var OIDCScopes = []string{"openid", "profile", "email"}
 
+// ScopeSides is the scope a broker sign-in asks for so the token carries the
+// `sides` claim.
+const ScopeSides = "sides"
+
 const (
 	// refreshSkew mints a replacement before the current key lapses, so a tool
 	// call started just under the wire does not 401 halfway through.

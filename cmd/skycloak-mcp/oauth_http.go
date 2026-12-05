@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -116,10 +117,14 @@ func protectedResourceMetadataHandler(cfg httpConfig, resourceSuffix string) htt
 }
 
 // advertisedScopes are the scopes the sign-in is asked for. The console issuer
-// grants its own scopes, so none are named for it.
+// grants its own scopes, so none are named for it. In broker mode the sides
+// scope is asked for too, so the token says which side the person signed in to.
 func (c httpConfig) advertisedScopes() []string {
 	if c.consoleIssuer != "" {
 		return nil
+	}
+	if c.brokerModeOn() {
+		return append(slices.Clone(oauth.OIDCScopes), oauth.ScopeSides)
 	}
 	return oauth.OIDCScopes
 }
@@ -170,6 +175,9 @@ type resolvedCredential struct {
 	// readOnly is true when the exchange said the person's role only reads, so
 	// no write tool is served whatever the server allows.
 	readOnly bool
+	// project is true when the key was exchanged for the project side of a
+	// broker sign-in, which is served the project tools.
+	project bool
 }
 
 type resolvedCredentialKey struct{}
@@ -191,6 +199,28 @@ var errNoScopes = errors.New("your Skycloak role grants no access to this worksp
 // Managed Keycloak account, so there is nothing here to act on.
 var errNoSide = errors.New("this sign-in does not cover a Managed Keycloak account")
 
+// errBothSides means a broker token covers Managed Keycloak and the project
+// side at once. One connection serves one side, so the person signs in again
+// with one of them.
+var errBothSides = errors.New("this sign-in covers both a Managed Keycloak account and a project account: sign in again and choose one")
+
+// errNoSides means a broker token in broker mode covers neither side.
+var errNoSides = errors.New("this sign-in does not cover a Managed Keycloak account or a project account")
+
+// errBrokerModeNeedsBroker is returned when broker mode is on with no broker to
+// verify tokens against.
+var errBrokerModeNeedsBroker = errors.New(envBrokerMode + " requires SKYCLOAK_BROKER_URL")
+
+// errBrokerModeWithConsole is returned when two settings both claim the one
+// authorization server of /mcp.
+var errBrokerModeWithConsole = errors.New(envBrokerMode + " cannot be combined with " + envConsoleIssuer)
+
+// brokerModeOn reports whether /mcp routes each side of a broker token on its
+// own. It is off unless the setting is on and a broker is configured.
+func (c httpConfig) brokerModeOn() bool {
+	return c.brokerMode && c.brokerURL != "" && c.consoleIssuer == ""
+}
+
 // errNoOrganization means a console token carries no Managed Keycloak
 // organization, so there is nothing on this path to act on.
 var errNoOrganization = errors.New("this sign-in does not cover a Managed Keycloak organization")
@@ -204,6 +234,14 @@ var errBrokerNeedsPublicURL = errors.New("SKYCLOAK_BROKER_URL requires SKYCLOAK_
 func (c httpConfig) validate() error {
 	if c.brokerURL != "" && strings.TrimSpace(c.publicURL) == "" {
 		return errBrokerNeedsPublicURL
+	}
+	if c.brokerMode {
+		if c.brokerURL == "" {
+			return errBrokerModeNeedsBroker
+		}
+		if c.consoleIssuer != "" {
+			return errBrokerModeWithConsole
+		}
 	}
 	if c.consoleIssuer != "" {
 		if strings.TrimSpace(c.publicURL) == "" {
@@ -245,6 +283,11 @@ type oauthBridge struct {
 	// console is true when tokens come from the console issuer: signature,
 	// issuer, audience and expiry are checked, as on the signed-in path.
 	console bool
+	// mode is true in broker mode: a token names the one side it covers, and
+	// that side is exchanged and served on its own.
+	mode bool
+	// platformExchanger swaps a token that covers the project side for a key.
+	platformExchanger *platform.Exchanger
 }
 
 func newExchanger(cfg httpConfig) *oauth.Exchanger {
@@ -259,12 +302,18 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 	if !cfg.oauthEnabled() {
 		return nil
 	}
-	return &oauthBridge{
+	b := &oauthBridge{
 		verifier:  oauth.NewVerifier(cfg.authorizationServer(), nil),
 		exchanger: newExchanger(cfg),
 		broker:    cfg.consoleIssuer == "" && cfg.brokerURL != "",
 		console:   cfg.consoleIssuer != "",
+		mode:      cfg.brokerModeOn(),
 	}
+	if b.mode {
+		b.platformExchanger = platform.NewExchanger(cfg.platformConfig("").Endpoint, nil)
+		b.platformExchanger.SetLogger(cfg.logf)
+	}
+	return b
 }
 
 // resolveBudget bounds token verification and the session-key exchange together,
@@ -325,6 +374,9 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 	if err != nil {
 		return resolvedCredential{}, &oauthFailure{stage: stageVerify, workspace: workspaceID, err: err}
 	}
+	if b.mode {
+		return b.resolveSide(ctx, token, workspaceID, claims)
+	}
 	// The tools this server registers call the Managed Keycloak API. A sign-in
 	// that does not cover that side gets none of them and nothing is forwarded
 	// for it, whatever else the broker says it covers.
@@ -337,6 +389,11 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 	if b.console && claims.Organization == "" {
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoOrganization}
 	}
+	return b.managedCredential(ctx, token, workspaceID, claims)
+}
+
+// managedCredential swaps a verified token for a Managed Keycloak session key.
+func (b *oauthBridge) managedCredential(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
 	session, err := b.exchanger.SessionFor(ctx, token, claims.Subject, workspaceID, claims.Organization)
 	if err != nil {
 		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: err}
@@ -362,6 +419,7 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 	status, body := http.StatusBadGateway, exchangeUnavailableMessage
 	var ambiguous *oauth.AmbiguousWorkspaceError
 	var dashStatus *oauth.StatusError
+	var exchangeErr *platform.ExchangeError
 	switch {
 	case errors.Is(err, oauth.ErrInvalidToken),
 		errors.As(err, &dashStatus) && dashStatus.Status == http.StatusUnauthorized:
@@ -375,7 +433,16 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 		// The caller asked for something that does not parse, typically a bad
 		// ?workspace= value. Their request to fix, not their permissions.
 		status, body = http.StatusBadRequest, err.Error()
-	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, errNoOrganization), errors.Is(err, oauth.ErrNotPermitted):
+	case errors.As(err, &exchangeErr):
+		// The project exchange refused, and says what the person can do about it.
+		switch exchangeErr.Status {
+		case http.StatusUnauthorized:
+			w.Header().Set("WWW-Authenticate", challengeHeader(cfg, r))
+			status, body = http.StatusUnauthorized, "the access token was not accepted; sign in again"
+		case http.StatusBadRequest, http.StatusForbidden, http.StatusTooManyRequests:
+			status, body = exchangeErr.Status, exchangeErr.Error()
+		}
+	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, errBothSides), errors.Is(err, errNoSides), errors.Is(err, errNoOrganization), errors.Is(err, oauth.ErrNotPermitted):
 		status, body = http.StatusForbidden, err.Error()
 	default:
 		// The exchange itself failed. That is our dependency, not the caller's
@@ -407,7 +474,7 @@ func logOAuthRejection(cfg httpConfig, status int, err error) {
 		if failure.workspace != "" {
 			fields = append(fields, "workspace="+failure.workspace)
 		}
-		if failure.stage == stageExchange {
+		if failure.stage == stageExchange && !errors.As(err, new(*platform.ExchangeError)) {
 			// Which dashboard we called: a deployment pointed at the wrong control
 			// plane fails exactly like a broken one otherwise.
 			fields = append(fields, "dashboard_host="+hostOf(cfg.dashboardURL))
@@ -420,6 +487,10 @@ func logOAuthRejection(cfg httpConfig, status int, err error) {
 	}
 	// Absent when the dashboard never answered at all, which a missing field says
 	// more plainly than a zero would.
+	var exchangeErr *platform.ExchangeError
+	if errors.As(err, &exchangeErr) {
+		fields = append(fields, fmt.Sprintf("exchange_status=%d", exchangeErr.Status))
+	}
 	var statusErr *oauth.StatusError
 	if errors.As(err, &statusErr) {
 		fields = append(fields, fmt.Sprintf("dashboard_status=%d", statusErr.Status))
@@ -454,8 +525,8 @@ func logStartupConfig(cfg httpConfig) {
 	if publicURL == "" {
 		publicURL = "(derived per request)"
 	}
-	cfg.logf("http config: oauth=%t issuer=%s broker=%s console_issuer=%s dashboard=%s public_url=%s endpoint=%s platform_endpoint=%s platform_issuer=%s platform_audience=%s allow_writes=%t",
-		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), orNone(cfg.consoleIssuer), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.platformConfig("").Endpoint,
+	cfg.logf("http config: oauth=%t issuer=%s broker=%s broker_mode=%t console_issuer=%s dashboard=%s public_url=%s endpoint=%s platform_endpoint=%s platform_issuer=%s platform_audience=%s allow_writes=%t",
+		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), cfg.brokerModeOn(), orNone(cfg.consoleIssuer), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.platformConfig("").Endpoint,
 		orNone(cfg.platformIssuer), orNone(strings.Join(platformAudiences(cfg), ",")), cfg.allowWrites)
 }
 
@@ -474,4 +545,31 @@ func hostOf(raw string) string {
 		return raw
 	}
 	return u.Host
+}
+
+// resolveSide serves a broker token in broker mode. The token names the side
+// it covers: Managed Keycloak goes to the dashboard's session-key exchange and
+// its tools, the project side to the project exchange and its tools. A token
+// that covers both, or neither, is refused before anything is exchanged.
+func (b *oauthBridge) resolveSide(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
+	managed, project := claims.HasSide(oauth.SideManagedKeycloak), claims.HasSide(oauth.SidePlatform)
+	switch {
+	case managed && project:
+		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errBothSides}
+	case managed:
+		return b.managedCredential(ctx, token, workspaceID, claims)
+	case project:
+		session, err := b.platformExchanger.Session(ctx, token, claims.Subject, workspaceID)
+		if err != nil {
+			return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: err}
+		}
+		return resolvedCredential{
+			apiKey:    session.APIKey,
+			subject:   claims.Subject,
+			readOnly:  session.ReadOnly,
+			project:   true,
+			workspace: tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason},
+		}, nil
+	}
+	return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoSides}
 }

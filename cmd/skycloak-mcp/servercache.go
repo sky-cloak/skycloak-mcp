@@ -34,16 +34,19 @@ type grant struct {
 	// the server renews a refused key for that person and workspace.
 	subject            string
 	requestedWorkspace string
+	// project is true for the project side of a broker sign-in on /mcp, which is
+	// served the project tools.
+	project bool
 }
 
 func grantOf(c resolvedCredential, allowWrites bool) grant {
-	return grant{apiKey: c.apiKey, allowWrites: allowWrites, scopes: c.scopes, workspace: c.workspace}
+	return grant{apiKey: c.apiKey, allowWrites: allowWrites, scopes: c.scopes, workspace: c.workspace, project: c.project}
 }
 
 // fingerprint is a digest of the grant, never the credential itself.
 func (g grant) fingerprint() string {
 	who := sha256.Sum256([]byte(g.subject + "\x00" + g.requestedWorkspace))
-	return grantDigest(g.apiKey, g.allowWrites, g.scopes, g.workspace) + "|" + hex.EncodeToString(who[:8])
+	return grantDigest(g.apiKey, g.allowWrites, g.scopes, g.workspace) + "|" + strconv.FormatBool(g.project) + "|" + hex.EncodeToString(who[:8])
 }
 
 // surface registers the tools a grant is allowed on a server. One that cannot
