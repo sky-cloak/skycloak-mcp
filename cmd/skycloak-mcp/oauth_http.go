@@ -293,6 +293,8 @@ type oauthBridge struct {
 	// mode is true in broker mode: a token names the one side it covers, and
 	// that side is exchanged and served on its own.
 	mode bool
+	// budget bounds verification and the exchange together on each request.
+	budget time.Duration
 	// platformExchanger swaps a token that covers the project side for a key.
 	platformExchanger *platform.Exchanger
 }
@@ -315,6 +317,10 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 		broker:    cfg.consoleIssuer == "" && cfg.brokerURL != "",
 		console:   cfg.consoleIssuer != "",
 		mode:      cfg.brokerModeOn(),
+		budget:    resolveBudget,
+	}
+	if cfg.resolveBudget > 0 {
+		b.budget = cfg.resolveBudget
 	}
 	if b.mode {
 		b.platformExchanger = platform.NewExchanger(cfg.platformConfig("").Endpoint, nil)
@@ -325,7 +331,7 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 
 // resolveBudget bounds token verification and the session-key exchange together,
 // under the 5 second probe an MCP client gives initialize.
-var resolveBudget = 4 * time.Second
+const resolveBudget = 4 * time.Second
 
 // exchangeUnavailableMessage is what a client is told when the session key
 // exchange did not complete: it hung, was reset, or the dashboard failed.
@@ -368,7 +374,7 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 	}
 	// Verification and the exchange share one budget, so a slow key lookup cannot
 	// push the exchange past a client's short initialize probe.
-	ctx, cancel := context.WithTimeout(ctx, resolveBudget)
+	ctx, cancel := context.WithTimeout(ctx, b.budget)
 	defer cancel()
 	var claims *oauth.Claims
 	var err error
@@ -487,7 +493,7 @@ func logOAuthRejection(cfg httpConfig, status int, err error) {
 			// Which upstream we called: a deployment pointed at the wrong one fails
 			// exactly like a broken one otherwise.
 			if failure.project {
-				fields = append(fields, "project_host="+hostOf(cfg.platformEndpoint))
+				fields = append(fields, "project_host="+hostOf(cfg.platformConfig("").Endpoint))
 			} else {
 				fields = append(fields, "dashboard_host="+hostOf(cfg.dashboardURL))
 			}
@@ -498,12 +504,12 @@ func logOAuthRejection(cfg httpConfig, status int, err error) {
 	if errors.As(err, &verifyErr) {
 		fields = append(fields, "reason="+string(verifyErr.Reason))
 	}
-	// Absent when the dashboard never answered at all, which a missing field says
-	// more plainly than a zero would.
 	var exchangeErr *platform.ExchangeError
 	if errors.As(err, &exchangeErr) {
 		fields = append(fields, fmt.Sprintf("exchange_status=%d", exchangeErr.Status))
 	}
+	// Absent when the dashboard never answered at all, which a missing field says
+	// more plainly than a zero would.
 	var statusErr *oauth.StatusError
 	if errors.As(err, &statusErr) {
 		fields = append(fields, fmt.Sprintf("dashboard_status=%d", statusErr.Status))

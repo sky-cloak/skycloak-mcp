@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/sky-cloak/skycloak-mcp/internal/platform"
 )
 
 // modeStack serves /mcp in broker mode: the realm stands in for the broker,
@@ -302,15 +304,12 @@ func TestBrokerModeProjectExchangeStaysInTheResolveBudget(t *testing.T) {
 	release := make(chan struct{})
 	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
 	t.Cleanup(func() { close(release); slow.Close() })
-	saved := resolveBudget
-	resolveBudget = 300 * time.Millisecond
-	t.Cleanup(func() { resolveBudget = saved })
 
 	st := newModeStack(t, true)
 	cfg := httpConfig{
 		endpoint: st.upstream.srv.URL, apiVersion: "v1", userAgent: "test", allowWrites: true,
 		brokerURL: st.realm.srv.URL, brokerMode: true, dashboardURL: st.dash.srv.URL,
-		publicURL: brokerResource, platformEndpoint: slow.URL, logger: log.New(st.logs, "", 0),
+		publicURL: brokerResource, platformEndpoint: slow.URL, resolveBudget: 300 * time.Millisecond, logger: log.New(st.logs, "", 0),
 	}
 	ts := httptest.NewServer(newHTTPHandler(cfg))
 	t.Cleanup(ts.Close)
@@ -335,5 +334,14 @@ func TestBrokerModeProjectNetworkFailureNamesTheProjectHost(t *testing.T) {
 	logs := st.logs.String()
 	if !strings.Contains(logs, "project_host=") || strings.Contains(logs, "dashboard_host=") {
 		t.Fatalf("a project exchange failure must name the project host, not the dashboard:\n%s", logs)
+	}
+}
+
+func TestProjectExchangeFailureLogNamesTheDefaultProjectHost(t *testing.T) {
+	var logs strings.Builder
+	cfg := httpConfig{logger: log.New(&logs, "", 0), dashboardURL: "https://dash.example.test"}
+	logOAuthRejection(cfg, http.StatusBadGateway, &oauthFailure{stage: stageExchange, project: true, err: errors.New("connection reset")})
+	if want := "project_host=" + hostOf(platform.DefaultEndpoint); !strings.Contains(logs.String(), want) {
+		t.Fatalf("log = %q, want %q when no project endpoint is set", logs.String(), want)
 	}
 }
