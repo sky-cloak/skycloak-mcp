@@ -1192,6 +1192,45 @@ type ClusterLog struct {
 	Timestamp  time.Time `json:"timestamp"`
 }
 
+// ClusterMtls A cluster's mTLS domain choice and the hostnames the cluster reports for it.
+type ClusterMtls struct {
+	// CustomDomainRecord The wildcard record to add when `host` is a custom domain.
+	CustomDomainRecord *ClusterMtlsDnsRecord `json:"custom_domain_record,omitempty"`
+
+	// Host The domain the cluster is using for mTLS. It differs from `mtls_host` while the cluster falls back to the default domain, and is empty until the cluster has reported.
+	Host string `json:"host"`
+
+	// HostValid `false` when the cluster rejected `mtls_host` and uses the default domain meanwhile.
+	HostValid bool `json:"host_valid"`
+
+	// MtlsHost The stored choice: a verified custom domain of the cluster, or an empty string for the default domain.
+	MtlsHost string `json:"mtls_host"`
+
+	// Realms Each realm with its mTLS hostnames, sorted by realm name.
+	Realms []ClusterMtlsRealm `json:"realms"`
+}
+
+// ClusterMtlsDnsRecord The wildcard DNS record to add when the mTLS domain is a custom domain.
+type ClusterMtlsDnsRecord struct {
+	// Name Record name.
+	Name string `json:"name"`
+
+	// Type Record type, such as `CNAME`.
+	Type string `json:"type"`
+
+	// Value Record value.
+	Value string `json:"value"`
+}
+
+// ClusterMtlsRealm One realm's mTLS hostnames.
+type ClusterMtlsRealm struct {
+	// Hostnames Hostnames the realm answers on for mTLS, as reported by the cluster.
+	Hostnames []string `json:"hostnames"`
+
+	// Name Realm name.
+	Name string `json:"name"`
+}
+
 // ClusterName defines model for ClusterName.
 type ClusterName = string
 
@@ -1978,7 +2017,7 @@ type EndpointRateLimit struct {
 	// Rpm Maximum requests per minute for this path.
 	Rpm int `json:"rpm"`
 
-	// Scope How an endpoint limit counts requests.
+	// Scope Whether the limit counts per client IP or across all clients. Defaults to `per_ip` when omitted. The path is matched exactly, ignoring the query string.
 	Scope *EndpointRateLimitScope `json:"scope,omitempty"`
 }
 
@@ -2666,6 +2705,9 @@ type PasswordBlacklistFileName = string
 
 // PasswordBlacklistFileStatus defines model for PasswordBlacklistFileStatus.
 type PasswordBlacklistFileStatus string
+
+// PerIpRpmLimit Per-source-IP requests-per-minute ceiling of at least 60.
+type PerIpRpmLimit = int
 
 // PerformanceMetrics System performance metrics over the requested time window.
 type PerformanceMetrics struct {
@@ -3585,6 +3627,12 @@ type UpdateClientRoleRequest struct {
 	Name        *RealmRoleName `json:"name,omitempty"`
 }
 
+// UpdateClusterMtlsRequest Selects the domain a cluster serves mTLS on.
+type UpdateClusterMtlsRequest struct {
+	// MtlsHost A verified custom domain of the cluster, or an empty string to use the default domain. The value is trimmed and lowercased.
+	MtlsHost string `json:"mtls_host"`
+}
+
 // UpdateClusterPrivateLinkRequest Turns a cluster's Azure private link on or off and sets its subscription IDs.
 type UpdateClusterPrivateLinkRequest struct {
 	// AzureSubscriptionIds Azure subscription IDs (GUIDs, at most 20) allowed to connect. Replaces the stored list; an empty list clears it. When omitted the stored list is kept. At least one is required to enable.
@@ -4452,6 +4500,16 @@ type SetClusterMaintenanceWindowParams struct {
 	APIVersion CommonParameters `json:"API-Version"`
 }
 
+// GetClusterMtlsParams defines parameters for GetClusterMtls.
+type GetClusterMtlsParams struct {
+	APIVersion CommonParameters `json:"API-Version"`
+}
+
+// UpdateClusterMtlsParams defines parameters for UpdateClusterMtls.
+type UpdateClusterMtlsParams struct {
+	APIVersion CommonParameters `json:"API-Version"`
+}
+
 // ListOpenFGAInstancesParams defines parameters for ListOpenFGAInstances.
 type ListOpenFGAInstancesParams struct {
 	APIVersion CommonParameters `json:"API-Version"`
@@ -5199,6 +5257,9 @@ type ReplaceClusterFeaturesJSONRequestBody = ReplaceClusterFeaturesRequest
 // SetClusterMaintenanceWindowJSONRequestBody defines body for SetClusterMaintenanceWindow for application/json ContentType.
 type SetClusterMaintenanceWindowJSONRequestBody = MaintenanceWindow
 
+// UpdateClusterMtlsJSONRequestBody defines body for UpdateClusterMtls for application/json ContentType.
+type UpdateClusterMtlsJSONRequestBody = UpdateClusterMtlsRequest
+
 // CreateOpenFGAInstanceJSONRequestBody defines body for CreateOpenFGAInstance for application/json ContentType.
 type CreateOpenFGAInstanceJSONRequestBody = CreateOpenFGAInstanceRequest
 
@@ -5599,6 +5660,14 @@ type ClientInterface interface {
 	SetClusterMaintenanceWindowWithBody(ctx context.Context, clusterId ClusterId, params *SetClusterMaintenanceWindowParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	SetClusterMaintenanceWindow(ctx context.Context, clusterId ClusterId, params *SetClusterMaintenanceWindowParams, body SetClusterMaintenanceWindowJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetClusterMtls request
+	GetClusterMtls(ctx context.Context, clusterId ClusterId, params *GetClusterMtlsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateClusterMtlsWithBody request with any body
+	UpdateClusterMtlsWithBody(ctx context.Context, clusterId ClusterId, params *UpdateClusterMtlsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateClusterMtls(ctx context.Context, clusterId ClusterId, params *UpdateClusterMtlsParams, body UpdateClusterMtlsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListOpenFGAInstances request
 	ListOpenFGAInstances(ctx context.Context, clusterId ClusterId, params *ListOpenFGAInstancesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -6878,6 +6947,42 @@ func (c *Client) SetClusterMaintenanceWindowWithBody(ctx context.Context, cluste
 
 func (c *Client) SetClusterMaintenanceWindow(ctx context.Context, clusterId ClusterId, params *SetClusterMaintenanceWindowParams, body SetClusterMaintenanceWindowJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSetClusterMaintenanceWindowRequest(c.Server, clusterId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetClusterMtls(ctx context.Context, clusterId ClusterId, params *GetClusterMtlsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetClusterMtlsRequest(c.Server, clusterId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateClusterMtlsWithBody(ctx context.Context, clusterId ClusterId, params *UpdateClusterMtlsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateClusterMtlsRequestWithBody(c.Server, clusterId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateClusterMtls(ctx context.Context, clusterId ClusterId, params *UpdateClusterMtlsParams, body UpdateClusterMtlsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateClusterMtlsRequest(c.Server, clusterId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -12617,6 +12722,113 @@ func NewSetClusterMaintenanceWindowRequestWithBody(server string, clusterId Clus
 	}
 
 	operationPath := fmt.Sprintf("/clusters/%s/maintenance-window", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithLocation("simple", false, "API-Version", runtime.ParamLocationHeader, params.APIVersion)
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("API-Version", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewGetClusterMtlsRequest generates requests for GetClusterMtls
+func NewGetClusterMtlsRequest(server string, clusterId ClusterId, params *GetClusterMtlsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "cluster_id", runtime.ParamLocationPath, clusterId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/clusters/%s/mtls", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithLocation("simple", false, "API-Version", runtime.ParamLocationHeader, params.APIVersion)
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("API-Version", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewUpdateClusterMtlsRequest calls the generic UpdateClusterMtls builder with application/json body
+func NewUpdateClusterMtlsRequest(server string, clusterId ClusterId, params *UpdateClusterMtlsParams, body UpdateClusterMtlsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateClusterMtlsRequestWithBody(server, clusterId, params, "application/json", bodyReader)
+}
+
+// NewUpdateClusterMtlsRequestWithBody generates requests for UpdateClusterMtls with any type of body
+func NewUpdateClusterMtlsRequestWithBody(server string, clusterId ClusterId, params *UpdateClusterMtlsParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "cluster_id", runtime.ParamLocationPath, clusterId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/clusters/%s/mtls", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -20339,6 +20551,14 @@ type ClientWithResponsesInterface interface {
 
 	SetClusterMaintenanceWindowWithResponse(ctx context.Context, clusterId ClusterId, params *SetClusterMaintenanceWindowParams, body SetClusterMaintenanceWindowJSONRequestBody, reqEditors ...RequestEditorFn) (*SetClusterMaintenanceWindowResponse, error)
 
+	// GetClusterMtlsWithResponse request
+	GetClusterMtlsWithResponse(ctx context.Context, clusterId ClusterId, params *GetClusterMtlsParams, reqEditors ...RequestEditorFn) (*GetClusterMtlsResponse, error)
+
+	// UpdateClusterMtlsWithBodyWithResponse request with any body
+	UpdateClusterMtlsWithBodyWithResponse(ctx context.Context, clusterId ClusterId, params *UpdateClusterMtlsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateClusterMtlsResponse, error)
+
+	UpdateClusterMtlsWithResponse(ctx context.Context, clusterId ClusterId, params *UpdateClusterMtlsParams, body UpdateClusterMtlsJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateClusterMtlsResponse, error)
+
 	// ListOpenFGAInstancesWithResponse request
 	ListOpenFGAInstancesWithResponse(ctx context.Context, clusterId ClusterId, params *ListOpenFGAInstancesParams, reqEditors ...RequestEditorFn) (*ListOpenFGAInstancesResponse, error)
 
@@ -22382,6 +22602,61 @@ func (r SetClusterMaintenanceWindowResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r SetClusterMaintenanceWindowResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetClusterMtlsResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *ClusterMtls
+	ApplicationproblemJSON401 *ErrorBody
+	ApplicationproblemJSON404 *ErrorBody
+	ApplicationproblemJSON429 *ErrorBody
+	ApplicationproblemJSON500 *ErrorBody
+	ApplicationproblemJSON501 *ErrorBody
+}
+
+// Status returns HTTPResponse.Status
+func (r GetClusterMtlsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetClusterMtlsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateClusterMtlsResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *ClusterMtls
+	ApplicationproblemJSON401 *ErrorBody
+	ApplicationproblemJSON404 *ErrorBody
+	ApplicationproblemJSON422 *ValidationErrorBody
+	ApplicationproblemJSON429 *ErrorBody
+	ApplicationproblemJSON500 *ErrorBody
+	ApplicationproblemJSON501 *ErrorBody
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateClusterMtlsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateClusterMtlsResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -26553,6 +26828,32 @@ func (c *ClientWithResponses) SetClusterMaintenanceWindowWithResponse(ctx contex
 		return nil, err
 	}
 	return ParseSetClusterMaintenanceWindowResponse(rsp)
+}
+
+// GetClusterMtlsWithResponse request returning *GetClusterMtlsResponse
+func (c *ClientWithResponses) GetClusterMtlsWithResponse(ctx context.Context, clusterId ClusterId, params *GetClusterMtlsParams, reqEditors ...RequestEditorFn) (*GetClusterMtlsResponse, error) {
+	rsp, err := c.GetClusterMtls(ctx, clusterId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetClusterMtlsResponse(rsp)
+}
+
+// UpdateClusterMtlsWithBodyWithResponse request with arbitrary body returning *UpdateClusterMtlsResponse
+func (c *ClientWithResponses) UpdateClusterMtlsWithBodyWithResponse(ctx context.Context, clusterId ClusterId, params *UpdateClusterMtlsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateClusterMtlsResponse, error) {
+	rsp, err := c.UpdateClusterMtlsWithBody(ctx, clusterId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateClusterMtlsResponse(rsp)
+}
+
+func (c *ClientWithResponses) UpdateClusterMtlsWithResponse(ctx context.Context, clusterId ClusterId, params *UpdateClusterMtlsParams, body UpdateClusterMtlsJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateClusterMtlsResponse, error) {
+	rsp, err := c.UpdateClusterMtls(ctx, clusterId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateClusterMtlsResponse(rsp)
 }
 
 // ListOpenFGAInstancesWithResponse request returning *ListOpenFGAInstancesResponse
@@ -31961,6 +32262,135 @@ func ParseSetClusterMaintenanceWindowResponse(rsp *http.Response) (*SetClusterMa
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest MaintenanceWindow
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ValidationErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetClusterMtlsResponse parses an HTTP response from a GetClusterMtlsWithResponse call
+func ParseGetClusterMtlsResponse(rsp *http.Response) (*GetClusterMtlsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetClusterMtlsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ClusterMtls
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateClusterMtlsResponse parses an HTTP response from a UpdateClusterMtlsWithResponse call
+func ParseUpdateClusterMtlsResponse(rsp *http.Response) (*UpdateClusterMtlsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateClusterMtlsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ClusterMtls
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
