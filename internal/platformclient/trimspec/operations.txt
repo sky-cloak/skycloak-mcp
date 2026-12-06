@@ -41,3 +41,5 @@ ProjectBranding_uploadFavicon
 ProjectBranding_uploadFaviconDark
 ProjectBranding_deleteFavicon
 ProjectBranding_deleteFaviconDark
+ApiKeyScopes_list
+ApiKeys_create
