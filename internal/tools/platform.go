@@ -17,6 +17,7 @@ type PlatformAPI interface {
 	BrokerAPI
 	LookAPI
 	SettingsAPI
+	MatchAPI
 	ListProjects(ctx context.Context) ([]platform.Project, error)
 	CreateProject(ctx context.Context, displayName, region string) (platform.Project, error)
 	GetProject(ctx context.Context, projectID string) (platform.Project, error)
@@ -46,6 +47,7 @@ func RegisterPlatform(s *mcp.Server, api PlatformAPI, allowWrites bool, opts ...
 		opt(&o)
 	}
 	registerPlatformLook(s, api, allowWrites, o.consoleURL)
+	registerPlatformMatch(s, api)
 }
 
 // ListProjectsOutput is the structured project list.

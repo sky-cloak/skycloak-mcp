@@ -24,6 +24,7 @@ ProjectBrandingChanges_list
 ProjectBrandingPresets_list
 ProjectBrandingPresets_apply
 ProjectBranding_preview
+ProjectBranding_match
 ProjectBranding_publish
 ProjectBranding_restorePrevious
 ProjectBrandingBackgroundImage_read

@@ -276,6 +276,7 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_get_look_draft` | reads the look draft, how many fields differ from the live look, its light and dark colors and how well they read | no |
 | `skycloak_list_look_changes` | lists each draft field that differs from the live look, with both values | no |
 | `skycloak_list_look_presets` | lists the presets a draft can start from: `classic`, `ink`, `paper`, `lagoon` and `bloom` | no |
+| `skycloak_match_look` | reads a website you give (https only) and suggests a logo, colors and a bundled font for the project, naming any part the site did not give; nothing is saved and the draft does not change, and a project may match 10 times an hour | no |
 | `skycloak_save_look_draft` | changes draft fields (brand color, accent, background and text colors, font, layout, corners, product name, links) and keeps the rest; the logo is not part of the draft | yes |
 | `skycloak_upload_look_background_image` | sets the draft's background image from base64 bytes of a PNG or JPEG of at most 2 MB; shown by the split and full layouts once the draft is published | yes |
 | `skycloak_delete_look_background_image` | takes the background image out of the draft, so publishing removes the live one too | yes |

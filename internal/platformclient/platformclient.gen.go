@@ -180,6 +180,20 @@ const (
 	SamlProfileFieldId            SamlProfileField = "id"
 )
 
+// Defines values for SuggestedLogoType.
+const (
+	SuggestedLogoTypeImagejpeg   SuggestedLogoType = "image/jpeg"
+	SuggestedLogoTypeImagepng    SuggestedLogoType = "image/png"
+	SuggestedLogoTypeImagesvgXml SuggestedLogoType = "image/svg+xml"
+)
+
+// Defines values for SuggestedPart.
+const (
+	SuggestedPartColors SuggestedPart = "colors"
+	SuggestedPartFont   SuggestedPart = "font"
+	SuggestedPartLogo   SuggestedPart = "logo"
+)
+
 // Defines values for TwoStep.
 const (
 	TwoStepOff      TwoStep = "off"
@@ -728,6 +742,12 @@ type BrandingLink struct {
 	Url string `json:"url"`
 }
 
+// BrandingMatch The website to read.
+type BrandingMatch struct {
+	// Url The site's address: `https`, with a host, no user name or password, at most 2048 characters.
+	Url string `json:"url"`
+}
+
 // BrandingPalette The colors of a look in both modes.
 type BrandingPalette struct {
 	// Dark One mode's seven colors, each as `#` and six hex digits.
@@ -828,6 +848,21 @@ type BrandingPreview struct {
 type BrandingRevert struct {
 	// Field The fields of a look a draft can differ in.
 	Field BrandingField `json:"field"`
+}
+
+// BrandingSuggestion What a site suggests for a project's look. Nothing is saved.
+type BrandingSuggestion struct {
+	// Colors The colors, when the site gave some.
+	Colors *SuggestedColors `json:"colors,omitempty"`
+
+	// Font The bundled font the site names first in its font stack, when it names one.
+	Font *Font `json:"font,omitempty"`
+
+	// Logo The logo, when the site gave one that passes the upload's checks.
+	Logo *SuggestedLogo `json:"logo,omitempty"`
+
+	// Missing The parts the site did not give, in the order logo, colors, font.
+	Missing []SuggestedPart `json:"missing"`
 }
 
 // BrokerProvider A sign-in provider a project's sign-in can send people to. An `oidc` provider finds its
@@ -1286,6 +1321,36 @@ type SmsUsage struct {
 	Sends int32 `json:"sends"`
 }
 
+// SuggestedColors The colors found on the site, each `#` and six hex digits in lower case.
+type SuggestedColors struct {
+	// Background The site's background color, when it names one.
+	Background *string `json:"background,omitempty"`
+
+	// Candidates Up to 8 colors the site uses, the primary first.
+	Candidates []string `json:"candidates"`
+
+	// Primary The suggested primary color.
+	Primary string `json:"primary"`
+
+	// Text The site's text color, when it names one.
+	Text *string `json:"text,omitempty"`
+}
+
+// SuggestedLogo A logo found on the site, which passes the checks of a logo upload.
+type SuggestedLogo struct {
+	// File The file, in base64, at most 512 KB.
+	File string `json:"file"`
+
+	// Type The file's type, judged by its content.
+	Type SuggestedLogoType `json:"type"`
+}
+
+// SuggestedLogoType The file's type, judged by its content.
+type SuggestedLogoType string
+
+// SuggestedPart The parts a match can miss.
+type SuggestedPart string
+
 // TwoStep Whether users sign in with a second factor.
 type TwoStep string
 
@@ -1385,6 +1450,9 @@ type ProjectBrandingDraftSaveJSONRequestBody = BrandingDraftInput
 
 // ProjectBrandingDraftRevertJSONRequestBody defines body for ProjectBrandingDraftRevert for application/json ContentType.
 type ProjectBrandingDraftRevertJSONRequestBody = BrandingRevert
+
+// ProjectBrandingMatchJSONRequestBody defines body for ProjectBrandingMatch for application/json ContentType.
+type ProjectBrandingMatchJSONRequestBody = BrandingMatch
 
 // ProjectBrandingPresetsApplyJSONRequestBody defines body for ProjectBrandingPresetsApply for application/json ContentType.
 type ProjectBrandingPresetsApplyJSONRequestBody = BrandingPresetApply
@@ -1758,6 +1826,11 @@ type ClientInterface interface {
 
 	// ProjectBrandingUploadLogoIconDarkWithBody request with any body
 	ProjectBrandingUploadLogoIconDarkWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingMatchWithBody request with any body
+	ProjectBrandingMatchWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ProjectBrandingMatch(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingMatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ProjectBrandingPresetsList request
 	ProjectBrandingPresetsList(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2216,6 +2289,30 @@ func (c *Client) ProjectBrandingDeleteLogoIconDark(ctx context.Context, workspac
 
 func (c *Client) ProjectBrandingUploadLogoIconDarkWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewProjectBrandingUploadLogoIconDarkRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingMatchWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingMatchRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingMatch(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingMatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingMatchRequest(c.Server, workspaceId, projectId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -3836,6 +3933,60 @@ func NewProjectBrandingUploadLogoIconDarkRequestWithBody(server string, workspac
 	return req, nil
 }
 
+// NewProjectBrandingMatchRequest calls the generic ProjectBrandingMatch builder with application/json body
+func NewProjectBrandingMatchRequest(server string, workspaceId Id, projectId Id, body ProjectBrandingMatchJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectBrandingMatchRequestWithBody(server, workspaceId, projectId, "application/json", bodyReader)
+}
+
+// NewProjectBrandingMatchRequestWithBody generates requests for ProjectBrandingMatch with any type of body
+func NewProjectBrandingMatchRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/match", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewProjectBrandingPresetsListRequest generates requests for ProjectBrandingPresetsList
 func NewProjectBrandingPresetsListRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
 	var err error
@@ -4579,6 +4730,11 @@ type ClientWithResponsesInterface interface {
 
 	// ProjectBrandingUploadLogoIconDarkWithBodyWithResponse request with any body
 	ProjectBrandingUploadLogoIconDarkWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingUploadLogoIconDarkResponse, error)
+
+	// ProjectBrandingMatchWithBodyWithResponse request with any body
+	ProjectBrandingMatchWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingMatchResponse, error)
+
+	ProjectBrandingMatchWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingMatchJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingMatchResponse, error)
 
 	// ProjectBrandingPresetsListWithResponse request
 	ProjectBrandingPresetsListWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingPresetsListResponse, error)
@@ -5426,6 +5582,35 @@ func (r ProjectBrandingUploadLogoIconDarkResponse) StatusCode() int {
 	return 0
 }
 
+type ProjectBrandingMatchResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *BrandingSuggestion
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON422 *Error
+	ApplicationproblemJSON429 *Error
+	ApplicationproblemJSON502 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingMatchResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingMatchResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ProjectBrandingPresetsListResponse struct {
 	Body                      []byte
 	HTTPResponse              *http.Response
@@ -6059,6 +6244,23 @@ func (c *ClientWithResponses) ProjectBrandingUploadLogoIconDarkWithBodyWithRespo
 		return nil, err
 	}
 	return ParseProjectBrandingUploadLogoIconDarkResponse(rsp)
+}
+
+// ProjectBrandingMatchWithBodyWithResponse request with arbitrary body returning *ProjectBrandingMatchResponse
+func (c *ClientWithResponses) ProjectBrandingMatchWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingMatchResponse, error) {
+	rsp, err := c.ProjectBrandingMatchWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingMatchResponse(rsp)
+}
+
+func (c *ClientWithResponses) ProjectBrandingMatchWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingMatchJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingMatchResponse, error) {
+	rsp, err := c.ProjectBrandingMatch(ctx, workspaceId, projectId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingMatchResponse(rsp)
 }
 
 // ProjectBrandingPresetsListWithResponse request returning *ProjectBrandingPresetsListResponse
@@ -8084,6 +8286,81 @@ func ParseProjectBrandingUploadLogoIconDarkResponse(rsp *http.Response) (*Projec
 			return nil, err
 		}
 		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingMatchResponse parses an HTTP response from a ProjectBrandingMatchWithResponse call
+func ParseProjectBrandingMatchResponse(rsp *http.Response) (*ProjectBrandingMatchResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingMatchResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BrandingSuggestion
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON502 = &dest
 
 	}
 
