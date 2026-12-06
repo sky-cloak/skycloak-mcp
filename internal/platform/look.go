@@ -31,6 +31,11 @@ type Look struct {
 	ProductName     string     `json:"product_name,omitempty" jsonschema:"the product name shown on the page and in the emails"`
 	Links           []LookLink `json:"links" jsonschema:"the links at the foot of the page and the emails"`
 	LogoURL         string     `json:"logo_url,omitempty" jsonschema:"where the live logo is served; the draft cannot change it"`
+	LogoDarkURL     string     `json:"logo_dark_url,omitempty" jsonschema:"where the live logo for dark mode is served; empty when not set"`
+	LogoIconURL     string     `json:"logo_icon_url,omitempty" jsonschema:"where the live logo icon for light mode is served; empty when not set"`
+	LogoIconDarkURL string     `json:"logo_icon_dark_url,omitempty" jsonschema:"where the live logo icon for dark mode is served; empty when not set"`
+	FaviconURL      string     `json:"favicon_url,omitempty" jsonschema:"where the live favicon for light mode is served; empty when not set"`
+	FaviconDarkURL  string     `json:"favicon_dark_url,omitempty" jsonschema:"where the live favicon for dark mode is served; empty when not set"`
 	UpdatedAt       string     `json:"updated_at,omitempty" jsonschema:"when the look last changed"`
 }
 
@@ -84,13 +89,15 @@ type LookChanges struct {
 
 // LookPreset is a named look a draft can start from.
 type LookPreset struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	PrimaryColor    string `json:"primary_color"`
-	AccentColor     string `json:"accent_color"`
-	BackgroundColor string `json:"background_color"`
-	TextColor       string `json:"text_color"`
-	Font            string `json:"font"`
+	ID              string     `json:"id"`
+	Name            string     `json:"name"`
+	PrimaryColor    string     `json:"primary_color"`
+	AccentColor     string     `json:"accent_color"`
+	BackgroundColor string     `json:"background_color"`
+	TextColor       string     `json:"text_color"`
+	Font            string     `json:"font"`
+	Light           LookColors `json:"light" jsonschema:"the colors a sign-in page shows in light mode with the preset applied"`
+	Dark            LookColors `json:"dark" jsonschema:"the colors a sign-in page shows in dark mode with the preset applied"`
 }
 
 // LookFields are the fields a draft can differ in, as revert takes them.
@@ -113,6 +120,11 @@ func lookFromAPI(b *platformclient.Branding) Look {
 		Corners:         string(b.Corners),
 		ProductName:     deref(b.ProductName),
 		LogoURL:         deref(b.LogoUrl),
+		LogoDarkURL:     nullableString(b.LogoDarkUrl),
+		LogoIconURL:     nullableString(b.LogoIconUrl),
+		LogoIconDarkURL: nullableString(b.LogoIconDarkUrl),
+		FaviconURL:      nullableString(b.FaviconUrl),
+		FaviconDarkURL:  nullableString(b.FaviconDarkUrl),
 		Links:           []LookLink{},
 	}
 	for _, l := range b.Links {
@@ -333,6 +345,7 @@ func (c *Client) ListLookPresets(ctx context.Context, projectID string) ([]LookP
 		out = append(out, LookPreset{
 			ID: string(p.Id), Name: p.Name, PrimaryColor: p.PrimaryColor, AccentColor: p.AccentColor,
 			BackgroundColor: p.BackgroundColor, TextColor: p.TextColor, Font: string(p.Font),
+			Light: colorsFromAPI(p.Light), Dark: colorsFromAPI(p.Dark),
 		})
 	}
 	return out, nil
@@ -437,6 +450,11 @@ func (l Look) String() string {
 	}
 	if l.LogoURL != "" {
 		s += ", logo " + l.LogoURL
+	}
+	for _, img := range []struct{ name, url string }{{"dark logo", l.LogoDarkURL}, {"logo icon", l.LogoIconURL}, {"dark logo icon", l.LogoIconDarkURL}, {"favicon", l.FaviconURL}, {"dark favicon", l.FaviconDarkURL}} {
+		if img.url != "" {
+			s += ", " + img.name + " " + img.url
+		}
 	}
 	return s
 }

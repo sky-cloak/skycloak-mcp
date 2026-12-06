@@ -25,6 +25,8 @@ type LookAPI interface {
 	PublishLook(ctx context.Context, projectID string) (platform.Look, error)
 	RestorePreviousLook(ctx context.Context, projectID string) (platform.Look, error)
 	RemoveLogo(ctx context.Context, projectID string) (platform.Look, error)
+	SetLookImage(ctx context.Context, projectID, kind, contentType string, data []byte) (platform.Look, error)
+	RemoveLookImage(ctx context.Context, projectID, kind string) (platform.Look, error)
 	UploadBackgroundImage(ctx context.Context, projectID, contentType string, data []byte) (platform.BackgroundImage, error)
 	GetBackgroundImage(ctx context.Context, projectID string) (platform.BackgroundImage, error)
 	DeleteBackgroundImage(ctx context.Context, projectID string) error
@@ -51,7 +53,7 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 	}, listLookChangesHandler(api))
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_list_look_presets",
-		Description: "List the look presets a draft can start from (classic, ink, paper, lagoon, bloom), each with its colors and font.",
+		Description: "List the look presets a draft can start from (classic, ink, paper, lagoon, bloom), each with its colors and font. and the colors it gives the page in light and dark mode.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List look presets"},
 	}, listLookPresetsHandler(api))
 
@@ -116,6 +118,16 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 		Description: "Remove a project's logo: the hosted sign-in pages and the emails sent from then on show the product name, or nothing, in its place. Takes effect at once and does not touch the look draft. The stored file is kept and its old address still serves it, so an email already sent keeps showing it. A project with no logo is left as it is. Needs confirm=true, given only after the person agrees. Returns the live look.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(true), IdempotentHint: true, Title: "Remove project logo"},
 	}, removeProjectLogoHandler(api))
+	addTool(s, &mcp.Tool{
+		Name:        "skycloak_set_look_image",
+		Description: "Set one image of a project's live look from base64 bytes of a PNG, JPEG or SVG of at most 512 KB: the logo, the square logo icon or the favicon, each for light or dark mode. Dark mode falls back to the light image, the logo icon to the logo and the favicon to the logo icon. Takes effect at once on the hosted sign-in pages and new emails and does not touch the look draft; every other image stays as it is. Needs confirm=true, given only after the person agrees. Returns the live look.",
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(true), IdempotentHint: true, Title: "Set look image"},
+	}, setLookImageHandler(api))
+	addTool(s, &mcp.Tool{
+		Name:        "skycloak_remove_look_image",
+		Description: "Remove one image of a project's live look: the logo, the square logo icon or the favicon, each for light or dark mode. The page then uses the fallback (dark mode the light image, the logo icon the logo, the favicon the logo icon). Takes effect at once and does not touch the look draft; the stored file is kept, so an email already sent keeps showing it. An image that is not set is left as it is. Needs confirm=true, given only after the person agrees. Returns the live look.",
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(true), IdempotentHint: true, Title: "Remove look image"},
+	}, removeLookImageHandler(api))
 }
 
 func lookText(s string) *mcp.CallToolResult {
@@ -205,6 +217,7 @@ func listLookPresetsHandler(api LookAPI) mcp.ToolHandlerFor[ProjectInput, ListLo
 		fmt.Fprintf(&b, "%d preset(s).", len(ps))
 		for _, p := range ps {
 			fmt.Fprintf(&b, "\n- %s (%s): brand %s, accent %s, background %s, text %s, font %s", p.Name, p.ID, p.PrimaryColor, p.AccentColor, p.BackgroundColor, p.TextColor, p.Font)
+			fmt.Fprintf(&b, "; light: page %s, card %s, button %s; dark: page %s, card %s, button %s", p.Light.Page, p.Light.Card, p.Light.Button, p.Dark.Page, p.Dark.Card, p.Dark.Button)
 		}
 		return lookText(b.String()), ListLookPresetsOutput{Presets: ps}, nil
 	}

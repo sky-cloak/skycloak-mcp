@@ -6,6 +6,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `skycloak_set_look_image` and `skycloak_remove_look_image` set or clear one image of a project's live look: the logo, the square logo icon or the favicon, each for light or dark mode. A file is a PNG, JPEG or SVG of at most 512 KB, sent as base64. Dark mode falls back to the light image, the logo icon to the logo and the favicon to the logo icon. Both take effect at once, leave the look draft alone, need `confirm=true` given only after the person agrees, and need `--allow-writes`.
+
+### Changed
+- `skycloak_get_look` and the other tools that return the live look now also show the dark logo, the logo icon, the dark logo icon, the favicon and the dark favicon addresses, when set. `skycloak_list_look_presets` now also returns the colors each preset gives the page in light and dark mode.
 ### Changed
 - `skycloak_update_cluster_security` and `skycloak_get_cluster_security` rate limiting now carry the endpoint limit `scope` (`per_ip`, the default, or `shared`). The tool schema says a limit's path is matched exactly without its query string, that `per_ip_rpm` is `0` (off) or at least `60`, and that changes take 1 to 2 minutes to apply. A `per_ip_rpm` of `0` is now sent as `0` instead of being left out.
 

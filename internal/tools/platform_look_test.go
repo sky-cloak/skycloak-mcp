@@ -54,6 +54,19 @@ func (s *stubLook) RemoveLogo(_ context.Context, p string) (platform.Look, error
 	return l, s.err
 }
 
+func (s *stubLook) SetLookImage(_ context.Context, p, kind, ct string, data []byte) (platform.Look, error) {
+	s.calls = append(s.calls, "set-image "+p+" "+kind)
+	s.sentType, s.sentData = ct, data
+	l := s.look
+	l.LogoIconDarkURL = "https://id.example.test/icon-dark"
+	return l, s.err
+}
+
+func (s *stubLook) RemoveLookImage(_ context.Context, p, kind string) (platform.Look, error) {
+	s.calls = append(s.calls, "remove-image "+p+" "+kind)
+	return s.look, s.err
+}
+
 func (s *stubLook) UploadBackgroundImage(_ context.Context, p, ct string, data []byte) (platform.BackgroundImage, error) {
 	s.calls = append(s.calls, "upload-image "+p)
 	s.sentType, s.sentData = ct, data
@@ -106,13 +119,13 @@ func newStubLook() *stubLook {
 		look:    l,
 		draft:   platform.LookDraft{Look: l, ChangeCount: 2},
 		changes: platform.LookChanges{ChangeCount: 1, Changes: []platform.LookChange{{Field: "productName", Live: nil, Draft: "Acme"}}},
-		presets: []platform.LookPreset{{ID: "ink", Name: "Ink", PrimaryColor: "#111111", Font: "inter"}},
+		presets: []platform.LookPreset{{ID: "ink", Name: "Ink", PrimaryColor: "#111111", Font: "inter", Light: platform.LookColors{Page: "#ffffff"}, Dark: platform.LookColors{Page: "#050505"}}},
 	}
 }
 
 var lookReadTools = []string{"skycloak_get_look", "skycloak_get_look_background_image", "skycloak_get_look_draft", "skycloak_list_look_changes", "skycloak_list_look_presets"}
 
-var lookWriteTools = []string{"skycloak_apply_look_preset", "skycloak_delete_look_background_image", "skycloak_discard_look_draft", "skycloak_preview_look", "skycloak_publish_look", "skycloak_restore_previous_look", "skycloak_revert_look_field", "skycloak_save_look_draft", "skycloak_upload_look_background_image"}
+var lookWriteTools = []string{"skycloak_apply_look_preset", "skycloak_delete_look_background_image", "skycloak_discard_look_draft", "skycloak_preview_look", "skycloak_publish_look", "skycloak_remove_look_image", "skycloak_restore_previous_look", "skycloak_revert_look_field", "skycloak_save_look_draft", "skycloak_set_look_image", "skycloak_upload_look_background_image"}
 
 // Read-only, the look write tools are not offered at all; with writes, every look tool is.
 func TestLookToolsGatedOnWrites(t *testing.T) {
@@ -157,6 +170,8 @@ func TestLookToolsPassAPIErrorsThrough(t *testing.T) {
 		"skycloak_preview_look":                 {},
 		"skycloak_publish_look":                 {"confirm": true},
 		"skycloak_restore_previous_look":        {"confirm": true},
+		"skycloak_set_look_image":               {"image": "logo_icon", "image_base64": pngBase64, "confirm": true},
+		"skycloak_remove_look_image":            {"image": "favicon_dark", "confirm": true},
 	}
 	for name, a := range args {
 		a["project_id"] = "p1"
@@ -226,7 +241,7 @@ func TestListLookChanges(t *testing.T) {
 func TestListLookPresets(t *testing.T) {
 	l := newStubLook()
 	res, out, _ := listLookPresetsHandler(l)(t.Context(), nil, ProjectInput{ProjectID: "p1"})
-	if res.IsError || len(out.Presets) != 1 || !strings.Contains(resultText(res), "Ink (ink)") {
+	if res.IsError || len(out.Presets) != 1 || !strings.Contains(resultText(res), "Ink (ink)") || !strings.Contains(resultText(res), "dark: page") {
 		t.Fatalf("res=%q out=%+v", resultText(res), out)
 	}
 }

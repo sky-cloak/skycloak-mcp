@@ -1,0 +1,84 @@
+package platform
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"testing"
+)
+
+const imagesLookBody = `{"primaryColor":"#112233","accentColor":"#1d64f2","backgroundColor":"#ffffff","textColor":"#18181b","font":"inter","layout":"card","corners":"rounded","links":[],"logoUrl":"https://acme.example.test/logo","logoDarkUrl":null,"logoIconUrl":"https://acme.example.test/icon","logoIconDarkUrl":null,"faviconUrl":null,"faviconDarkUrl":"https://acme.example.test/favicon-dark"}`
+
+var lookImageRoutes = map[string]string{
+	"logo":           "/branding/logo",
+	"logo_dark":      "/branding/logo-dark",
+	"logo_icon":      "/branding/logo-icon",
+	"logo_icon_dark": "/branding/logo-icon-dark",
+	"favicon":        "/branding/favicon",
+	"favicon_dark":   "/branding/favicon-dark",
+}
+
+func TestLookImageRoutes(t *testing.T) {
+	for _, kind := range LookImageKinds {
+		t.Run(kind, func(t *testing.T) {
+			var sent []string
+			var types []string
+			c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/workspaces" {
+					writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+					return
+				}
+				b, _ := io.ReadAll(r.Body)
+				sent = append(sent, r.Method+" "+r.URL.Path+" "+string(b))
+				types = append(types, r.Header.Get("Content-Type"))
+				writeJSON(w, 200, imagesLookBody)
+			})
+			prefix := "/v1/workspaces/" + wsID + "/projects/" + projID
+			look, err := c.SetLookImage(context.Background(), projID, kind, "image/png", []byte("file"))
+			if err != nil || look.LogoIconURL != "https://acme.example.test/icon" || look.LogoDarkURL != "" || look.FaviconDarkURL != "https://acme.example.test/favicon-dark" {
+				t.Fatalf("look=%+v err=%v", look, err)
+			}
+			if _, err := c.RemoveLookImage(context.Background(), projID, kind); err != nil {
+				t.Fatal(err)
+			}
+			route := prefix + lookImageRoutes[kind]
+			if len(sent) != 2 || sent[0] != "PUT "+route+" file" || sent[1] != "DELETE "+route+" " || types[0] != "image/png" {
+				t.Fatalf("sent=%q types=%v", sent, types)
+			}
+		})
+	}
+}
+
+func TestLookImageRefusals(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		writeProblem(w, 413, `{"code":"image_too_large","message":"The file is larger than 512 KB.","field":"logoIcon"}`)
+	})
+	_, err := c.SetLookImage(context.Background(), projID, "logo_icon", "image/png", []byte("file"))
+	if e, ok := AsAPIError(err); !ok || e.StatusCode != 413 || e.Message != "The file is larger than 512 KB." {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := c.SetLookImage(context.Background(), projID, "banner", "image/png", nil); err == nil {
+		t.Fatal("an unknown image was sent")
+	}
+	if _, err := c.RemoveLookImage(context.Background(), projID, "banner"); err == nil {
+		t.Fatal("an unknown image was removed")
+	}
+}
+
+func TestListLookPresetsKeepsLightAndDark(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		writeJSON(w, 200, `{"presets":[{"id":"ink","name":"Ink","primaryColor":"#111111","accentColor":"#222222","backgroundColor":"#ffffff","textColor":"#000000","font":"inter","light":{"page":"#ffffff","card":"#fafafa","text":"#000000","link":"#111111","focus":"#111111","button":"#111111","hover":"#222222"},"dark":{"page":"#050505","card":"#101010","text":"#eeeeee","link":"#cccccc","focus":"#cccccc","button":"#dddddd","hover":"#ffffff"}}]}`)
+	})
+	ps, err := c.ListLookPresets(context.Background(), projID)
+	if err != nil || len(ps) != 1 || ps[0].Light.Card != "#fafafa" || ps[0].Dark.Page != "#050505" {
+		t.Fatalf("ps=%+v err=%v", ps, err)
+	}
+}
