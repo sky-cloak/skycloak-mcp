@@ -125,7 +125,7 @@ func TestMatchLookIsReadOnlyAndOpenWorld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cs.Close()
+	defer func() { _ = cs.Close() }()
 	list, err := cs.ListTools(t.Context(), nil)
 	if err != nil || len(list.Tools) != 1 {
 		t.Fatalf("tools=%v err=%v", list, err)
