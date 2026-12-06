@@ -6,6 +6,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- The look tools read and set `show_badge`. `skycloak_get_look` and `skycloak_get_look_draft` return `show_badge` (the value the pages show) and the read-only `may_remove_badge`, and `skycloak_save_look_draft` takes `show_badge`. When the server keeps the badge on after `false` is asked, the answer carries `true` and says so. `skycloak_revert_look_field` accepts `showBadge`.
+
 ### Changed
 - `skycloak_update_cluster_security` and `skycloak_get_cluster_security` rate limiting now carry the endpoint limit `scope` (`per_ip`, the default, or `shared`). The tool schema says a limit's path is matched exactly without its query string, that `per_ip_rpm` is `0` (off) or at least `60`, and that changes take 1 to 2 minutes to apply. A `per_ip_rpm` of `0` is now sent as `0` instead of being left out.
 

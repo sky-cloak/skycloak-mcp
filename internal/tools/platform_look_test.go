@@ -447,3 +447,47 @@ func TestLiveLookToolsRefuseWithoutConfirm(t *testing.T) {
 		t.Fatalf("the API was called without confirm: %v", l.calls)
 	}
 }
+
+func TestSaveLookDraftSetsBadge(t *testing.T) {
+	l := newStubLook()
+	l.look.ShowBadge, l.draft.Look.ShowBadge = true, true
+	off := false
+	res, out, err := saveLookDraftHandler(l)(t.Context(), nil, SaveLookDraftInput{ProjectID: "p1", ShowBadge: &off})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%q err=%v", resultText(res), err)
+	}
+	if l.saved.ShowBadge || out.Look.ShowBadge || strings.Contains(resultText(res), "kept") {
+		t.Fatalf("saved=%+v text=%q", l.saved, resultText(res))
+	}
+	// Left out, the draft's value is sent back unchanged.
+	color := "#000000"
+	if _, _, err := saveLookDraftHandler(l)(t.Context(), nil, SaveLookDraftInput{ProjectID: "p1", PrimaryColor: &color}); err != nil || !l.saved.ShowBadge {
+		t.Fatalf("saved=%+v err=%v", l.saved, err)
+	}
+}
+
+// keepsBadge answers a save as a server does that keeps the badge on.
+type keepsBadge struct{ *stubLook }
+
+func (k *keepsBadge) SaveLookDraft(ctx context.Context, p string, l platform.Look) (platform.LookDraft, error) {
+	l.ShowBadge = true
+	return k.stubLook.SaveLookDraft(ctx, p, l)
+}
+
+func TestSaveLookDraftReportsKeptBadge(t *testing.T) {
+	l := &keepsBadge{newStubLook()}
+	off := false
+	res, out, _ := saveLookDraftHandler(l)(t.Context(), nil, SaveLookDraftInput{ProjectID: "p1", ShowBadge: &off})
+	if res.IsError || !out.Look.ShowBadge || !strings.Contains(resultText(res), "The server kept show_badge at true.") {
+		t.Fatalf("res=%q out=%+v", resultText(res), out.Look)
+	}
+}
+
+func TestGetLookReturnsBadge(t *testing.T) {
+	l := newStubLook()
+	l.look.ShowBadge, l.look.MayRemoveBadge = true, false
+	_, out, _ := getLookHandler(l)(t.Context(), nil, ProjectInput{ProjectID: "p1"})
+	if !out.ShowBadge || out.MayRemoveBadge {
+		t.Fatalf("look = %+v", out)
+	}
+}

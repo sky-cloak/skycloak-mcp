@@ -30,6 +30,8 @@ type Look struct {
 	Corners         string     `json:"corners,omitempty" jsonschema:"the corner style: rounded, square or pill"`
 	ProductName     string     `json:"product_name,omitempty" jsonschema:"the product name shown on the page and in the emails"`
 	Links           []LookLink `json:"links" jsonschema:"the links at the foot of the page and the emails"`
+	ShowBadge       bool       `json:"show_badge" jsonschema:"whether the hosted sign-in pages show the badge; this is the value the server keeps, which may stay true when the setting cannot be turned off"`
+	MayRemoveBadge  bool       `json:"may_remove_badge" jsonschema:"whether the badge can be turned off; read-only"`
 	LogoURL         string     `json:"logo_url,omitempty" jsonschema:"where the live logo is served; the draft cannot change it"`
 	UpdatedAt       string     `json:"updated_at,omitempty" jsonschema:"when the look last changed"`
 }
@@ -94,7 +96,7 @@ type LookPreset struct {
 }
 
 // LookFields are the fields a draft can differ in, as revert takes them.
-var LookFields = []string{"primaryColor", "accentColor", "backgroundColor", "textColor", "font", "layout", "corners", "productName", "links"}
+var LookFields = []string{"primaryColor", "accentColor", "backgroundColor", "textColor", "font", "layout", "corners", "productName", "links", "showBadge"}
 
 // LookPresetIDs are the presets a draft can start from.
 var LookPresetIDs = []string{"classic", "ink", "paper", "lagoon", "bloom"}
@@ -114,6 +116,8 @@ func lookFromAPI(b *platformclient.Branding) Look {
 		ProductName:     deref(b.ProductName),
 		LogoURL:         deref(b.LogoUrl),
 		Links:           []LookLink{},
+		ShowBadge:       b.ShowBadge == nil || *b.ShowBadge,
+		MayRemoveBadge:  b.MayRemoveBadge != nil && *b.MayRemoveBadge,
 	}
 	for _, l := range b.Links {
 		out.Links = append(out.Links, LookLink{Label: l.Label, URL: l.Url})
@@ -151,6 +155,7 @@ func lookToAPI(l Look) platformclient.Branding {
 		Corners:         platformclient.BrandingCorners(l.Corners),
 		ProductName:     optional(l.ProductName),
 		Links:           linksToAPI(l.Links),
+		ShowBadge:       &l.ShowBadge,
 	}
 }
 
@@ -166,6 +171,7 @@ func lookToDraftInput(l Look) platformclient.BrandingDraftInput {
 		Font:            platformclient.Font(l.Font),
 		ProductName:     optional(l.ProductName),
 		Links:           linksToAPI(l.Links),
+		ShowBadge:       &l.ShowBadge,
 	}
 	if l.Layout != "" {
 		v := platformclient.BrandingLayout(l.Layout)
@@ -434,6 +440,9 @@ func (l Look) String() string {
 	}
 	if len(l.Links) > 0 {
 		s += fmt.Sprintf(", %d link(s)", len(l.Links))
+	}
+	if !l.ShowBadge {
+		s += ", badge off"
 	}
 	if l.LogoURL != "" {
 		s += ", logo " + l.LogoURL
