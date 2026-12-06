@@ -617,6 +617,24 @@ func (s stubAPI) UpdateClusterPrivateLink(_ context.Context, _ string, ids *[]st
 	return out, nil
 }
 
+func (s stubAPI) GetClusterMtls(context.Context, string) (*skycloak.Mtls, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &skycloak.Mtls{
+		MtlsHost: "auth.example.com", Host: "auth.example.com", HostValid: true,
+		Realms:             []skycloak.MtlsRealm{{Name: "acme", Hostnames: []string{"acme.mtls.auth.example.com"}}},
+		CustomDomainRecord: &skycloak.MtlsDNSRecord{Name: "*.mtls.auth.example.com", Type: "CNAME", Value: "edge.example.net"},
+	}, nil
+}
+
+func (s stubAPI) UpdateClusterMtls(_ context.Context, _ string, host string) (*skycloak.Mtls, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &skycloak.Mtls{MtlsHost: host, Host: host, HostValid: true, Realms: []skycloak.MtlsRealm{}}, nil
+}
+
 func (s stubAPI) ListClusterCAPTCHADomains(context.Context, string) (*skycloak.CAPTCHADomainsInfo, error) {
 	if s.err != nil {
 		return nil, s.err
