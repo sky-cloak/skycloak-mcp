@@ -108,11 +108,26 @@ func (c *Client) ListProviders(ctx context.Context, projectID string) ([]Provide
 	return nil, fmt.Errorf("providers list did not end after %d pages", maxPages)
 }
 
-// AddGoogleProvider adds the Google provider to a project and returns it with
-// the address to register at Google. The API does not answer that address, so
+// NewProvider is what a project sends to add a sign-in provider. Kind is one of
+// the API's provider kinds. A provider with its own keys carries OAuthID and
+// ClientSecret; DevKeys replaces both on the kinds and projects that allow it.
+// Issuer is for an oidc provider only.
+type NewProvider struct {
+	Kind         string
+	Name         string
+	Issuer       string
+	OAuthID      string
+	ClientSecret string
+	DevKeys      bool
+}
+
+// AddProvider adds a sign-in provider to a project and returns it with the
+// address to register at the provider. The API does not answer that address, so
 // it is built from the project's sign-in address; the project is read first so
-// a project that does not exist is refused before a secret is sent.
-func (c *Client) AddGoogleProvider(ctx context.Context, projectID, oauthID, clientSecret string) (Provider, string, error) {
+// a project that does not exist is refused before a secret is sent. With dev
+// keys nothing is registered at the provider, so no project is read and the
+// address is empty.
+func (c *Client) AddProvider(ctx context.Context, projectID string, p NewProvider) (Provider, string, error) {
 	pid, err := parseID("project_id", projectID)
 	if err != nil {
 		return Provider{}, "", err
@@ -121,55 +136,47 @@ func (c *Client) AddGoogleProvider(ctx context.Context, projectID, oauthID, clie
 	if err != nil {
 		return Provider{}, "", err
 	}
-	proj, err := c.gen.ProjectsReadWithResponse(ctx, ws, pid)
-	if err != nil {
-		return Provider{}, "", err
+	address := ""
+	if !p.DevKeys {
+		proj, err := c.gen.ProjectsReadWithResponse(ctx, ws, pid)
+		if err != nil {
+			return Provider{}, "", err
+		}
+		if proj.JSON200 == nil {
+			return Provider{}, "", c.statusError(proj.HTTPResponse, proj.Body)
+		}
+		address = deref(proj.JSON200.Address)
+		if address == "" {
+			return Provider{}, "", fmt.Errorf("the project has no sign-in address yet")
+		}
 	}
-	if proj.JSON200 == nil {
-		return Provider{}, "", c.statusError(proj.HTTPResponse, proj.Body)
+	typ := platformclient.BrokerProviderType(p.Kind)
+	body := platformclient.BrokerProviderCreate{Type: &typ}
+	if p.Name != "" {
+		body.Name = &p.Name
 	}
-	address := deref(proj.JSON200.Address)
-	if address == "" {
-		return Provider{}, "", fmt.Errorf("the project has no sign-in address yet")
+	if p.Issuer != "" {
+		body.Issuer = &p.Issuer
 	}
-	typ := platformclient.BrokerProviderTypeGoogle
-	resp, err := c.gen.BrokerProvidersCreateWithResponse(ctx, ws, pid, platformclient.BrokerProviderCreate{
-		Type:         &typ,
-		OauthId:      &oauthID,
-		ClientSecret: &clientSecret,
-	})
+	if p.DevKeys {
+		yes := true
+		body.DevKeys = &yes
+	} else {
+		body.OauthId = &p.OAuthID
+		body.ClientSecret = &p.ClientSecret
+	}
+	resp, err := c.gen.BrokerProvidersCreateWithResponse(ctx, ws, pid, body)
 	if err != nil {
 		return Provider{}, "", err
 	}
 	if resp.JSON201 == nil {
 		return Provider{}, "", c.statusError(resp.HTTPResponse, resp.Body)
 	}
-	return providerFromAPI(resp.JSON201), CallbackURL(address), nil
-}
-
-// AddGoogleDevKeysProvider adds the Google provider with Skycloak dev keys, so
-// no OAuth client is needed. The API allows it on development projects only.
-func (c *Client) AddGoogleDevKeysProvider(ctx context.Context, projectID string) (Provider, error) {
-	pid, err := parseID("project_id", projectID)
-	if err != nil {
-		return Provider{}, err
+	callback := ""
+	if address != "" {
+		callback = CallbackURL(address)
 	}
-	ws, err := c.workspace(ctx)
-	if err != nil {
-		return Provider{}, err
-	}
-	typ, yes := platformclient.BrokerProviderTypeGoogle, true
-	resp, err := c.gen.BrokerProvidersCreateWithResponse(ctx, ws, pid, platformclient.BrokerProviderCreate{
-		Type:    &typ,
-		DevKeys: &yes,
-	})
-	if err != nil {
-		return Provider{}, err
-	}
-	if resp.JSON201 == nil {
-		return Provider{}, c.statusError(resp.HTTPResponse, resp.Body)
-	}
-	return providerFromAPI(resp.JSON201), nil
+	return providerFromAPI(resp.JSON201), callback, nil
 }
 
 // DeleteProvider removes a provider from a project.

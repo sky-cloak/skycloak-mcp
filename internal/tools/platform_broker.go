@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -13,8 +14,7 @@ import (
 // BrokerAPI is the part of the Platform client the sign-in provider tools use.
 type BrokerAPI interface {
 	ListProviders(ctx context.Context, projectID string) ([]platform.Provider, error)
-	AddGoogleProvider(ctx context.Context, projectID, oauthID, clientSecret string) (platform.Provider, string, error)
-	AddGoogleDevKeysProvider(ctx context.Context, projectID string) (platform.Provider, error)
+	AddProvider(ctx context.Context, projectID string, p platform.NewProvider) (platform.Provider, string, error)
 	DeleteProvider(ctx context.Context, projectID, providerID string) error
 	GetBrokerSetting(ctx context.Context, projectID string) (platform.BrokerSetting, error)
 	SetBrokerSetting(ctx context.Context, projectID string, enabled bool) (platform.BrokerSetting, error)
@@ -23,7 +23,7 @@ type BrokerAPI interface {
 func registerBrokerTools(s *mcp.Server, api BrokerAPI, allowWrites bool) {
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_list_providers",
-		Description: "List the sign-in providers of a project, such as Google. The client secret is never shown.",
+		Description: "List the sign-in providers of a project, such as Google. The client secret is never shown. To add one, call skycloak_add_provider.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List providers"},
 	}, listProvidersHandler(api))
 	addTool(s, &mcp.Tool{
@@ -34,12 +34,19 @@ func registerBrokerTools(s *mcp.Server, api BrokerAPI, allowWrites bool) {
 
 	if allowWrites {
 		addTool(s, &mcp.Tool{
+			Name: "skycloak_add_provider",
+			Description: "Add a sign-in provider to a project: use this one tool for any kind (oidc, google, microsoft or github), with kind set. To see what a project has, call skycloak_list_providers; to remove one, call skycloak_delete_provider. " +
+				"Pass the OAuth client_id and client_secret created at the provider; kind oidc also needs a name and an issuer, an https address that serves an OIDC discovery document. The other kinds have a fixed issuer, so leave issuer out. " +
+				"Or, for kind google or github on a development project, set use_dev_keys=true and leave out client_id and client_secret: dev keys let you try sign-in with no console step at the provider and no redirect URI to register. Use your own keys for production; a production project refuses dev keys, and so does a kind without them. " +
+				"With your own keys, returns the callback address to register at the provider as an authorized redirect URI; the address is for the project's own sign-in address, and each custom domain serving sign-in needs its own https://<host>/broker/callback entry. With dev keys there is no callback address. A project holds at most one provider of each kind except oidc. " +
+				"Once it exists its button shows on the project's sign-in page, whether the broker setting is on or off; no rule and no setting change is needed. The secret is stored sealed and is never shown again.",
+			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), Title: "Add provider"},
+		}, addProviderHandler(api))
+		addTool(s, &mcp.Tool{
 			Name: "skycloak_add_google_provider",
-			Description: "Add Google sign-in to a project with the OAuth client ID and client secret created at Google. " +
-				"Or set use_dev_keys=true and leave out client_id and client_secret: dev keys let you try Google sign-in on a development project with no Google console step and no redirect URI to register. Use your own keys for production; a production project refuses dev keys. " +
-				"With your own keys, returns the callback address to register at Google as an authorized redirect URI; the address is for the project's own sign-in address, and each custom domain serving sign-in needs its own https://<host>/broker/callback entry. A project holds at most one Google provider. " +
-				"Once it exists the Google button shows on the project's sign-in page, whether the broker setting is on or off; no rule and no setting change is needed. The secret is stored sealed and is never shown again.",
-			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), Title: "Add Google provider"},
+			Description: "Deprecated: use skycloak_add_provider with kind google; this tool goes in the following release. It takes the same inputs as before and runs the same code. " +
+				"Add Google sign-in to a project with the OAuth client ID and client secret created at Google, or set use_dev_keys=true and leave out client_id and client_secret to try it on a development project. With your own keys, returns the callback address to register at Google as an authorized redirect URI.",
+			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), Title: "Add Google provider (deprecated)"},
 		}, addGoogleProviderHandler(api))
 		addTool(s, &mcp.Tool{
 			Name:        "skycloak_delete_provider",
@@ -86,9 +93,36 @@ func listProvidersHandler(api BrokerAPI) mcp.ToolHandlerFor[ProjectInput, ListPr
 	}
 }
 
-// AddGoogleProviderInput is the input for skycloak_add_google_provider. The
-// client secret is a plain field because the tool has to send it; it is never
-// echoed back.
+// providerKinds are the kinds of sign-in provider the API accepts, as its
+// BrokerProviderType schema spells them. A test compares them with the spec.
+var providerKinds = apiEnum{schema: "BrokerProviderType", values: []string{"oidc", "google", "microsoft", "github"}, closed: true}
+
+// devKeyKinds are the kinds Skycloak dev keys exist for.
+var devKeyKinds = []string{"google", "github"}
+
+// providerLabels are how the text names a kind.
+var providerLabels = map[string]string{"oidc": "OIDC", "google": "Google", "microsoft": "Microsoft", "github": "GitHub"}
+
+// AddProviderInput is the input for skycloak_add_provider. The client secret is
+// a plain field because the tool has to send it; it is never echoed back.
+type AddProviderInput struct {
+	ProjectID    string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
+	Kind         string `json:"kind" jsonschema:"the kind of provider: oidc, google, microsoft or github"`
+	Name         string `json:"name,omitempty" jsonschema:"a name for the provider; required for oidc, and left out on the others, where it is the provider's own name"`
+	Issuer       string `json:"issuer,omitempty" jsonschema:"the provider's issuer, an https address that serves an OIDC discovery document; required for oidc and left out on the other kinds"`
+	ClientID     string `json:"client_id,omitempty" jsonschema:"the OAuth client ID created at the provider; required unless use_dev_keys is true, and then left out"`
+	ClientSecret string `json:"client_secret,omitempty" jsonschema:"the OAuth client secret created at the provider; required unless use_dev_keys is true, and then left out"`
+	UseDevKeys   bool   `json:"use_dev_keys,omitempty" jsonschema:"true to use Skycloak dev keys instead of your own OAuth client; google and github on a development project only"`
+}
+
+// AddProviderOutput is the new provider and where to register it.
+type AddProviderOutput struct {
+	Provider    platform.Provider `json:"provider"`
+	CallbackURL string            `json:"callback_url,omitempty" jsonschema:"the address to register at the provider as an authorized redirect URI; empty with dev keys, which need none"`
+}
+
+// AddGoogleProviderInput is the input for skycloak_add_google_provider, the
+// deprecated form of skycloak_add_provider with kind google.
 type AddGoogleProviderInput struct {
 	ProjectID    string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
 	ClientID     string `json:"client_id,omitempty" jsonschema:"the OAuth client ID created at Google; required unless use_dev_keys is true, and then left out"`
@@ -96,47 +130,105 @@ type AddGoogleProviderInput struct {
 	UseDevKeys   bool   `json:"use_dev_keys,omitempty" jsonschema:"true to use Skycloak dev keys instead of your own OAuth client; development projects only"`
 }
 
-// AddGoogleProviderOutput is the new provider and where to register it.
-type AddGoogleProviderOutput struct {
-	Provider    platform.Provider `json:"provider"`
-	CallbackURL string            `json:"callback_url,omitempty" jsonschema:"the address to register at Google as an authorized redirect URI; empty with dev keys, which need none"`
+// AddGoogleProviderOutput is the output of skycloak_add_google_provider; it has
+// the same fields as before the tool became an alias.
+type AddGoogleProviderOutput = AddProviderOutput
+
+func addProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddProviderInput, AddProviderOutput] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in AddProviderInput) (*mcp.CallToolResult, AddProviderOutput, error) {
+		res, out := addProvider(ctx, api, in)
+		return res, out, nil
+	}
 }
 
 func addGoogleProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGoogleProviderInput, AddGoogleProviderOutput] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in AddGoogleProviderInput) (*mcp.CallToolResult, AddGoogleProviderOutput, error) {
-		switch {
-		case in.ProjectID == "":
-			return errResult("project_id is required"), AddGoogleProviderOutput{}, nil
-		case in.UseDevKeys && (in.ClientID != "" || in.ClientSecret != ""):
-			return errResult("With use_dev_keys=true, leave out client_id and client_secret. To use your own keys, set use_dev_keys=false."), AddGoogleProviderOutput{}, nil
-		case in.UseDevKeys:
-			return addGoogleDevKeys(ctx, api, in.ProjectID)
-		case in.ClientID == "":
-			return errResult("client_id is required"), AddGoogleProviderOutput{}, nil
-		case in.ClientSecret == "":
-			return errResult("client_secret is required"), AddGoogleProviderOutput{}, nil
-		}
-		p, callback, err := api.AddGoogleProvider(ctx, in.ProjectID, in.ClientID, in.ClientSecret)
-		if err != nil {
-			return platformToolError(err), AddGoogleProviderOutput{}, nil
-		}
-		text := fmt.Sprintf("Added the Google provider (id %s). Register this address at Google as an authorized redirect URI:\n%s\nThe Google button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the Google provider is listed.\nIf the project is also served on a custom domain, register https://<host>%s at Google as well for each such host, because each sign-in host needs its own redirect entry.", p.ID, callback, platform.CallbackPath)
-		return brokerText(text), AddGoogleProviderOutput{Provider: p, CallbackURL: callback}, nil
+		res, out := addProvider(ctx, api, AddProviderInput{
+			ProjectID: in.ProjectID, Kind: "google",
+			ClientID: in.ClientID, ClientSecret: in.ClientSecret, UseDevKeys: in.UseDevKeys,
+		})
+		return res, out, nil
 	}
 }
 
-func addGoogleDevKeys(ctx context.Context, api BrokerAPI, projectID string) (*mcp.CallToolResult, AddGoogleProviderOutput, error) {
-	p, err := api.AddGoogleDevKeysProvider(ctx, projectID)
-	if apiErr, ok := platform.AsAPIError(err); ok && apiErr.StatusCode == 409 {
-		// The API answers every refusal here with the same conflict code, so the
-		// hint names the likely causes and the API's own message follows.
-		return errResult("Could not use dev keys. They work only on development projects in regions that offer them, and the project may already have a Google provider (check with skycloak_list_providers). For a production project, create an OAuth client in Google and pass its id and secret as client_id and client_secret. " + err.Error()), AddGoogleProviderOutput{}, nil
+// addProvider checks the input for its kind, so a refusal never costs an API
+// call, then adds the provider. The client secret is scrubbed from every error
+// it returns.
+func addProvider(ctx context.Context, api BrokerAPI, in AddProviderInput) (*mcp.CallToolResult, AddProviderOutput) {
+	kind := providerKinds.canonical(in.Kind)
+	if msg := checkAddProvider(in, kind); msg != "" {
+		return errResult(msg), AddProviderOutput{}
 	}
+	label := providerLabels[kind]
+	p, callback, err := api.AddProvider(ctx, in.ProjectID, platform.NewProvider{
+		Kind: kind, Name: strings.TrimSpace(in.Name), Issuer: strings.TrimSpace(in.Issuer),
+		OAuthID: in.ClientID, ClientSecret: in.ClientSecret, DevKeys: in.UseDevKeys,
+	})
 	if err != nil {
-		return platformToolError(err), AddGoogleProviderOutput{}, nil
+		var res *mcp.CallToolResult
+		if apiErr, ok := platform.AsAPIError(err); ok && apiErr.StatusCode == 409 && in.UseDevKeys {
+			// The API answers every dev keys refusal with the same conflict code, so
+			// the hint names the likely causes and the API's own message follows.
+			res = errResult("Could not use dev keys. They work only on development projects in regions that offer them, and the project may already have a " + label + " provider (check with skycloak_list_providers). For a production project, create an OAuth client at the provider and pass its id and secret as client_id and client_secret. " + err.Error())
+		} else {
+			res = platformToolError(err)
+		}
+		return redactSecret(res, in.ClientSecret), AddProviderOutput{}
 	}
-	text := fmt.Sprintf("Added the Google provider with dev keys (id %s). No redirect URI needs registering at Google. The Google button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. Dev keys are for trying things out: use your own keys for production.", p.ID)
-	return brokerText(text), AddGoogleProviderOutput{Provider: p}, nil
+	if in.UseDevKeys {
+		text := fmt.Sprintf("Added the %s provider with dev keys (id %s). No redirect URI needs registering at %s. The %s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. Dev keys are for trying things out: use your own keys for production.", label, p.ID, label, label)
+		return brokerText(text), AddProviderOutput{Provider: p}
+	}
+	target := "at " + label
+	if kind == "oidc" {
+		target = "at the provider"
+	}
+	text := fmt.Sprintf("Added the %s provider (id %s). Register this address %s as an authorized redirect URI:\n%s\nThe %s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the %s provider is listed.\nIf the project is also served on a custom domain, register https://<host>%s %s as well for each such host, because each sign-in host needs its own redirect entry.", label, p.ID, target, callback, label, label, platform.CallbackPath, target)
+	return brokerText(text), AddProviderOutput{Provider: p, CallbackURL: callback}
+}
+
+// checkAddProvider returns what is wrong with the input, or "" when the call
+// can go to the API. Each message names the field to fix.
+func checkAddProvider(in AddProviderInput, kind string) string {
+	switch {
+	case in.ProjectID == "":
+		return "project_id is required"
+	case kind == "":
+		return "kind is required: one of " + strings.Join(providerKinds.values, ", ")
+	case !slices.Contains(providerKinds.values, kind):
+		return fmt.Sprintf("kind %q is not a provider kind: use one of %s", in.Kind, strings.Join(providerKinds.values, ", "))
+	case in.UseDevKeys && !slices.Contains(devKeyKinds, kind):
+		return fmt.Sprintf("use_dev_keys is only for kind %s; for kind %s, leave it out and pass client_id and client_secret.", strings.Join(devKeyKinds, " and "), kind)
+	case in.UseDevKeys && (in.ClientID != "" || in.ClientSecret != ""):
+		return "With use_dev_keys=true, leave out client_id and client_secret. To use your own keys, set use_dev_keys=false."
+	case kind == "oidc" && strings.TrimSpace(in.Name) == "":
+		return "name is required for kind oidc"
+	case kind == "oidc" && strings.TrimSpace(in.Issuer) == "":
+		return "issuer is required for kind oidc"
+	case kind != "oidc" && strings.TrimSpace(in.Issuer) != "":
+		return "issuer is only for kind oidc; the issuer of kind " + kind + " is fixed, so leave it out"
+	case in.UseDevKeys:
+		return ""
+	case in.ClientID == "":
+		return "client_id is required unless use_dev_keys is true"
+	case in.ClientSecret == "":
+		return "client_secret is required unless use_dev_keys is true"
+	}
+	return ""
+}
+
+// redactSecret takes the client secret out of an error result, in case the API
+// or a transport error repeats the request.
+func redactSecret(res *mcp.CallToolResult, secret string) *mcp.CallToolResult {
+	if secret == "" {
+		return res
+	}
+	for _, c := range res.Content {
+		if t, ok := c.(*mcp.TextContent); ok {
+			t.Text = strings.ReplaceAll(t.Text, secret, "[redacted]")
+		}
+	}
+	return res
 }
 
 // DeleteProviderInput is the input for skycloak_delete_provider.

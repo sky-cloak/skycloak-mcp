@@ -6,6 +6,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Deprecated
+- `skycloak_add_google_provider` is deprecated in favour of `skycloak_add_provider` with `kind` `google`. It keeps its inputs and output fields and runs the same code, and it goes in the following release.
+
 ### Changed
 - `skycloak_update_cluster_security` and `skycloak_get_cluster_security` rate limiting now carry the endpoint limit `scope` (`per_ip`, the default, or `shared`). The tool schema says a limit's path is matched exactly without its query string, that `per_ip_rpm` is `0` (off) or at least `60`, and that changes take 1 to 2 minutes to apply. A `per_ip_rpm` of `0` is now sent as `0` instead of being left out.
 
@@ -24,6 +27,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The hosted project path accepts tokens with no `openid` scope and advertises the scopes configured for it (none when unset) instead of the OpenID ones.
 
 ### Added
+- `skycloak_add_provider` adds a sign-in provider of any kind the API lists (`oidc`, `google`, `microsoft`, `github`), chosen with the required `kind`. A provider with its own keys takes `client_id` and `client_secret`, and `oidc` also takes a `name` and an `issuer`; the result has the callback address to register at the provider, with the note about custom domains. `use_dev_keys` works on `google` and `github` of a development project with no keys, and the result then has no callback address and says nothing needs registering. A kind without dev keys, dev keys with a client ID or secret, a field missing for the kind, and an issuer on a kind that fixes its own are refused before any API call, naming the field. An API refusal shows its status, code and message, and the client secret never appears in the output. A test compares the accepted kinds with the project API spec. It needs `--allow-writes`.
 - `skycloak_match_look` takes a project and a website address and returns what the site suggests for the project's look: a logo (type and base64 file), colors (a primary, optional background and text, and up to 8 candidates), a bundled font, and the parts it did not give. Nothing is saved and the look draft is not changed. A site that cannot be read, or that gave nothing to suggest, comes back as an error that says nothing was changed. It is read-only, so it is offered without `--allow-writes`.
 - `skycloak_get_look_background_image` reads a project's draft background image (type, size and dimensions), and `skycloak_upload_look_background_image` and `skycloak_delete_look_background_image` set it from base64 bytes of a PNG or JPEG of at most 2 MB, or take it out. Nothing is live until the draft is published; the split and full layouts need an image to publish. The write tools need `--allow-writes`.
 - `SKYCLOAK_BROKER_MODE` turns on broker mode for `/mcp`, off by default and used with `SKYCLOAK_BROKER_URL`. The sign-in then asks for the `sides` scope along with the OpenID ones, and a token is served by the side it names: `managed_keycloak` goes to the dashboard session-key exchange and the Managed Keycloak tools, the other side to the project exchange and the project tools. A token that names both sides, or neither, gets a `403` that says so and nothing is exchanged for it. The other endpoints are unchanged, and with the setting off `/mcp` behaves as before. A value that is not true or false stops the server at startup.

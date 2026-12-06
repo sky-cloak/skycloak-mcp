@@ -2,9 +2,17 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"gopkg.in/yaml.v3"
 
 	"github.com/sky-cloak/skycloak-mcp/internal/platform"
 )
@@ -24,14 +32,17 @@ func (s *stubBroker) ListProviders(_ context.Context, project string) ([]platfor
 	return s.providers, s.err
 }
 
-func (s *stubBroker) AddGoogleProvider(_ context.Context, project, id, secret string) (platform.Provider, string, error) {
-	s.calls = append(s.calls, "add "+project+" "+id+" "+secret)
-	return platform.Provider{ID: "prov-1", Name: "Google", Type: "google", OAuthID: id}, s.callback, s.err
-}
-
-func (s *stubBroker) AddGoogleDevKeysProvider(_ context.Context, project string) (platform.Provider, error) {
-	s.calls = append(s.calls, "devkeys "+project)
-	return platform.Provider{ID: "prov-1", Name: "Google", Type: "google", DevKeys: true}, s.err
+func (s *stubBroker) AddProvider(_ context.Context, project string, p platform.NewProvider) (platform.Provider, string, error) {
+	s.calls = append(s.calls, fmt.Sprintf("add %s %s id=%s secret=%s name=%s issuer=%s dev=%t", project, p.Kind, p.OAuthID, p.ClientSecret, p.Name, p.Issuer, p.DevKeys))
+	callback := s.callback
+	if p.DevKeys {
+		callback = ""
+	}
+	name := p.Name
+	if name == "" {
+		name = providerLabels[p.Kind]
+	}
+	return platform.Provider{ID: "prov-1", Name: name, Type: p.Kind, OAuthID: p.OAuthID, DevKeys: p.DevKeys}, callback, s.err
 }
 
 func (s *stubBroker) DeleteProvider(_ context.Context, project, provider string) error {
@@ -71,7 +82,7 @@ func TestAddGoogleProviderReturnsCallback(t *testing.T) {
 	if strings.Contains(resultText(res), "csecret") {
 		t.Fatal("the client secret was echoed in the output")
 	}
-	if len(b.calls) != 1 || b.calls[0] != "add p1 cid csecret" {
+	if len(b.calls) != 1 || b.calls[0] != "add p1 google id=cid secret=csecret name= issuer= dev=false" {
 		t.Fatalf("calls = %v", b.calls)
 	}
 }
@@ -96,7 +107,7 @@ func TestAddGoogleProviderDevKeys(t *testing.T) {
 	if err != nil || res.IsError {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
-	if len(b.calls) != 1 || b.calls[0] != "devkeys p1" {
+	if len(b.calls) != 1 || b.calls[0] != "add p1 google id= secret= name= issuer= dev=true" {
 		t.Fatalf("calls = %v", b.calls)
 	}
 	if !out.Provider.DevKeys || out.CallbackURL != "" {
@@ -158,7 +169,7 @@ func TestListProvidersMarksDevKeys(t *testing.T) {
 
 func TestAddGoogleProviderRefusal(t *testing.T) {
 	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "provider_exists", Message: "The project already has a google provider."}}
-	res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "s"})
+	res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "secret-value"})
 	if err != nil || !res.IsError {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
@@ -238,5 +249,203 @@ func TestBrokerSettingTransportFailure(t *testing.T) {
 	res, _, err := getBrokerSettingHandler(b)(t.Context(), nil, ProjectInput{ProjectID: "p"})
 	if err != nil || !res.IsError || !strings.Contains(resultText(res), "refused") {
 		t.Fatalf("res=%+v err=%v", res, err)
+	}
+}
+
+func addProviderCall(b *stubBroker, in AddProviderInput) (*mcp.CallToolResult, AddProviderOutput) {
+	res, out, _ := addProviderHandler(b)(context.Background(), nil, in)
+	return res, out
+}
+
+func TestAddProviderEachKind(t *testing.T) {
+	cb := "https://acme.example.test/broker/callback"
+	cases := []struct {
+		in   AddProviderInput
+		call string
+		text string
+	}{
+		{AddProviderInput{ProjectID: "p", Kind: "google", ClientID: "cid", ClientSecret: "csecret"}, "add p google id=cid secret=csecret name= issuer= dev=false", "Added the Google provider"},
+		{AddProviderInput{ProjectID: "p", Kind: "github", ClientID: "cid", ClientSecret: "csecret"}, "add p github id=cid secret=csecret name= issuer= dev=false", "Added the GitHub provider"},
+		{AddProviderInput{ProjectID: "p", Kind: "microsoft", ClientID: "cid", ClientSecret: "csecret"}, "add p microsoft id=cid secret=csecret name= issuer= dev=false", "Added the Microsoft provider"},
+		{AddProviderInput{ProjectID: "p", Kind: "oidc", Name: "Corp", Issuer: "https://idp.example.test", ClientID: "cid", ClientSecret: "csecret"}, "add p oidc id=cid secret=csecret name=Corp issuer=https://idp.example.test dev=false", "Added the OIDC provider"},
+		{AddProviderInput{ProjectID: "p", Kind: " GitHub ", ClientID: "cid", ClientSecret: "csecret"}, "add p github id=cid secret=csecret name= issuer= dev=false", "Added the GitHub provider"},
+	}
+	for _, tc := range cases {
+		b := &stubBroker{callback: cb}
+		res, out := addProviderCall(b, tc.in)
+		txt := resultText(res)
+		if res.IsError || out.CallbackURL != cb || len(b.calls) != 1 || b.calls[0] != tc.call {
+			t.Fatalf("%s: res=%q out=%+v calls=%v", tc.in.Kind, txt, out, b.calls)
+		}
+		for _, want := range []string{tc.text, cb, "custom domain", "https://<host>/broker/callback"} {
+			if !strings.Contains(txt, want) {
+				t.Errorf("%s: text %q lacks %q", tc.in.Kind, txt, want)
+			}
+		}
+		if strings.Contains(txt, "csecret") {
+			t.Errorf("%s: the secret is in the output", tc.in.Kind)
+		}
+	}
+}
+
+func TestAddProviderDevKeysOnGoogleAndGitHub(t *testing.T) {
+	for _, kind := range []string{"google", "github"} {
+		b := &stubBroker{callback: "https://acme.example.test/broker/callback"}
+		res, out := addProviderCall(b, AddProviderInput{ProjectID: "p", Kind: kind, UseDevKeys: true})
+		txt := resultText(res)
+		want := "add p " + kind + " id= secret= name= issuer= dev=true"
+		if res.IsError || len(b.calls) != 1 || b.calls[0] != want {
+			t.Fatalf("%s: res=%q calls=%v", kind, txt, b.calls)
+		}
+		if out.CallbackURL != "" || !out.Provider.DevKeys || strings.Contains(txt, "/broker/callback") {
+			t.Errorf("%s: out=%+v text=%q", kind, out, txt)
+		}
+		if !strings.Contains(txt, "No redirect URI needs registering") {
+			t.Errorf("%s: text %q does not say nothing needs registering", kind, txt)
+		}
+	}
+}
+
+func TestAddProviderRefusedBeforeAnyCall(t *testing.T) {
+	cases := []struct {
+		in   AddProviderInput
+		want string
+	}{
+		{AddProviderInput{Kind: "google", ClientID: "c", ClientSecret: "s"}, "project_id"},
+		{AddProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "s"}, "kind is required"},
+		{AddProviderInput{ProjectID: "p", Kind: "apple", ClientID: "c", ClientSecret: "s"}, "not a provider kind"},
+		{AddProviderInput{ProjectID: "p", Kind: "google", ClientSecret: "s"}, "client_id"},
+		{AddProviderInput{ProjectID: "p", Kind: "github", ClientID: "c"}, "client_secret"},
+		{AddProviderInput{ProjectID: "p", Kind: "oidc", Issuer: "https://i.example.test", ClientID: "c", ClientSecret: "s"}, "name is required for kind oidc"},
+		{AddProviderInput{ProjectID: "p", Kind: "oidc", Name: "Corp", ClientID: "c", ClientSecret: "s"}, "issuer is required for kind oidc"},
+		{AddProviderInput{ProjectID: "p", Kind: "google", Issuer: "https://i.example.test", ClientID: "c", ClientSecret: "s"}, "issuer is only for kind oidc"},
+		{AddProviderInput{ProjectID: "p", Kind: "oidc", Name: "Corp", UseDevKeys: true}, "use_dev_keys is only for kind google and github"},
+		{AddProviderInput{ProjectID: "p", Kind: "microsoft", UseDevKeys: true}, "use_dev_keys is only for kind google and github"},
+		{AddProviderInput{ProjectID: "p", Kind: "github", UseDevKeys: true, ClientID: "c"}, "leave out client_id and client_secret"},
+		{AddProviderInput{ProjectID: "p", Kind: "google", UseDevKeys: true, ClientSecret: "s"}, "leave out client_id and client_secret"},
+	}
+	for _, tc := range cases {
+		b := &stubBroker{}
+		res, _ := addProviderCall(b, tc.in)
+		if !res.IsError || len(b.calls) != 0 || !strings.Contains(resultText(res), tc.want) {
+			t.Errorf("%+v: res=%q calls=%v, want an error naming %q", tc.in, resultText(res), b.calls, tc.want)
+		}
+		if strings.Contains(resultText(res), "secret-value") {
+			t.Error("the secret is in the error")
+		}
+	}
+}
+
+func TestAddProviderRefusalShowsStatusCodeAndMessage(t *testing.T) {
+	for _, tc := range []struct {
+		in   AddProviderInput
+		code string
+		msg  string
+	}{
+		{AddProviderInput{ProjectID: "p", Kind: "github", UseDevKeys: true}, "conflict", "Skycloak dev keys are for development projects only."},
+		{AddProviderInput{ProjectID: "p", Kind: "github", ClientID: "c", ClientSecret: "secret-value"}, "provider_exists", "The project already has a github provider."},
+	} {
+		b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: tc.code, Message: tc.msg}}
+		res, _ := addProviderCall(b, tc.in)
+		txt := resultText(res)
+		for _, want := range []string{"409", tc.code, tc.msg} {
+			if !res.IsError || !strings.Contains(txt, want) {
+				t.Errorf("text %q lacks %q", txt, want)
+			}
+		}
+	}
+}
+
+func TestAddProviderNeverShowsTheSecret(t *testing.T) {
+	b := &stubBroker{err: errors.New("request failed: client_secret=secret-value was refused")}
+	res, _ := addProviderCall(b, AddProviderInput{ProjectID: "p", Kind: "google", ClientID: "c", ClientSecret: "secret-value"})
+	if txt := resultText(res); !res.IsError || strings.Contains(txt, "secret-value") {
+		t.Fatalf("text %q", txt)
+	}
+}
+
+func TestAddProviderToolDescriptions(t *testing.T) {
+	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
+	registerBrokerTools(s, &stubBroker{}, true)
+	ct, st := mcp.NewInMemoryTransports()
+	if _, err := s.Connect(t.Context(), st, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "0"}, nil).Connect(t.Context(), ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]*mcp.Tool{}
+	for _, tool := range list.Tools {
+		byName[tool.Name] = tool
+	}
+	add := byName["skycloak_add_provider"]
+	if add == nil {
+		t.Fatal("skycloak_add_provider is not listed")
+	}
+	for _, want := range []string{"any kind", "skycloak_list_providers", "skycloak_delete_provider"} {
+		if !strings.Contains(add.Description, want) {
+			t.Errorf("description lacks %q", want)
+		}
+	}
+	if raw, _ := json.Marshal(add.InputSchema); !strings.Contains(string(raw), `"required":["project_id","kind"]`) {
+		t.Errorf("input schema %s does not require project_id and kind", raw)
+	}
+	old := byName["skycloak_add_google_provider"]
+	if old == nil {
+		t.Fatal("skycloak_add_google_provider is not listed")
+	}
+	for _, want := range []string{"Deprecated", "skycloak_add_provider", "following release"} {
+		if !strings.Contains(old.Description, want) {
+			t.Errorf("alias description lacks %q", want)
+		}
+	}
+}
+
+func TestAliasMatchesKindGoogle(t *testing.T) {
+	cb := "https://acme.example.test/broker/callback"
+	for _, dev := range []bool{false, true} {
+		a, b := &stubBroker{callback: cb}, &stubBroker{callback: cb}
+		in := AddGoogleProviderInput{ProjectID: "p", UseDevKeys: dev}
+		kin := AddProviderInput{ProjectID: "p", Kind: "google", UseDevKeys: dev}
+		if !dev {
+			in.ClientID, in.ClientSecret = "cid", "csecret"
+			kin.ClientID, kin.ClientSecret = "cid", "csecret"
+		}
+		ares, aout, _ := addGoogleProviderHandler(a)(t.Context(), nil, in)
+		kres, kout := addProviderCall(b, kin)
+		if resultText(ares) != resultText(kres) || aout != kout || !slices.Equal(a.calls, b.calls) {
+			t.Errorf("dev=%t: alias %q %+v and kind google %q %+v differ", dev, resultText(ares), aout, resultText(kres), kout)
+		}
+	}
+}
+
+// The provider kinds the tool accepts must be the ones the Platform API lists
+// in its committed spec, so a kind the API adds or drops fails here instead of
+// reaching a person as an API error.
+func TestProviderKindsMatchTheSpec(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "platformclient", "openapi.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	want := slices.Clone(specEnum(t, doc, providerKinds.schema))
+	got := slices.Clone(providerKinds.values)
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("the tool accepts %v, the spec lists %v", got, want)
+	}
+	for _, k := range devKeyKinds {
+		if !slices.Contains(got, k) {
+			t.Errorf("dev keys kind %q is not a provider kind", k)
+		}
 	}
 }
