@@ -3798,6 +3798,17 @@ components:
             $ref: '#/components/schemas/BrandingLink'
           maxItems: 5
           description: The links shown at the foot of the page and the emails, at most five; none by default.
+        showBadge:
+          type: boolean
+          description: |-
+            Whether the hosted sign-in pages show the Skycloak badge: `true` by default, and left out of a
+            replacement it is `true`. In an answer it is the value the pages show. A project of a workspace
+            that may not remove the badge keeps it `true`: a `false` saved is answered and stored as `true`,
+            with no error.
+        mayRemoveBadge:
+          type: boolean
+          description: Whether the project's workspace may set `showBadge` to `false`. Read-only.
+          readOnly: true
         updatedAt:
           type: string
           format: date-time
@@ -3846,7 +3857,7 @@ components:
         live:
           nullable: true
           description: |-
-            The live value: a string, the links for `links`, or null for a `productName` that is not
+            The live value: a string, the links for `links`, a boolean for `showBadge`, or null for a `productName` that is not
             set.
         draft:
           description: The draft's value, of the same kind as `live`.
@@ -3982,6 +3993,9 @@ components:
             $ref: '#/components/schemas/BrandingLink'
           maxItems: 5
           description: As for a replacement.
+        showBadge:
+          type: boolean
+          description: As for a replacement.
       description: |-
         A look a draft is saved from: a branding whose accent, background and text colors are
         optional overrides. One left out is the default, which counts as no override, so a draft with
@@ -3999,6 +4013,7 @@ components:
         - links
         - layout
         - corners
+        - showBadge
       description: The fields of a look a draft can differ in.
     BrandingLayout:
       type: string

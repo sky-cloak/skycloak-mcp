@@ -64,6 +64,7 @@ const (
 	BrandingFieldLinks           BrandingField = "links"
 	BrandingFieldPrimaryColor    BrandingField = "primaryColor"
 	BrandingFieldProductName     BrandingField = "productName"
+	BrandingFieldShowBadge       BrandingField = "showBadge"
 	BrandingFieldTextColor       BrandingField = "textColor"
 )
 
@@ -599,12 +600,21 @@ type Branding struct {
 	// keeps it.
 	LogoUrl *string `json:"logoUrl,omitempty"`
 
+	// MayRemoveBadge Whether the project's workspace may set `showBadge` to `false`. Read-only.
+	MayRemoveBadge *bool `json:"mayRemoveBadge,omitempty"`
+
 	// PrimaryColor The color of buttons and links, as `#` and six hex digits: `#1d64f2` by default.
 	PrimaryColor string `json:"primaryColor"`
 
 	// ProductName The name of the project's product, shown on the page and in the emails, at most 60
 	// characters; absent by default. Absent, or only spaces, the branding has none.
 	ProductName *string `json:"productName,omitempty"`
+
+	// ShowBadge Whether the hosted sign-in pages show the Skycloak badge: `true` by default, and left out of a
+	// replacement it is `true`. In an answer it is the value the pages show. A project of a workspace
+	// that may not remove the badge keeps it `true`: a `false` saved is answered and stored as `true`,
+	// with no error.
+	ShowBadge *bool `json:"showBadge,omitempty"`
 
 	// TextColor The color of text, as `#` and six hex digits: `#18181b` by default.
 	TextColor string     `json:"textColor"`
@@ -637,7 +647,7 @@ type BrandingChange struct {
 	// Field The fields of a look a draft can differ in.
 	Field BrandingField `json:"field"`
 
-	// Live The live value: a string, the links for `links`, or null for a `productName` that is not
+	// Live The live value: a string, the links for `links`, a boolean for `showBadge`, or null for a `productName` that is not
 	// set.
 	Live nullable.Nullable[interface{}] `json:"live"`
 }
@@ -722,6 +732,9 @@ type BrandingDraftInput struct {
 
 	// ProductName As for a replacement.
 	ProductName *string `json:"productName,omitempty"`
+
+	// ShowBadge As for a replacement.
+	ShowBadge *bool `json:"showBadge,omitempty"`
 
 	// TextColor Replaces the derived text color of the light palette.
 	TextColor *string `json:"textColor,omitempty"`

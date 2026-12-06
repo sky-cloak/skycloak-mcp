@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -36,7 +37,7 @@ const notLive = "Nothing is live until the draft is published with skycloak_publ
 func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleURL string) {
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_get_look",
-		Description: "Read the live look of a project's hosted sign-in page and its emails: brand color, accent, background and text colors, font, layout, corners, product name, links and logo.",
+		Description: "Read the live look of a project's hosted sign-in page and its emails: brand color, accent, background and text colors, font, layout, corners, product name, links, badge and logo.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get look"},
 	}, getLookHandler(api))
 	addTool(s, &mcp.Tool{
@@ -66,8 +67,8 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 	}
 	addTool(s, &mcp.Tool{
 		Name: "skycloak_save_look_draft",
-		Description: "Change fields of a project's look draft: brand color, accent, background and text colors, font, layout, corners, product name and links. Fields left out keep their draft value. " +
-			"An empty accent, background or text color drops the override, so the color is derived from the brand color again; an empty product name removes it; an empty links list removes the links. " +
+		Description: "Change fields of a project's look draft: brand color, accent, background and text colors, font, layout, corners, product name, links and badge. Fields left out keep their draft value. " +
+			"An empty accent, background or text color drops the override, so the color is derived from the brand color again; an empty product name removes it; an empty links list removes the links. show_badge false asks to hide the badge on the hosted sign-in pages; the server may keep it on, and the answer holds the value it kept. " +
 			"The logo is not part of the draft and cannot be changed here. " + notLive,
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), IdempotentHint: true, Title: "Save look draft"},
 	}, saveLookDraftHandler(api))
@@ -223,11 +224,12 @@ type SaveLookDraftInput struct {
 	Corners         *string              `json:"corners,omitempty" jsonschema:"rounded, square or pill"`
 	ProductName     *string              `json:"product_name,omitempty" jsonschema:"the product name shown on the page and in the emails, at most 60 characters; empty for none"`
 	Links           *[]platform.LookLink `json:"links,omitempty" jsonschema:"the links at the foot of the page and the emails, at most five, each an https address; empty for none. Replaces the whole list"`
+	ShowBadge       *bool                `json:"show_badge,omitempty" jsonschema:"whether the hosted sign-in pages show the badge; false asks to hide it, and the server may keep it on, so read the value in the answer"`
 }
 
 func (in SaveLookDraftInput) empty() bool {
 	return in.PrimaryColor == nil && in.AccentColor == nil && in.BackgroundColor == nil && in.TextColor == nil &&
-		in.Font == nil && in.Layout == nil && in.Corners == nil && in.ProductName == nil && in.Links == nil
+		in.Font == nil && in.Layout == nil && in.Corners == nil && in.ProductName == nil && in.Links == nil && in.ShowBadge == nil
 }
 
 // apply lays the given fields over a draft's look.
@@ -247,6 +249,9 @@ func (in SaveLookDraftInput) apply(l platform.Look) platform.Look {
 	set(&l.ProductName, in.ProductName)
 	if in.Links != nil {
 		l.Links = slices.Clone(*in.Links)
+	}
+	if in.ShowBadge != nil {
+		l.ShowBadge = *in.ShowBadge
 	}
 	return l
 }
@@ -268,14 +273,18 @@ func saveLookDraftHandler(api LookAPI) mcp.ToolHandlerFor[SaveLookDraftInput, pl
 		if err != nil {
 			return platformToolError(err), platform.LookDraft{}, nil
 		}
-		return lookText(draftText("Saved the look draft.", d)), d, nil
+		lead := "Saved the look draft."
+		if in.ShowBadge != nil && *in.ShowBadge != d.Look.ShowBadge {
+			lead += " The server kept show_badge at " + strconv.FormatBool(d.Look.ShowBadge) + "."
+		}
+		return lookText(draftText(lead, d)), d, nil
 	}
 }
 
 // RevertLookFieldInput is the input of skycloak_revert_look_field.
 type RevertLookFieldInput struct {
 	ProjectID string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
-	Field     string `json:"field" jsonschema:"the field to set back: primaryColor, accentColor, backgroundColor, textColor, font, layout, corners, productName or links"`
+	Field     string `json:"field" jsonschema:"the field to set back: primaryColor, accentColor, backgroundColor, textColor, font, layout, corners, productName, links or showBadge"`
 }
 
 func revertLookFieldHandler(api LookAPI) mcp.ToolHandlerFor[RevertLookFieldInput, platform.LookDraft] {
