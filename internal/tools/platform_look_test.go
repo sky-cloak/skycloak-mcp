@@ -119,7 +119,7 @@ func newStubLook() *stubLook {
 		look:    l,
 		draft:   platform.LookDraft{Look: l, ChangeCount: 2},
 		changes: platform.LookChanges{ChangeCount: 1, Changes: []platform.LookChange{{Field: "productName", Live: nil, Draft: "Acme"}}},
-		presets: []platform.LookPreset{{ID: "ink", Name: "Ink", PrimaryColor: "#111111", Font: "inter", Light: platform.LookColors{Page: "#ffffff"}, Dark: platform.LookColors{Page: "#050505"}}},
+		presets: []platform.LookPreset{{ID: "ink", Name: "Ink", PrimaryColor: "#111111", Font: "inter", Light: platform.LookColors{Page: "#ffffff", Card: "#fafafa", Text: "#111111", Link: "#2255cc", Focus: "#3377ee", Button: "#111111", Hover: "#333333"}, Dark: platform.LookColors{Page: "#050505", Hover: "#cccccc"}}},
 	}
 }
 
@@ -241,7 +241,7 @@ func TestListLookChanges(t *testing.T) {
 func TestListLookPresets(t *testing.T) {
 	l := newStubLook()
 	res, out, _ := listLookPresetsHandler(l)(t.Context(), nil, ProjectInput{ProjectID: "p1"})
-	if res.IsError || len(out.Presets) != 1 || !strings.Contains(resultText(res), "Ink (ink)") || !strings.Contains(resultText(res), "dark: page") {
+	if res.IsError || len(out.Presets) != 1 || !strings.Contains(resultText(res), "Ink (ink)") || !strings.Contains(resultText(res), "dark: page #050505") || !strings.Contains(resultText(res), "light: page #ffffff, card #fafafa, text #111111, link #2255cc, focus #3377ee, button #111111, hover #333333") || !strings.Contains(resultText(res), "hover #cccccc") {
 		t.Fatalf("res=%q out=%+v", resultText(res), out)
 	}
 }

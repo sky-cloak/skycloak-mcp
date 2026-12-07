@@ -53,7 +53,7 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 	}, listLookChangesHandler(api))
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_list_look_presets",
-		Description: "List the look presets a draft can start from (classic, ink, paper, lagoon, bloom), each with its colors and font. and the colors it gives the page in light and dark mode.",
+		Description: "List the look presets a draft can start from (classic, ink, paper, lagoon, bloom), each with its colors and font, and the colors it gives the page in light and dark mode.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List look presets"},
 	}, listLookPresetsHandler(api))
 
@@ -192,6 +192,11 @@ func listLookChangesHandler(api LookAPI) mcp.ToolHandlerFor[ProjectInput, platfo
 	}
 }
 
+// colorsText lists every color one mode gives the page.
+func colorsText(c platform.LookColors) string {
+	return fmt.Sprintf("page %s, card %s, text %s, link %s, focus %s, button %s, hover %s", c.Page, c.Card, c.Text, c.Link, c.Focus, c.Button, c.Hover)
+}
+
 func valueText(v any) string {
 	if v == nil {
 		return "(none)"
@@ -217,7 +222,7 @@ func listLookPresetsHandler(api LookAPI) mcp.ToolHandlerFor[ProjectInput, ListLo
 		fmt.Fprintf(&b, "%d preset(s).", len(ps))
 		for _, p := range ps {
 			fmt.Fprintf(&b, "\n- %s (%s): brand %s, accent %s, background %s, text %s, font %s", p.Name, p.ID, p.PrimaryColor, p.AccentColor, p.BackgroundColor, p.TextColor, p.Font)
-			fmt.Fprintf(&b, "; light: page %s, card %s, button %s; dark: page %s, card %s, button %s", p.Light.Page, p.Light.Card, p.Light.Button, p.Dark.Page, p.Dark.Card, p.Dark.Button)
+			fmt.Fprintf(&b, "; light: %s; dark: %s", colorsText(p.Light), colorsText(p.Dark))
 		}
 		return lookText(b.String()), ListLookPresetsOutput{Presets: ps}, nil
 	}
