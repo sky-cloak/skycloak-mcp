@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"path"
@@ -31,6 +32,11 @@ type signInFramework struct {
 	files []signInFile
 	// run is the command that starts the app on a port.
 	run func(port string) string
+	// reserved are the paths the template serves itself, which a callback
+	// path cannot use.
+	reserved []string
+	// setup is an extra step for the framework, or empty.
+	setup string
 }
 
 var signInFrameworks = []signInFramework{
@@ -43,13 +49,17 @@ var signInFrameworks = []signInFramework{
 			{"app{{CALLBACK}}/route.ts", "nextjs/callback.ts"},
 			{"app/api/me/route.ts", "nextjs/me.ts"},
 		},
-		run: func(port string) string { return "npx next dev -p " + port },
+		run:      func(port string) string { return "npx next dev -p " + port },
+		reserved: []string{"/login", "/api/me"},
+		setup:    "If the app keeps its code in a src directory, put every file below under src/ (src/lib/oidc.ts, src/app/login/route.ts and so on), so the @/lib/oidc import resolves and there is only one app folder.",
 	},
 	{
-		name:  "express",
-		label: "Express",
-		files: []signInFile{{"server.mjs", "express/server.mjs"}},
-		run:   func(port string) string { return "PORT=" + port + " node server.mjs" },
+		name:     "express",
+		label:    "Express",
+		files:    []signInFile{{"server.mjs", "express/server.mjs"}},
+		run:      func(port string) string { return "PORT=" + port + " node server.mjs" },
+		reserved: []string{"/login", "/me"},
+		setup:    "The code imports express: if it is not a dependency of the app yet, install it with npm install express. It also needs to run as an ES module, which the .mjs name does.",
 	},
 }
 
@@ -108,7 +118,7 @@ func signInCodeText(ctx context.Context, api PlatformAPI, args map[string]string
 
 	apps, err := api.ListApps(ctx, args["project_id"])
 	if err != nil {
-		return "", fmt.Errorf("could not read the project's apps: %w", err)
+		return "", errors.New(promptErrorText("could not read the project's apps", err))
 	}
 	want := strings.TrimSpace(args["app_id"])
 	i := slices.IndexFunc(apps, func(a platform.App) bool { return a.ID == want || a.ClientID == want })
@@ -125,7 +135,7 @@ func signInCodeText(ctx context.Context, api PlatformAPI, args map[string]string
 
 	project, err := projectByID(ctx, api, args["project_id"])
 	if err != nil {
-		return "", fmt.Errorf("could not read the project: %w", err)
+		return "", errors.New(promptErrorText("could not read the project", err))
 	}
 	if project.Issuer == "" {
 		return "", fmt.Errorf("the project has no issuer yet, get it with skycloak_list_projects once it has one")
@@ -151,6 +161,9 @@ func signInCodeText(ctx context.Context, api PlatformAPI, args map[string]string
 	cb := ru.Path
 	if !callbackPathRE.MatchString(cb) || path.Clean(cb) != cb || slices.Contains(strings.Split(cb, "/"), "..") || slices.Contains(strings.Split(cb, "/"), ".") {
 		return "", fmt.Errorf("redirect URI %q needs a plain path such as /auth/callback, change it with skycloak_update_app", redirect)
+	}
+	if slices.Contains(fw.reserved, cb) {
+		return "", fmt.Errorf("redirect URI %q uses a path the template serves itself (%s), change it with skycloak_update_app", redirect, strings.Join(fw.reserved, " "))
 	}
 	if fw.name == "nextjs" {
 		for _, seg := range strings.Split(cb, "/") {
@@ -182,6 +195,9 @@ func signInCodeText(ctx context.Context, api PlatformAPI, args map[string]string
 	} else {
 		b.WriteString("2. This app is public, so it has no client secret and none is needed.\n")
 	}
+	if fw.setup != "" {
+		b.WriteString("   " + fw.setup + "\n")
+	}
 	b.WriteString("3. For more than a quick local try, set SESSION_SECRET to a long random value, so sessions survive a restart.\n")
 	fmt.Fprintf(&b, "4. Start the app on port %s, which the redirect URI uses: %s\n", port, fw.run(port))
 	fmt.Fprintf(&b, "5. Check it: open %s/login, sign in, and you are sent back to the app. The signed-in user is the JSON at %s.\n", ru.Scheme+"://"+ru.Host, meAddress(fw, ru))
@@ -198,6 +214,18 @@ func signInCodeText(ctx context.Context, api PlatformAPI, args map[string]string
 		fmt.Fprintf(&b, "\n%s\n````%s\n%s````\n", strings.ReplaceAll(f.path, "{{CALLBACK}}", cb), codeLanguage(f.source), code)
 	}
 	return b.String(), nil
+}
+
+// promptErrorText words an API failure with the same hints the tools give.
+func promptErrorText(what string, err error) string {
+	res := platformToolError(err)
+	text := err.Error()
+	if len(res.Content) > 0 {
+		if tc, ok := res.Content[0].(*mcp.TextContent); ok {
+			text = tc.Text
+		}
+	}
+	return what + ": " + text
 }
 
 func meAddress(fw signInFramework, ru *url.URL) string {

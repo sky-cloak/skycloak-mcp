@@ -1,12 +1,18 @@
 package tools
 
 import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -201,6 +207,16 @@ func TestSignInCodeRefusals(t *testing.T) {
 			a.RedirectURIs = []string{"http://localhost:3000/a/*"}
 			return signInStub(a)
 		}(), base, "plain path"},
+		{"login path", func() stubPlatform {
+			a := signInApp()
+			a.RedirectURIs = []string{"http://localhost:3000/login"}
+			return signInStub(a)
+		}(), base, "serves itself"},
+		{"me path for next", func() stubPlatform {
+			a := signInApp()
+			a.RedirectURIs = []string{"http://localhost:3000/api/me"}
+			return signInStub(a)
+		}(), with("framework", "nextjs"), "serves itself"},
 		{"underscore for next", func() stubPlatform {
 			a := signInApp()
 			a.RedirectURIs = []string{"http://localhost:3000/_auth/cb"}
@@ -214,32 +230,186 @@ func TestSignInCodeRefusals(t *testing.T) {
 			}
 		})
 	}
+	if _, err := signInPrompt(t, stubPlatform{err: platform.ErrConnectAgain}, base); err == nil || !strings.Contains(err.Error(), platform.ErrConnectAgain.Error()) {
+		t.Errorf("a sign-in failure lost its hint: %v", err)
+	}
 	if _, err := signInPrompt(t, signInStub(signInApp()), map[string]string{"framework": "express"}); err == nil {
 		t.Error("a missing project_id was accepted")
 	}
 }
 
-// TestSignInCodeTemplatesParse checks the filled code is valid JavaScript, so
-// a template cannot ship with a syntax error. It needs node and is skipped
-// where node is missing.
+// codeBlocks returns the file path and code of every file in a prompt text.
+func codeBlocks(t *testing.T, text string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, m := range regexp.MustCompile("(?s)\n([^\n]+)\n````(?:js|ts)\n(.*?)````").FindAllStringSubmatch(text, -1) {
+		out[m[1]] = m[2]
+	}
+	if len(out) == 0 {
+		t.Fatal("no code block")
+	}
+	return out
+}
+
+// TestSignInCodeTemplatesParse checks the filled code of both templates has
+// no value left unfilled and is valid JavaScript or TypeScript syntax. It
+// needs node and is skipped where node is missing.
 func TestSignInCodeTemplatesParse(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
 	}
-	text, err := signInPrompt(t, signInStub(signInApp()), map[string]string{"framework": "express", "project_id": signInProject, "app_id": "app-1"})
+	for _, framework := range []string{"express", "nextjs"} {
+		text, err := signInPrompt(t, signInStub(signInApp()), map[string]string{"framework": framework, "project_id": signInProject, "app_id": "app-1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		for name, code := range codeBlocks(t, text) {
+			if m := markerRE.FindString(code); m != "" {
+				t.Errorf("%s: value left unfilled: %s", name, m)
+			}
+			file := filepath.Join(dir, strings.ReplaceAll(name, "/", "_"))
+			if err := os.WriteFile(file, []byte(code), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"--check", file}
+			if strings.HasSuffix(name, ".ts") {
+				args = []string{"--experimental-strip-types", "--check", file}
+			}
+			if out, err := exec.Command(node, args...).CombinedOutput(); err != nil {
+				t.Errorf("%s: node --check: %v\n%s", name, err, out)
+			}
+		}
+	}
+}
+
+// TestExpressTemplateRefusesATransactionCookieAsASession runs the filled
+// Express code against a stand-in issuer: the cookie /login sets for a
+// sign-in in progress must not work as a signed-in session.
+func TestExpressTemplateRefusesATransactionCookieAsASession(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	var issuer string
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"issuer":                 issuer,
+			"authorization_endpoint": issuer + "/authorize",
+			"token_endpoint":         issuer + "/token",
+			"userinfo_endpoint":      issuer + "/userinfo",
+		})
+	}))
+	defer idp.Close()
+	issuer = idp.URL
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile("(?s)````js\n(.*?)````").FindStringSubmatch(text)
-	if m == nil {
-		t.Fatal("no code block")
-	}
-	file := filepath.Join(t.TempDir(), "server.mjs")
-	if err := os.WriteFile(file, []byte(m[1]), 0o600); err != nil {
+	port := l.Addr().(*net.TCPAddr).Port
+	_ = l.Close()
+
+	app := signInApp()
+	app.RedirectURIs = []string{fmt.Sprintf("http://127.0.0.1:%d/auth/callback", port)}
+	api := signInStub(app)
+	api.projects[0].Issuer = issuer
+	text, err := signInPrompt(t, api, map[string]string{"framework": "express", "project_id": signInProject, "app_id": "app-1"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command(node, "--check", file).CombinedOutput(); err != nil {
-		t.Fatalf("node --check: %v\n%s", err, out)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "server.mjs"), []byte(codeBlocks(t, text)["server.mjs"]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// express resolves from the folder of the file, so a stand-in module stands
+	// in for it with the few calls the template makes.
+	stub := filepath.Join(dir, "node_modules", "express")
+	if err := os.MkdirAll(stub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stub, "package.json"), []byte(`{"name":"express","main":"index.js"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stub, "index.js"), []byte(expressStub), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.CommandContext(t.Context(), node, filepath.Join(dir, "server.mjs"))
+	cmd.Env = append(os.Environ(), fmt.Sprintf("PORT=%d", port))
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+
+	base := fmt.Sprintf("http://127.0.0.1:%d", port)
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	var login *http.Response
+	for range 50 {
+		if login, err = client.Get(base + "/login"); err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = login.Body.Close()
+	var tx string
+	for _, c := range login.Cookies() {
+		if c.Name == "oidc_tx" {
+			tx = c.Value
+		}
+	}
+	if tx == "" {
+		t.Fatal("/login set no oidc_tx cookie")
+	}
+	req, _ := http.NewRequest(http.MethodGet, base+"/me", nil)
+	req.AddCookie(&http.Cookie{Name: "session", Value: tx})
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("/me with a transaction value as the session = %d, want 401", res.StatusCode)
+	}
+
+	// A callback with no state, against a transaction that has none, is refused.
+	req, _ = http.NewRequest(http.MethodGet, base+"/auth/callback?code=x", nil)
+	req.AddCookie(&http.Cookie{Name: "oidc_tx", Value: tx})
+	res, err = client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusBadRequest {
+		t.Errorf("callback with no state = %d, want 400", res.StatusCode)
 	}
 }
+
+// expressStub is the part of express the template uses, over node's http.
+const expressStub = `
+const http = require("node:http");
+module.exports = function () {
+  const routes = [];
+  const app = { get: (path, fn) => routes.push([path, fn]),
+    listen: (port, cb) => { http.createServer((rq, rs) => {
+      const u = new URL(rq.url, "http://x");
+      rq.query = Object.fromEntries(u.searchParams);
+      const set = [];
+      rs.status = (c) => { rs.statusCode = c; return rs; };
+      rs.json = (o) => { rs.setHeader("content-type", "application/json"); rs.end(JSON.stringify(o)); return rs; };
+      rs.type = () => rs;
+      rs.send = (s) => { rs.end(s); return rs; };
+      rs.cookie = (n, v) => { set.push(n + "=" + encodeURIComponent(v) + "; Path=/"); rs.setHeader("set-cookie", set); };
+      rs.clearCookie = () => {};
+      rs.redirect = (l) => { rs.statusCode = 302; rs.setHeader("location", l); rs.end(); };
+      const r = routes.find(([p]) => p === u.pathname);
+      if (!r) { rs.statusCode = 404; return rs.end(); }
+      Promise.resolve(r[1](rq, rs, (e) => { rs.statusCode = 500; rs.end(String(e)); }));
+    }).listen(port, cb); } };
+  return app;
+};
+`

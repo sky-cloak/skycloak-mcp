@@ -16,22 +16,25 @@ const secret = process.env.SESSION_SECRET ?? randomBytes(32).toString("hex");
 const secure = config.redirectUri.startsWith("https:");
 const trimSlash = (s) => s.replace(/\/+$/, "");
 const randomString = () => randomBytes(32).toString("base64url");
-const mac = (body) => createHmac("sha256", secret).update(body).digest();
+const mac = (purpose, body) => createHmac("sha256", secret).update(`${purpose}.${body}`).digest();
 
 // seal signs a value so a cookie holding it cannot be changed by the browser.
-function seal(value) {
-  const body = Buffer.from(JSON.stringify(value)).toString("base64url");
-  return `${body}.${mac(body).toString("base64url")}`;
+// The purpose is part of the signature and the expiry is inside the value, so
+// a sealed value works only as the cookie it was made for and only until it ends.
+function seal(purpose, value, maxAge) {
+  const body = Buffer.from(JSON.stringify({ v: value, exp: Date.now() + maxAge * 1000 })).toString("base64url");
+  return `${body}.${mac(purpose, body).toString("base64url")}`;
 }
 
-function unseal(token) {
+function unseal(purpose, token) {
   const [body, sig] = (token ?? "").split(".");
   if (!body || !sig) return null;
-  const want = mac(body);
+  const want = mac(purpose, body);
   const got = Buffer.from(sig, "base64url");
   if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
   try {
-    return JSON.parse(Buffer.from(body, "base64url").toString());
+    const { v, exp } = JSON.parse(Buffer.from(body, "base64url").toString());
+    return typeof exp === "number" && exp > Date.now() ? v : null;
   } catch {
     return null;
   }
@@ -84,7 +87,7 @@ app.get("/login", async (_req, res, next) => {
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
     }).toString();
-    res.cookie("oidc_tx", seal({ state, verifier }), cookieOptions(600));
+    res.cookie("oidc_tx", seal("oidc_tx", { state, verifier }, 600), cookieOptions(600));
     res.redirect(url.toString());
   } catch (err) {
     next(err);
@@ -96,9 +99,16 @@ app.get("/login", async (_req, res, next) => {
 app.get(config.callbackPath, async (req, res, next) => {
   try {
     if (req.query.error) return res.status(400).json({ error: String(req.query.error) });
-    const tx = unseal(cookies(req).oidc_tx);
+    const tx = unseal("oidc_tx", cookies(req).oidc_tx);
     const code = req.query.code;
-    if (!tx || typeof code !== "string" || req.query.state !== tx.state) {
+    if (
+      !tx ||
+      typeof tx.state !== "string" ||
+      typeof tx.verifier !== "string" ||
+      typeof code !== "string" ||
+      typeof req.query.state !== "string" ||
+      req.query.state !== tx.state
+    ) {
       return res.status(400).json({ error: "sign-in could not be verified" });
     }
 
@@ -125,7 +135,7 @@ app.get(config.callbackPath, async (req, res, next) => {
     if (!userRes.ok) return res.status(502).json({ error: "the user could not be read" });
 
     res.clearCookie("oidc_tx", { path: "/" });
-    res.cookie("session", seal(await userRes.json()), cookieOptions(60 * 60 * 8));
+    res.cookie("session", seal("session", await userRes.json(), 60 * 60 * 8), cookieOptions(60 * 60 * 8));
     res.redirect("/");
   } catch (err) {
     next(err);
@@ -134,13 +144,13 @@ app.get(config.callbackPath, async (req, res, next) => {
 
 // Answers with the signed-in user, or 401 when nobody is signed in.
 app.get("/me", (req, res) => {
-  const user = unseal(cookies(req).session);
-  if (!user) return res.status(401).json({ error: "not signed in" });
+  const user = unseal("session", cookies(req).session);
+  if (!user?.sub) return res.status(401).json({ error: "not signed in" });
   res.json(user);
 });
 
 app.get("/", (req, res) => {
-  const user = unseal(cookies(req).session);
+  const user = unseal("session", cookies(req).session);
   res.type("text/plain").send(user ? `Signed in as ${user.email ?? user.sub}` : "Not signed in. Go to /login.");
 });
 

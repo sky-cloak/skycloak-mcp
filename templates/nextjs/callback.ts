@@ -9,9 +9,10 @@ export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   if (params.get("error")) return fail(params.get("error") as string, 400);
 
-  const tx = unseal<{ state: string; verifier: string }>(request.cookies.get("oidc_tx")?.value);
+  const tx = unseal<{ state?: unknown; verifier?: unknown }>("oidc_tx", request.cookies.get("oidc_tx")?.value);
   const code = params.get("code");
-  if (!tx || !code || params.get("state") !== tx.state) return fail("sign-in could not be verified", 400);
+  const state = params.get("state");
+  if (!tx || typeof tx.state !== "string" || typeof tx.verifier !== "string" || !code || !state || state !== tx.state) return fail("sign-in could not be verified", 400);
 
   const meta = await discover();
   const form = new URLSearchParams({
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
   const user = await userRes.json();
 
   const res = NextResponse.redirect(new URL("/", config.redirectUri));
-  res.cookies.set("session", seal(user), cookieOptions(60 * 60 * 8));
+  res.cookies.set("session", seal("session", user, 60 * 60 * 8), cookieOptions(60 * 60 * 8));
   res.cookies.delete("oidc_tx");
   return res;
 }

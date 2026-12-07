@@ -46,23 +46,26 @@ const g = globalThis as unknown as { __oidcSecret?: string };
 g.__oidcSecret ??= process.env.SESSION_SECRET ?? randomBytes(32).toString("hex");
 const secret = g.__oidcSecret;
 
-const mac = (body: string) => createHmac("sha256", secret).update(body).digest();
+const mac = (purpose: string, body: string) => createHmac("sha256", secret).update(`${purpose}.${body}`).digest();
 
 // seal signs a value so a cookie holding it cannot be changed by the browser.
-export function seal(value: unknown): string {
-  const body = Buffer.from(JSON.stringify(value)).toString("base64url");
-  return `${body}.${mac(body).toString("base64url")}`;
+// The purpose is part of the signature and the expiry is inside the value, so
+// a sealed value works only as the cookie it was made for and only until it ends.
+export function seal(purpose: string, value: unknown, maxAge: number): string {
+  const body = Buffer.from(JSON.stringify({ v: value, exp: Date.now() + maxAge * 1000 })).toString("base64url");
+  return `${body}.${mac(purpose, body).toString("base64url")}`;
 }
 
-export function unseal<T>(token: string | undefined): T | null {
+export function unseal<T>(purpose: string, token: string | undefined): T | null {
   if (!token) return null;
   const [body, sig] = token.split(".");
   if (!body || !sig) return null;
-  const want = mac(body);
+  const want = mac(purpose, body);
   const got = Buffer.from(sig, "base64url");
   if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
   try {
-    return JSON.parse(Buffer.from(body, "base64url").toString()) as T;
+    const { v, exp } = JSON.parse(Buffer.from(body, "base64url").toString()) as { v: T; exp: unknown };
+    return typeof exp === "number" && exp > Date.now() ? v : null;
   } catch {
     return null;
   }
