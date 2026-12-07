@@ -62,7 +62,7 @@ func deleteProjectHandler(api PlatformAPI) mcp.ToolHandlerFor[DeleteProjectInput
 			return platformDeleteError(err), DeleteProjectOutput{}, nil
 		}
 		if in.Confirm != p.DisplayName && in.Confirm != p.Name {
-			return errResult(fmt.Sprintf("Nothing was deleted: confirm %q is not this project's exact name or slug. Use %q or %q, typed exactly.", in.Confirm, p.DisplayName, p.Name)), DeleteProjectOutput{}, nil
+			return errResult("Nothing was deleted: confirm is not this project's exact name or slug. Ask the person for the name or slug and type it exactly."), DeleteProjectOutput{}, nil
 		}
 		d, err := api.DeleteProject(ctx, in.ProjectID)
 		if err != nil {
@@ -94,11 +94,15 @@ func platformDeleteError(err error) *mcp.CallToolResult {
 	if apiErr, ok := platform.AsAPIError(err); ok {
 		switch apiErr.StatusCode {
 		case 403:
-			msg := deleteRefusal
 			if !apiErr.SignIn {
-				msg = "Not allowed: the Platform API key does not have the projects:delete scope."
+				return errResult("Not allowed: the Platform API key does not have the projects:delete scope.")
 			}
-			return errResult(msg)
+			if apiErr.Code == "forbidden" {
+				return errResult(deleteRefusal)
+			}
+			// Any other sign-in 403 (a suspended workspace, for one) is not cured by
+			// reconnecting, so it keeps its own message.
+			return platformToolError(err)
 		case 409:
 			msg := strings.TrimSpace(apiErr.Message)
 			if msg == "" {

@@ -46,8 +46,12 @@ func TestDeleteProjectRefusesAMissingOrWrongConfirmWithoutDeleting(t *testing.T)
 		if len(calls) != 0 {
 			t.Errorf("%s: a delete reached the API: %v", name, calls)
 		}
-		if txt := resultText(res); !strings.Contains(txt, "Nothing was deleted") || !strings.Contains(txt, "confirm") {
+		txt := resultText(res)
+		if !strings.Contains(txt, "Nothing was deleted") || !strings.Contains(txt, "confirm") {
 			t.Errorf("%s: text = %q", name, txt)
+		}
+		if strings.Contains(txt, acme.DisplayName) || (acme.Name != "" && strings.Contains(txt, acme.Name)) {
+			t.Errorf("%s: the refusal hands back the project's name or slug: %q", name, txt)
 		}
 	}
 }
@@ -101,6 +105,19 @@ func TestDeleteAndRestoreToolsNeedWrites(t *testing.T) {
 	for _, name := range platformToolNames(t, stubPlatform{}, false) {
 		if name == "skycloak_delete_project" || name == "skycloak_restore_project" {
 			t.Fatalf("%s is registered without writes", name)
+		}
+	}
+}
+
+// A sign-in 403 with another code, such as a suspended workspace, is not cured
+// by reconnecting, so it must not get the reconnect-and-tick refusal.
+func TestDeleteAndRestoreOtherSignIn403sKeepTheirOwnMessage(t *testing.T) {
+	suspended := &platform.APIError{StatusCode: 403, Code: "workspace_suspended", Message: "The workspace is suspended.", SignIn: true}
+	api := stubPlatform{project: acme, deleteErr: suspended, restoreErr: suspended}
+	del, _, _ := deleteProjectHandler(api)(t.Context(), nil, DeleteProjectInput{ProjectID: "p1", Confirm: "Acme"})
+	for _, txt := range []string{resultText(del), resultText(mustRestore(t, api))} {
+		if strings.Contains(txt, "reconnect") || !strings.Contains(txt, "The workspace is suspended.") {
+			t.Errorf("text = %q", txt)
 		}
 	}
 }
