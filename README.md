@@ -267,6 +267,7 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_update_app` | changes an app's redirect URIs, post-logout redirect URIs or both; a list left out stays as it is | yes |
 | `skycloak_list_providers` | lists a project's sign-in providers; client secrets are never shown | no |
 | `skycloak_add_google_provider` | adds Google sign-in with Skycloak dev keys by default (no client ID or secret, no Google console step, development projects only); give both `client_id` and `client_secret` made at Google to use your own keys instead, which returns the callback address to register there | yes |
+| `skycloak_add_github_provider` | adds GitHub sign-in the same way: Skycloak dev keys by default (development projects only), or your own `client_id` and `client_secret` made at GitHub, which returns the callback address to register there; giving only one is refused and the secret is never shown | yes |
 | `skycloak_delete_provider` | deletes a sign-in provider; needs `confirm=true` | yes |
 | `skycloak_get_broker_setting` | reads whether the project's broker is on: on, the sign-in page asks for an email first and follows the project's rules; off, it is the password sign-in page | no |
 | `skycloak_set_broker_setting` | turns the broker on or off; the Google button shows either way | yes |
