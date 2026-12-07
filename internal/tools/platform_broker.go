@@ -35,9 +35,8 @@ func registerBrokerTools(s *mcp.Server, api BrokerAPI, allowWrites bool) {
 	if allowWrites {
 		addTool(s, &mcp.Tool{
 			Name: "skycloak_add_google_provider",
-			Description: "Add Google sign-in to a project with the OAuth client ID and client secret created at Google. " +
-				"Or set use_dev_keys=true and leave out client_id and client_secret: dev keys let you try Google sign-in on a development project with no Google console step and no redirect URI to register. Use your own keys for production; a production project refuses dev keys. " +
-				"With your own keys, returns the callback address to register at Google as an authorized redirect URI; the address is for the project's own sign-in address, and each custom domain serving sign-in needs its own https://<host>/broker/callback entry. A project holds at most one Google provider. " +
+			Description: "Add Google sign-in to a project. By default it uses Skycloak dev keys: leave out client_id and client_secret and there is no Google console step and no redirect URI to register. Dev keys work on development projects only; use your own keys for production. " +
+				"To use your own keys, give both client_id and client_secret, created at Google; giving only one is refused. With your own keys, returns the callback address to register at Google as an authorized redirect URI; the address is for the project's own sign-in address, and each custom domain serving sign-in needs its own https://<host>/broker/callback entry. A project holds at most one Google provider. " +
 				"Once it exists the Google button shows on the project's sign-in page, whether the broker setting is on or off; no rule and no setting change is needed. The secret is stored sealed and is never shown again.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), Title: "Add Google provider"},
 		}, addGoogleProviderHandler(api))
@@ -91,9 +90,8 @@ func listProvidersHandler(api BrokerAPI) mcp.ToolHandlerFor[ProjectInput, ListPr
 // echoed back.
 type AddGoogleProviderInput struct {
 	ProjectID    string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
-	ClientID     string `json:"client_id,omitempty" jsonschema:"the OAuth client ID created at Google; required unless use_dev_keys is true, and then left out"`
-	ClientSecret string `json:"client_secret,omitempty" jsonschema:"the OAuth client secret created at Google; required unless use_dev_keys is true, and then left out"`
-	UseDevKeys   bool   `json:"use_dev_keys,omitempty" jsonschema:"true to use Skycloak dev keys instead of your own OAuth client; development projects only"`
+	ClientID     string `json:"client_id,omitempty" jsonschema:"optional: the OAuth client ID created at Google; give it together with client_secret to use your own keys, or leave both out to use Skycloak dev keys"`
+	ClientSecret string `json:"client_secret,omitempty" jsonschema:"optional: the OAuth client secret created at Google; give it together with client_id to use your own keys, or leave both out to use Skycloak dev keys"`
 }
 
 // AddGoogleProviderOutput is the new provider and where to register it.
@@ -107,20 +105,18 @@ func addGoogleProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGoogleProvide
 		switch {
 		case in.ProjectID == "":
 			return errResult("project_id is required"), AddGoogleProviderOutput{}, nil
-		case in.UseDevKeys && (in.ClientID != "" || in.ClientSecret != ""):
-			return errResult("With use_dev_keys=true, leave out client_id and client_secret. To use your own keys, set use_dev_keys=false."), AddGoogleProviderOutput{}, nil
-		case in.UseDevKeys:
+		case in.ClientID == "" && in.ClientSecret == "":
 			return addGoogleDevKeys(ctx, api, in.ProjectID)
 		case in.ClientID == "":
-			return errResult("client_id is required"), AddGoogleProviderOutput{}, nil
+			return errResult("client_secret was given without client_id. Give both to use your own keys, or leave both out to use Skycloak dev keys."), AddGoogleProviderOutput{}, nil
 		case in.ClientSecret == "":
-			return errResult("client_secret is required"), AddGoogleProviderOutput{}, nil
+			return errResult("client_id was given without client_secret. Give both to use your own keys, or leave both out to use Skycloak dev keys."), AddGoogleProviderOutput{}, nil
 		}
 		p, callback, err := api.AddGoogleProvider(ctx, in.ProjectID, in.ClientID, in.ClientSecret)
 		if err != nil {
 			return platformToolError(err), AddGoogleProviderOutput{}, nil
 		}
-		text := fmt.Sprintf("Added the Google provider (id %s). Register this address at Google as an authorized redirect URI:\n%s\nThe Google button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the Google provider is listed.\nIf the project is also served on a custom domain, register https://<host>%s at Google as well for each such host, because each sign-in host needs its own redirect entry.", p.ID, callback, platform.CallbackPath)
+		text := fmt.Sprintf("Added the Google provider with your own keys (id %s). Register this address at Google as an authorized redirect URI:\n%s\nThe Google button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the Google provider is listed.\nIf the project is also served on a custom domain, register https://<host>%s at Google as well for each such host, because each sign-in host needs its own redirect entry.", p.ID, callback, platform.CallbackPath)
 		return brokerText(text), AddGoogleProviderOutput{Provider: p, CallbackURL: callback}, nil
 	}
 }
