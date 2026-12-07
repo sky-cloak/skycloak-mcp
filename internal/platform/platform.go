@@ -502,7 +502,8 @@ type DeletedProject struct {
 }
 
 // DeleteProject deletes one project of the key's workspace. The API keeps it
-// for RestoreWindow, counted from the moment the call returns.
+// for RestoreWindow, counted from the moment the request is sent, so the
+// deadline reported is never later than the real one.
 func (c *Client) DeleteProject(ctx context.Context, projectID string) (DeletedProject, error) {
 	id, err := ParseProjectID(projectID)
 	if err != nil {
@@ -512,6 +513,7 @@ func (c *Client) DeleteProject(ctx context.Context, projectID string) (DeletedPr
 	if err != nil {
 		return DeletedProject{}, err
 	}
+	sent := time.Now().UTC()
 	resp, err := c.gen.ProjectsDeleteWithResponse(ctx, ws, id)
 	if err != nil {
 		return DeletedProject{}, err
@@ -519,7 +521,7 @@ func (c *Client) DeleteProject(ctx context.Context, projectID string) (DeletedPr
 	if resp.StatusCode() != http.StatusNoContent {
 		return DeletedProject{}, c.statusError(resp.HTTPResponse, resp.Body)
 	}
-	return DeletedProject{RestoreBy: time.Now().UTC().Add(RestoreWindow)}, nil
+	return DeletedProject{RestoreBy: sent.Add(RestoreWindow)}, nil
 }
 
 // RestoreProject brings back a project deleted inside its restore window.

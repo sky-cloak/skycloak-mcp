@@ -121,3 +121,41 @@ func TestDeleteAndRestoreOtherSignIn403sKeepTheirOwnMessage(t *testing.T) {
 		}
 	}
 }
+
+// The lookup before the confirm check is a read: its failure is worded as a
+// read failure, not as a delete refusal, and nothing is deleted.
+func TestDeleteLookupFailureIsWordedAsARead(t *testing.T) {
+	var calls []string
+	notFound := &platform.APIError{StatusCode: 404, Code: "not_found", Message: "No such project."}
+	res, out, _ := deleteProjectHandler(stubPlatform{err: notFound, deleteCalls: &calls})(t.Context(), nil, DeleteProjectInput{ProjectID: "p1", Confirm: "Acme"})
+	txt := resultText(res)
+	if !res.IsError || out.Deleted || len(calls) != 0 || !strings.HasPrefix(txt, "Not found.") || strings.Contains(txt, "reconnect") {
+		t.Fatalf("res=%+v out=%+v calls=%v", res, out, calls)
+	}
+}
+
+// A second restore of an active project is refused with a conflict, so the
+// tool is not idempotent.
+func TestRestoreIsNotMarkedIdempotent(t *testing.T) {
+	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
+	RegisterPlatform(s, stubPlatform{}, true)
+	ct, st := mcp.NewInMemoryTransports()
+	ss, err := s.Connect(t.Context(), st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ss.Close() }()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "0"}, nil).Connect(t.Context(), ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cs.Close() }()
+	for tool, err := range cs.Tools(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tool.Name == "skycloak_restore_project" && tool.Annotations.IdempotentHint {
+			t.Fatal("restore is marked idempotent")
+		}
+	}
+}

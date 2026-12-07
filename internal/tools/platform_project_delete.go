@@ -48,7 +48,7 @@ func registerPlatformProjectDelete(s *mcp.Server, api PlatformAPI, allowWrites b
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_restore_project",
 		Description: "Restore a project deleted less than 7 days ago, or one suspended for inactivity. It is active again with its apps, users, settings and address unchanged. Only an Owner who ticked the box to delete and restore projects when connecting can use it.",
-		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), IdempotentHint: true, Title: "Restore project"},
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), Title: "Restore project"},
 	}, restoreProjectHandler(api))
 }
 
@@ -59,7 +59,7 @@ func deleteProjectHandler(api PlatformAPI) mcp.ToolHandlerFor[DeleteProjectInput
 		}
 		p, err := api.GetProject(ctx, in.ProjectID)
 		if err != nil {
-			return platformDeleteError(err), DeleteProjectOutput{}, nil
+			return platformToolError(err), DeleteProjectOutput{}, nil
 		}
 		if in.Confirm != p.DisplayName && in.Confirm != p.Name {
 			return errResult("Nothing was deleted: confirm is not this project's exact name or slug. Ask the person for the name or slug and type it exactly."), DeleteProjectOutput{}, nil

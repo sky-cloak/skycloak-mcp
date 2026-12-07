@@ -487,6 +487,7 @@ func TestDeleteProject(t *testing.T) {
 		case r.URL.Path == "/v1/workspaces":
 			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
 		case r.Method == http.MethodDelete && r.URL.Path == "/v1/workspaces/"+wsID+"/projects/"+projID:
+			time.Sleep(100 * time.Millisecond)
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.NotFound(w, r)
@@ -497,7 +498,7 @@ func TestDeleteProject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DeleteProject: %v", err)
 	}
-	if got.RestoreBy.Before(before.Add(RestoreWindow)) || got.RestoreBy.After(time.Now().Add(RestoreWindow)) {
+	if got.RestoreBy.Before(before.Add(RestoreWindow)) || got.RestoreBy.After(time.Now().Add(RestoreWindow)) || got.RestoreBy.After(before.Add(RestoreWindow+50*time.Millisecond)) {
 		t.Fatalf("RestoreBy = %v", got.RestoreBy)
 	}
 	if _, err := c.DeleteProject(context.Background(), "not-an-id"); err == nil {
