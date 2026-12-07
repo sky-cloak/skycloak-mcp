@@ -69,7 +69,7 @@ Tool names carry a `skycloak_` prefix that the table below omits, so `list_clust
 
 ## Prompts
 
-Eight prompts give you a starting point into that tool surface. Clients surface them as slash commands or suggested actions; each one takes arguments (realm, cluster, time window) and walks the model through the right tools in the right order.
+Nine prompts give you a starting point into that tool surface. Clients surface them as slash commands or suggested actions; each one takes arguments (realm, cluster, time window) and walks the model through the right tools in the right order.
 
 | Prompt | What it does |
 |---|---|
@@ -81,6 +81,7 @@ Eight prompts give you a starting point into that tool surface. Clients surface 
 | `provision_environment` | Create a cluster, add a realm, and wire up an identity provider, confirming each step |
 | `set_up_custom_domain` | Add a custom domain, hand back the exact DNS records, verify, and route it to a realm |
 | `rotate_client_secret` | Regenerate an application's client secret with the blast radius spelled out first |
+| `sign_in_code` | Return sign-in code for an app, as a Next.js App Router or Express template, with its client ID, issuer and redirect URI filled in |
 
 Prompts are gated the same way as the tools they name: the three that mutate are only offered to sessions that could call the write tools they reference, and their instructions tell the model to confirm with you before changing anything. The `confirm=true` requirement on destructive tools still applies on top.
 
