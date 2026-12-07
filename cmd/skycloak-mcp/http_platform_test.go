@@ -118,7 +118,7 @@ func TestHostedPlatformWritesFollowAllowWrites(t *testing.T) {
 	if !slices.Contains(names, "skycloak_list_projects") {
 		t.Fatalf("read tool missing: %v", names)
 	}
-	for _, w := range []string{"skycloak_create_project", "skycloak_create_app", "skycloak_update_app", "skycloak_add_google_provider", "skycloak_delete_provider", "skycloak_set_broker_setting", "skycloak_save_look_draft", "skycloak_upload_look_background_image", "skycloak_delete_look_background_image", "skycloak_revert_look_field", "skycloak_discard_look_draft", "skycloak_apply_look_preset", "skycloak_preview_look", "skycloak_publish_look", "skycloak_remove_project_logo", "skycloak_restore_previous_look"} {
+	for _, w := range []string{"skycloak_create_project", "skycloak_create_app", "skycloak_update_app", "skycloak_add_google_provider", "skycloak_add_github_provider", "skycloak_delete_provider", "skycloak_set_broker_setting", "skycloak_save_look_draft", "skycloak_upload_look_background_image", "skycloak_delete_look_background_image", "skycloak_revert_look_field", "skycloak_discard_look_draft", "skycloak_apply_look_preset", "skycloak_preview_look", "skycloak_publish_look", "skycloak_remove_project_logo", "skycloak_restore_previous_look"} {
 		if slices.Contains(names, w) {
 			t.Fatalf("write tool %s listed without allow-writes", w)
 		}
