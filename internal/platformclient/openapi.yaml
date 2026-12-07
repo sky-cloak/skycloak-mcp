@@ -274,6 +274,153 @@ paths:
                 $ref: '#/components/schemas/Error'
       tags:
         - Projects
+    delete:
+      operationId: Projects_delete
+      description: |-
+        Deletes a project. Sign-in at its address stops at once and answers 410, and every Owner of
+        the workspace is emailed. The project keeps its apps, users, settings and address for 7 days,
+        when `restore` brings it back unchanged; then it is purged. Its address is never reused.
+        Only an Owner, or an API key with the `projects:delete` scope, may delete a project. A tool's
+        session key holds the scope only when the Owner connected the tool with permission to make
+        changes and ticked the box to delete and restore projects, and the person is still an Owner.
+        A project already deleted answers 404. A protected project cannot be deleted and answers 409
+        with the code `project_protected`.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '204':
+          description: 'Answered by a delete: the resource is gone.'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The request clashes with the current state, for example a name already taken.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Projects
+  /v1/workspaces/{workspaceId}/projects/{projectId}/restore:
+    post:
+      operationId: Projects_restore
+      description: |-
+        Restores a project deleted less than 7 days ago, or one suspended for inactivity: it is active
+        again with its apps, users, settings and address unchanged, and its address answers sign-in as
+        soon as the call returns. Restoring a suspended project restarts its 90-day inactivity clock.
+        Only an Owner, or an API key with the `projects:delete` scope, may restore a project. A tool's
+        session key holds the scope only when the Owner connected the tool with permission to make
+        changes and ticked the box to delete and restore projects, and the person is still an Owner.
+        A project deleted 7 days ago or more, or one that is active, answers 409, as does a restore
+        past the workspace's project limit, with the code `project_limit_reached`.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The request clashes with the current state, for example a name already taken.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Projects
   /v1/workspaces/{workspaceId}/projects/{projectId}/apps:
     get:
       operationId: Apps_list

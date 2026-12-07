@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -477,5 +478,74 @@ func TestUpdateAppRefusal(t *testing.T) {
 	}
 	if _, err := c.UpdateApp(context.Background(), "not-an-id", appID, nil, []string{"https://a.example.test/"}); err == nil {
 		t.Fatal("a malformed project ID was accepted")
+	}
+}
+
+func TestDeleteProject(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/workspaces":
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/workspaces/"+wsID+"/projects/"+projID:
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	before := time.Now()
+	got, err := c.DeleteProject(context.Background(), projID)
+	if err != nil {
+		t.Fatalf("DeleteProject: %v", err)
+	}
+	if got.RestoreBy.Before(before.Add(RestoreWindow)) || got.RestoreBy.After(time.Now().Add(RestoreWindow)) {
+		t.Fatalf("RestoreBy = %v", got.RestoreBy)
+	}
+	if _, err := c.DeleteProject(context.Background(), "not-an-id"); err == nil {
+		t.Fatal("a malformed project ID was accepted")
+	}
+}
+
+func TestDeleteProjectRefusal(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		writeProblem(w, 403, `{"code":"forbidden","message":"No.","status":403}`)
+	})
+	_, err := c.DeleteProject(context.Background(), projID)
+	if apiErr, ok := AsAPIError(err); !ok || apiErr.StatusCode != 403 {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRestoreProject(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/workspaces":
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces/"+wsID+"/projects/"+projID+"/restore":
+			writeJSON(w, 200, `{"id":"`+projID+`","name":"acme-x1","displayName":"Acme","region":"us","state":"active","address":"acme-x1.us.example.test","issuer":"https://acme-x1.us.example.test"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	got, err := c.RestoreProject(context.Background(), projID)
+	if err != nil || got.ID != projID || got.State != "active" {
+		t.Fatalf("got %+v err %v", got, err)
+	}
+}
+
+func TestRestoreProjectOutsideTheWindow(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		writeProblem(w, 409, `{"code":"conflict","message":"Deleted too long ago.","status":409}`)
+	})
+	_, err := c.RestoreProject(context.Background(), projID)
+	if apiErr, ok := AsAPIError(err); !ok || apiErr.StatusCode != 409 {
+		t.Fatalf("err = %v", err)
 	}
 }

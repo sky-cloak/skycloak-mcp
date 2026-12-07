@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -38,6 +39,11 @@ type stubPlatform struct {
 	// what the last app update was called with, and what it answers
 	gotUpdate  *appUpdateCall
 	updatedApp platform.App
+	// what the last delete and restore calls were made with, and what they answer
+	deleteCalls *[]string
+	restored    platform.Project
+	deleteErr   error
+	restoreErr  error
 }
 
 func (s stubPlatform) CreateProject(_ context.Context, name, region string) (platform.Project, error) {
@@ -52,6 +58,17 @@ func (s stubPlatform) GetProject(_ context.Context, id string) (platform.Project
 		*s.gotID = id
 	}
 	return s.project, s.err
+}
+
+func (s stubPlatform) DeleteProject(_ context.Context, id string) (platform.DeletedProject, error) {
+	if s.deleteCalls != nil {
+		*s.deleteCalls = append(*s.deleteCalls, id)
+	}
+	return platform.DeletedProject{RestoreBy: time.Date(2027, 1, 8, 12, 0, 0, 0, time.UTC)}, s.deleteErr
+}
+
+func (s stubPlatform) RestoreProject(context.Context, string) (platform.Project, error) {
+	return s.restored, s.restoreErr
 }
 
 func (s stubPlatform) ListProjects(context.Context) ([]platform.Project, error) {
@@ -169,7 +186,7 @@ func (s stubPlatform) UpdateApp(_ context.Context, projectID, appID string, uris
 // The tools the second API client registers, sorted, without and with writes.
 var (
 	platformReadTools  = []string{"skycloak_get_broker_setting", "skycloak_get_link_options", "skycloak_get_look", "skycloak_get_look_background_image", "skycloak_get_look_draft", "skycloak_get_project", "skycloak_list_look_changes", "skycloak_list_look_presets", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers", "skycloak_match_look"}
-	platformWriteTools = []string{"skycloak_add_github_provider", "skycloak_add_google_provider", "skycloak_apply_look_preset", "skycloak_create_app", "skycloak_create_project", "skycloak_delete_look_background_image", "skycloak_delete_provider", "skycloak_discard_look_draft", "skycloak_get_broker_setting", "skycloak_get_link_options", "skycloak_get_look", "skycloak_get_look_background_image", "skycloak_get_look_draft", "skycloak_get_project", "skycloak_list_look_changes", "skycloak_list_look_presets", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers", "skycloak_match_look", "skycloak_preview_look", "skycloak_publish_look", "skycloak_remove_project_logo", "skycloak_restore_previous_look", "skycloak_revert_look_field", "skycloak_save_look_draft", "skycloak_set_broker_setting", "skycloak_set_link_options", "skycloak_update_app", "skycloak_upload_look_background_image"}
+	platformWriteTools = []string{"skycloak_add_github_provider", "skycloak_add_google_provider", "skycloak_apply_look_preset", "skycloak_create_app", "skycloak_create_project", "skycloak_delete_look_background_image", "skycloak_delete_project", "skycloak_delete_provider", "skycloak_discard_look_draft", "skycloak_get_broker_setting", "skycloak_get_link_options", "skycloak_get_look", "skycloak_get_look_background_image", "skycloak_get_look_draft", "skycloak_get_project", "skycloak_list_look_changes", "skycloak_list_look_presets", "skycloak_list_project_apps", "skycloak_list_projects", "skycloak_list_providers", "skycloak_match_look", "skycloak_preview_look", "skycloak_publish_look", "skycloak_remove_project_logo", "skycloak_restore_previous_look", "skycloak_restore_project", "skycloak_revert_look_field", "skycloak_save_look_draft", "skycloak_set_broker_setting", "skycloak_set_link_options", "skycloak_update_app", "skycloak_upload_look_background_image"}
 )
 
 func TestRegisterPlatformGatesWrites(t *testing.T) {

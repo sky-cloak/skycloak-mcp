@@ -3,6 +3,8 @@ Workspaces_list
 Projects_list
 Projects_create
 Projects_read
+Projects_delete
+Projects_restore
 Apps_list
 Apps_create
 Apps_update

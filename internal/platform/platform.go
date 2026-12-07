@@ -491,3 +491,53 @@ func appFromAPI(id *platformclient.Id, name string, oauthID *string, clientType 
 	}
 	return out
 }
+
+// RestoreWindow is how long a deleted project can be restored before it is purged.
+const RestoreWindow = 7 * 24 * time.Hour
+
+// DeletedProject is the outcome of a delete.
+type DeletedProject struct {
+	// RestoreBy is the last moment the project can be restored.
+	RestoreBy time.Time
+}
+
+// DeleteProject deletes one project of the key's workspace. The API keeps it
+// for RestoreWindow, counted from the moment the call returns.
+func (c *Client) DeleteProject(ctx context.Context, projectID string) (DeletedProject, error) {
+	id, err := ParseProjectID(projectID)
+	if err != nil {
+		return DeletedProject{}, err
+	}
+	ws, err := c.workspace(ctx)
+	if err != nil {
+		return DeletedProject{}, err
+	}
+	resp, err := c.gen.ProjectsDeleteWithResponse(ctx, ws, id)
+	if err != nil {
+		return DeletedProject{}, err
+	}
+	if resp.StatusCode() != http.StatusNoContent {
+		return DeletedProject{}, c.statusError(resp.HTTPResponse, resp.Body)
+	}
+	return DeletedProject{RestoreBy: time.Now().UTC().Add(RestoreWindow)}, nil
+}
+
+// RestoreProject brings back a project deleted inside its restore window.
+func (c *Client) RestoreProject(ctx context.Context, projectID string) (Project, error) {
+	id, err := ParseProjectID(projectID)
+	if err != nil {
+		return Project{}, err
+	}
+	ws, err := c.workspace(ctx)
+	if err != nil {
+		return Project{}, err
+	}
+	resp, err := c.gen.ProjectsRestoreWithResponse(ctx, ws, id)
+	if err != nil {
+		return Project{}, err
+	}
+	if resp.JSON200 == nil {
+		return Project{}, c.statusError(resp.HTTPResponse, resp.Body)
+	}
+	return projectFromAPI(resp.JSON200), nil
+}
