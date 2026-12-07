@@ -7,6 +7,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- A docs page for adding sign-in to an app from Claude Code or Cursor: the setup for each (with the Cursor one-click link) and the order of the tools, from creating a project to the sign-in code prompt.
 - `skycloak_add_github_provider` adds GitHub sign-in to a project the same way as Google: Skycloak dev keys by default, or your own `client_id` and `client_secret` together. Giving only one is refused, the result says which keys are in use, and the secret is never shown.
 
 ### Changed

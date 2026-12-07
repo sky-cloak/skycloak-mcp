@@ -1,0 +1,73 @@
+# Add sign-in to an app from Claude Code or Cursor
+
+This page sets up the project, app and sign-in tools in Claude Code and Cursor, and gives the order to use them in. Every tool and prompt named here is listed in the README.
+
+## Before you start
+
+You need a project key (it starts with `sk_plt_`) and the `skycloak-mcp` binary on your path. The tools that create or change things are registered only when the server starts with `--allow-writes`, so the setups below pass it.
+
+The server reads two settings and registers the project, app and sign-in tools only when both are set:
+
+| Setting | Value |
+|---|---|
+| `SKYCLOAK_PLATFORM_ENDPOINT` | `https://api.skycloak.io` |
+| `SKYCLOAK_PLATFORM_API_KEY` | your project key |
+
+The key is sent as a bearer token and never logged. Keep it out of files you commit.
+
+## Claude Code
+
+```bash
+claude mcp add skycloak \
+  --env SKYCLOAK_PLATFORM_ENDPOINT=https://api.skycloak.io \
+  --env SKYCLOAK_PLATFORM_API_KEY=YOUR_KEY \
+  -- skycloak-mcp run --transport stdio --allow-writes
+```
+
+Run `claude mcp list` to check that `skycloak` is connected, then start a session.
+
+## Cursor
+
+Add the server to `.cursor/mcp.json` in your project, or to `~/.cursor/mcp.json` for every project:
+
+```json
+{
+  "mcpServers": {
+    "skycloak": {
+      "command": "skycloak-mcp",
+      "args": ["run", "--transport", "stdio", "--allow-writes"],
+      "env": {
+        "SKYCLOAK_PLATFORM_ENDPOINT": "https://api.skycloak.io",
+        "SKYCLOAK_PLATFORM_API_KEY": "YOUR_KEY"
+      }
+    }
+  }
+}
+```
+
+### One-click install
+
+Cursor installs a server from a link that carries the same configuration, base64 encoded. Open this link in a browser with Cursor installed:
+
+```text
+cursor://anysphere.cursor-deeplink/mcp/install?name=skycloak&config=eyJjb21tYW5kIjoic2t5Y2xvYWstbWNwIiwiYXJncyI6WyJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIiwiLS1hbGxvdy13cml0ZXMiXSwiZW52Ijp7IlNLWUNMT0FLX1BMQVRGT1JNX0VORFBPSU5UIjoiaHR0cHM6Ly9hcGkuc2t5Y2xvYWsuaW8iLCJTS1lDTE9BS19QTEFURk9STV9BUElfS0VZIjoiWU9VUl9LRVkifX0=
+```
+
+Cursor shows the configuration before it adds it. Replace `YOUR_KEY` with your key in Cursor's MCP settings afterwards. To build a link for another configuration, base64 encode its JSON (the part inside `skycloak` above) and put it in `config`.
+
+## The order to use the tools
+
+Ask in plain words, in this order. Each step needs the result of the one before it.
+
+1. **Create a project.** "Create a project called `acme` in `us`." (`skycloak_create_project`). The region cannot change later. `skycloak_list_projects` and `skycloak_get_project` read projects back, and the second returns the project's ID and issuer.
+2. **Add Google or GitHub.** "Add Google to the project." (`skycloak_add_google_provider`) or "Add GitHub to the project." (`skycloak_add_github_provider`). With no client ID or secret, both use Skycloak dev keys, which need no setup at Google or GitHub and work on development projects only. To use your own keys, give `client_id` and `client_secret` together; giving only one is refused, and the secret is never shown. `skycloak_list_providers` confirms the provider is there.
+3. **Create an app.** "Create a public app `web` in the project with redirect URI `http://localhost:3000/api/auth/callback`." (`skycloak_create_app`). The result carries the client ID, the issuer and the redirect URIs. A confidential app's client secret is shown once, so keep it.
+4. **Ask for the sign-in code.** Run the `sign_in_code` prompt with the framework (`nextjs` for the Next.js App Router, or `express`), the project ID and the app ID. It returns the code with the real client ID, issuer and redirect URI filled in. In Claude Code the prompt is `/mcp__skycloak__sign_in_code`; in Cursor, pick it from the prompts the server offers, or ask the assistant to use it.
+
+The Google or GitHub button then shows on the project's sign-in page when the app starts a sign-in.
+
+## If something is missing
+
+- No project tools: check that both settings above are set. With only one set, the server stops and names the missing one.
+- No create or add tools: the server was started without `--allow-writes`.
+- A dev-keys refusal: dev keys are for development projects. Use your own client ID and secret on a production project.
