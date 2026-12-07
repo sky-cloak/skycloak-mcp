@@ -7,15 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
-- `skycloak_set_look_image` and `skycloak_remove_look_image` set or clear one image of a project's live look: the logo, the square logo icon or the favicon, each for light or dark mode. A file is a PNG, JPEG or SVG of at most 512 KB, sent as base64. Dark mode falls back to the light image, the logo icon to the logo and the favicon to the logo icon. Both take effect at once, leave the look draft alone, need `confirm=true` given only after the person agrees, and need `--allow-writes`.
+- `skycloak_set_look_image` and `skycloak_remove_look_image` set or clear one image of a project's live look: the logo, the square logo icon or the favicon, each for light or dark mode. A file is a PNG, JPEG or SVG of at most 512 KB, sent as base64. Dark mode falls back to the light image, the logo icon to the logo and the favicon to the logo icon. Setting the logo position (inside or outside the card) is not part of these tools yet. Both take effect at once, leave the look draft alone, need `confirm=true` given only after the person agrees, and need `--allow-writes`.
 - A docs page for adding sign-in to an app from Claude Code or Cursor: the setup for each (with the Cursor one-click link) and the order of the tools, from creating a project to the sign-in code prompt.
 - `skycloak_add_github_provider` adds GitHub sign-in to a project the same way as Google: Skycloak dev keys by default, or your own `client_id` and `client_secret` together. Giving only one is refused, the result says which keys are in use, and the secret is never shown.
 
 ### Changed
 - `skycloak_add_google_provider` now uses dev keys by default: with no `client_id` and `client_secret` it adds Google sign-in with dev keys, and with both it uses them. Giving only one is refused. The `use_dev_keys` argument is gone, and the result says which keys are in use.
 - `skycloak_get_look` and the other tools that return the live look now also show the dark logo, the logo icon, the dark logo icon, the favicon and the dark favicon addresses, when set. `skycloak_list_look_presets` now also returns the colors each preset gives the page in light and dark mode.
-
-### Changed
 - `skycloak_update_cluster_security` and `skycloak_get_cluster_security` rate limiting now carry the endpoint limit `scope` (`per_ip`, the default, or `shared`). The tool schema says a limit's path is matched exactly without its query string, that `per_ip_rpm` is `0` (off) or at least `60`, and that changes take 1 to 2 minutes to apply. A `per_ip_rpm` of `0` is now sent as `0` instead of being left out.
 
 ### Fixed
