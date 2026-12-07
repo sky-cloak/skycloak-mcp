@@ -45,6 +45,7 @@ Tool names carry a `skycloak_` prefix that the table below omits, so `list_clust
 | Clusters | `list_clusters`, `get_cluster`, `list_cluster_locations`, `list_cluster_types`, `list_cluster_features`, `list_cluster_versions`, `list_cluster_upgrades`, `get_cluster_upgrade_path`, `get_cluster_credentials`, `get_cluster_insights`, `get_cluster_maintenance_window` | `create_cluster`, `update_cluster`, `delete_cluster`, `cancel_cluster_upgrade`, `restart_cluster_instances`, `set_cluster_maintenance_window`, `delete_cluster_maintenance_window` |
 | Edge security | `get_cluster_security`, `list_cluster_captcha_domains` | `update_cluster_security`, `add_cluster_captcha_domain`, `remove_cluster_captcha_domain` |
 | Private link | `get_cluster_private_link` | `update_cluster_private_link` |
+| mTLS | `get_cluster_mtls` | `update_cluster_mtls` |
 | Realms | `list_realms`, `get_realm` | `create_realm`, `update_realm`, `delete_realm` |
 | Applications | `list_applications`, `get_application`, `list_application_roles`, `get_application_role`, `list_application_sessions` | `create_application`, `update_application`, `delete_application`, `create_application_role`, `update_application_role`, `delete_application_role`, `assign_application_role`, `remove_application_role`, `rotate_application_secret` |
 | Identity providers | `list_identity_providers`, `get_identity_provider`, `list_identity_provider_templates`, `discover_oidc` | `create_identity_provider` (OIDC), `update_identity_provider`, `delete_identity_provider`, `test_identity_provider` |
