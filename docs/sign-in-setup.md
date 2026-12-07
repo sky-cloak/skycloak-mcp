@@ -47,13 +47,7 @@ Add the server to `.cursor/mcp.json` in your project, or to `~/.cursor/mcp.json`
 
 ### One-click install
 
-Cursor installs a server from a link that carries the same configuration, base64 encoded. Open this link in a browser with Cursor installed:
-
-```text
-cursor://anysphere.cursor-deeplink/mcp/install?name=skycloak&config=eyJjb21tYW5kIjoic2t5Y2xvYWstbWNwIiwiYXJncyI6WyJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIiwiLS1hbGxvdy13cml0ZXMiXSwiZW52Ijp7IlNLWUNMT0FLX1BMQVRGT1JNX0VORFBPSU5UIjoiWU9VUl9FTkRQT0lOVCIsIlNLWUNMT0FLX1BMQVRGT1JNX0FQSV9LRVkiOiJZT1VSX0tFWSJ9fQ==
-```
-
-Cursor shows the configuration before it adds it. Replace `YOUR_ENDPOINT` and `YOUR_KEY` with your values in Cursor's MCP settings afterwards. To build a link for another configuration, base64 encode its JSON (the part inside `skycloak` above) and put it in `config`.
+Cursor can install a server from an install link built from the same configuration. Take the JSON inside `skycloak` above, base64 encode it, and use it as the `config` value of the install link that Cursor's MCP documentation describes, with `name` set to `skycloak`. Cursor shows the configuration before it adds it. Replace `YOUR_ENDPOINT` and `YOUR_KEY` with your values in Cursor's MCP settings afterwards.
 
 ## The order to use the tools
 
