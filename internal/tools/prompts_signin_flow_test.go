@@ -190,71 +190,61 @@ func TestSignInTemplatesSignInWithPKCE(t *testing.T) {
 	}
 	for _, sc := range signInScaffolds {
 		t.Run(sc.framework, func(t *testing.T) {
-			port := freePort(t)
-			redirect := fmt.Sprintf("http://127.0.0.1:%d/auth/callback", port)
-			issuer := newFlowIssuer(t, signInClient, redirect)
+			var (
+				port   int
+				issuer *flowIssuer
+				logs   *lockedBuffer
+				client *http.Client
+				res    *http.Response
+				err    error
+			)
+			// The port is free when it is picked and another process can take it
+			// before the app binds, so an app that cannot bind is started again
+			// on another port, with the template filled for that port.
+			const attempts = 3
+			for attempt := 1; ; attempt++ {
+				port = freePort(t)
+				var dir string
+				issuer, dir = prepareSignInApp(t, sc, port)
+				var cmd *exec.Cmd
+				cmd, logs = startSignInApp(t, sc, dir, port)
+				exited := make(chan struct{})
+				go func() { _ = cmd.Wait(); close(exited) }()
+				t.Cleanup(func() { killGroup(cmd); <-exited })
 
-			app := signInApp()
-			app.RedirectURIs = []string{redirect}
-			api := signInStub(app)
-			api.projects[0].Issuer = issuer.server.URL
-			text, err := signInPrompt(t, api, map[string]string{"framework": sc.framework, "project_id": signInProject, "app_id": "app-1"})
-			if err != nil {
-				t.Fatal(err)
-			}
+				jar, _ := cookiejar.New(nil)
+				client = &http.Client{Jar: jar, Timeout: 2 * time.Minute}
+				base := fmt.Sprintf("http://127.0.0.1:%d", port)
 
-			dir := t.TempDir()
-			write := func(name, code string) {
-				file := filepath.Join(dir, filepath.FromSlash(name))
-				if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-					t.Fatal(err)
+				// Before sign-in nobody is signed in. The first request also waits
+				// for the app to listen (and Next.js to compile the route).
+				deadline := time.Now().Add(2 * time.Minute)
+				for {
+					res, err = client.Get(base + sc.me)
+					if err == nil || time.Now().After(deadline) {
+						break
+					}
+					select {
+					case <-exited:
+					case <-time.After(250 * time.Millisecond):
+					}
+					select {
+					case <-exited:
+						deadline = time.Time{}
+					default:
+					}
 				}
-				if err := os.WriteFile(file, []byte(code), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			write("package.json", sc.packageJSON)
-			for name, code := range sc.extra {
-				write(name, code)
-			}
-			for name, code := range codeBlocks(t, text) {
-				write(name, code)
-			}
-
-			install := exec.CommandContext(t.Context(), "npm", "install", "--no-audit", "--no-fund", "--loglevel=error")
-			install.Dir = dir
-			if out, err := install.CombinedOutput(); err != nil {
-				t.Fatalf("npm install: %v\n%s", err, out)
-			}
-
-			var logs lockedBuffer
-			cmd := sc.start(port)
-			cmd.Dir = dir
-			cmd.Stdout, cmd.Stderr = &logs, &logs
-			cmd.SysProcAttr = processGroup()
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { killGroup(cmd); _ = cmd.Wait() })
-
-			jar, _ := cookiejar.New(nil)
-			client := &http.Client{Jar: jar, Timeout: 2 * time.Minute}
-			base := fmt.Sprintf("http://127.0.0.1:%d", port)
-
-			// Before sign-in nobody is signed in. The first request also waits
-			// for the app to listen (and Next.js to compile the route).
-			var res *http.Response
-			deadline := time.Now().Add(2 * time.Minute)
-			for {
-				res, err = client.Get(base + sc.me)
-				if err == nil || time.Now().After(deadline) {
+				if err == nil {
 					break
 				}
-				time.Sleep(250 * time.Millisecond)
-			}
-			if err != nil {
+				if attempt < attempts && strings.Contains(logs.String(), "EADDRINUSE") {
+					killGroup(cmd)
+					<-exited
+					continue
+				}
 				t.Fatalf("app did not start: %v\n%s", err, logs.String())
 			}
+			base := fmt.Sprintf("http://127.0.0.1:%d", port)
 			_ = res.Body.Close()
 			if res.StatusCode != http.StatusUnauthorized {
 				t.Fatalf("%s before sign-in = %d, want 401", sc.me, res.StatusCode)
@@ -271,8 +261,8 @@ func TestSignInTemplatesSignInWithPKCE(t *testing.T) {
 			if res.StatusCode != http.StatusOK {
 				t.Fatalf("sign-in ended with %d at %s\n%s", res.StatusCode, res.Request.URL, logs.String())
 			}
-			if issuer.exchanged != 1 {
-				t.Fatalf("the engine traded %d codes, want 1\n%s", issuer.exchanged, logs.String())
+			if n := issuer.exchangedCount(); n != 1 {
+				t.Fatalf("the engine traded %d codes, want 1\n%s", n, logs.String())
 			}
 
 			res, err = client.Get(base + sc.me)
@@ -326,4 +316,67 @@ func (l *lockedBuffer) String() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.b.String()
+}
+
+// exchangedCount is the number of codes traded so far.
+func (f *flowIssuer) exchangedCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.exchanged
+}
+
+// prepareSignInApp fills the template for a port, writes the app into a new
+// directory and installs its dependencies.
+func prepareSignInApp(t *testing.T, sc scaffold, port int) (*flowIssuer, string) {
+	t.Helper()
+	redirect := fmt.Sprintf("http://127.0.0.1:%d/auth/callback", port)
+	issuer := newFlowIssuer(t, signInClient, redirect)
+
+	app := signInApp()
+	app.RedirectURIs = []string{redirect}
+	api := signInStub(app)
+	api.projects[0].Issuer = issuer.server.URL
+	text, err := signInPrompt(t, api, map[string]string{"framework": sc.framework, "project_id": signInProject, "app_id": "app-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	write := func(name, code string) {
+		file := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(code), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("package.json", sc.packageJSON)
+	for name, code := range sc.extra {
+		write(name, code)
+	}
+	for name, code := range codeBlocks(t, text) {
+		write(name, code)
+	}
+
+	install := exec.CommandContext(t.Context(), "npm", "install", "--no-audit", "--no-fund", "--loglevel=error")
+	install.Dir = dir
+	if out, err := install.CombinedOutput(); err != nil {
+		t.Fatalf("npm install: %v\n%s", err, out)
+	}
+	return issuer, dir
+}
+
+// startSignInApp starts the app in dir and returns it with its collected output.
+func startSignInApp(t *testing.T, sc scaffold, dir string, port int) (*exec.Cmd, *lockedBuffer) {
+	t.Helper()
+	logs := &lockedBuffer{}
+	cmd := sc.start(port)
+	cmd.Dir = dir
+	cmd.Stdout, cmd.Stderr = logs, logs
+	cmd.SysProcAttr = processGroup()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	return cmd, logs
 }
