@@ -251,6 +251,10 @@ func codeBlocks(t *testing.T, text string) map[string]string {
 	return out
 }
 
+// stripTypesScript prints the file named by its first argument with the
+// TypeScript types removed.
+const stripTypesScript = `process.stdout.write(require("module").stripTypeScriptTypes(require("fs").readFileSync(process.argv[1], "utf8")))`
+
 // TestSignInCodeTemplatesParse checks the filled code of both templates has
 // no value left unfilled and is valid JavaScript or TypeScript syntax. It
 // needs node and is skipped where node is missing.
@@ -275,7 +279,18 @@ func TestSignInCodeTemplatesParse(t *testing.T) {
 			}
 			args := []string{"--check", file}
 			if strings.HasSuffix(name, ".ts") {
-				args = []string{"--experimental-strip-types", "--check", file}
+				// node --check does not strip types, so strip them first and
+				// check the result as a module.
+				stripped, err := exec.Command(node, "-e", stripTypesScript, file).Output()
+				if err != nil {
+					t.Errorf("%s: strip types: %v", name, err)
+					continue
+				}
+				file += ".mjs"
+				if err := os.WriteFile(file, stripped, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				args = []string{"--check", file}
 			}
 			if out, err := exec.Command(node, args...).CombinedOutput(); err != nil {
 				t.Errorf("%s: node --check: %v\n%s", name, err, out)
@@ -293,7 +308,7 @@ func TestExpressTemplateRefusesATransactionCookieAsASession(t *testing.T) {
 		t.Skip("node is not installed")
 	}
 	var issuer string
-	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"issuer":                 issuer,
 			"authorization_endpoint": issuer + "/authorize",
