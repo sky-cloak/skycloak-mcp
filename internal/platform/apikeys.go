@@ -112,10 +112,15 @@ func (c *Client) CreateAPIKey(ctx context.Context, name, template string, scopes
 	return out, nil
 }
 
-// findKeyTemplate matches a template by its ID or its name, ignoring case.
+// findKeyTemplate matches a template by its ID, then by its name, ignoring case, so an ID wins over another template's name.
 func findKeyTemplate(templates []KeyTemplate, want string) (KeyTemplate, bool) {
 	for _, t := range templates {
-		if strings.EqualFold(t.ID, want) || strings.EqualFold(t.Name, want) {
+		if strings.EqualFold(t.ID, want) {
+			return t, true
+		}
+	}
+	for _, t := range templates {
+		if strings.EqualFold(t.Name, want) {
 			return t, true
 		}
 	}

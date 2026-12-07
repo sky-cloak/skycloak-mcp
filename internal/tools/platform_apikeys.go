@@ -19,13 +19,13 @@ type APIKeysAPI interface {
 func registerPlatformAPIKeys(s *mcp.Server, api APIKeysAPI, allowWrites bool) {
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_list_api_key_templates",
-		Description: "List the templates an API key can be made from, each with its id, name, what it is for and the scopes it gives. The list comes from the Platform API. Only an Owner can read it.",
+		Description: "List the templates an API key can be made from, each with its id, name, what it is for and the scopes it gives. The list comes from the Platform API. Only an Owner can read it: a call made with an API key is refused with 403, because no API key may read the scope list, so use sign-in as an Owner, or give scopes to skycloak_create_api_key instead.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List API key templates"},
 	}, listKeyTemplatesHandler(api))
 	if allowWrites {
 		addTool(s, &mcp.Tool{
 			Name:        "skycloak_create_api_key",
-			Description: "Create an API key for the Platform workspace, with a name and either a template (an id or name from skycloak_list_api_key_templates) or a list of scopes, never both. A template only fills in the scopes: the key keeps a plain list of them. The scopes projects:delete, signing_keys:rotate and api_keys:write are given only by an Owner, and no template holds them. The key's secret is returned once and is not shown again, so store it now.",
+			Description: "Create an API key for the Platform workspace, with a name and either a template (an id or name from skycloak_list_api_key_templates) or a list of scopes, never both. A template only fills in the scopes: the key keeps a plain list of them. Giving a template reads the API's template list, which only an Owner can read, so with an API key the call is refused with 403; give scopes then. The scopes projects:delete, signing_keys:rotate and api_keys:write are given only by an Owner, and no template holds them. The key's secret is returned once and is not shown again, so store it now.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), Title: "Create API key"},
 		}, createAPIKeyHandler(api))
 	}

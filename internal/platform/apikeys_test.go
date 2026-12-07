@@ -116,3 +116,17 @@ func TestCreateAPIKeyKeepsTheAPIRefusal(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestFindKeyTemplateTakesAnIDBeforeAName(t *testing.T) {
+	templates := []KeyTemplate{
+		{ID: "first", Name: "second"},
+		{ID: "second", Name: "other"},
+	}
+	got, ok := findKeyTemplate(templates, "second")
+	if !ok || got.ID != "second" {
+		t.Fatalf("got %+v, %v", got, ok)
+	}
+	if got, ok = findKeyTemplate(templates, "OTHER"); !ok || got.ID != "second" {
+		t.Fatalf("by name: got %+v, %v", got, ok)
+	}
+}
