@@ -78,6 +78,39 @@ func TestAddGoogleDevKeysProvider(t *testing.T) {
 	}
 }
 
+func TestAddGithubProvider(t *testing.T) {
+	var sent string
+	c := newTestClient(t, brokerHandler(func(b string) { sent = b }))
+	_, callback, err := c.AddGithubProvider(context.Background(), projID, "cid", "csecret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if callback != "https://acme.example.test/broker/callback" {
+		t.Fatalf("callback = %q", callback)
+	}
+	for _, want := range []string{`"type":"github"`, `"oauthId":"cid"`, `"clientSecret":"csecret"`} {
+		if !strings.Contains(sent, want) {
+			t.Errorf("request %s lacks %s", sent, want)
+		}
+	}
+}
+
+func TestAddGithubDevKeysProvider(t *testing.T) {
+	var sent string
+	c := newTestClient(t, brokerHandler(func(b string) { sent = b }))
+	if _, err := c.AddGithubDevKeysProvider(context.Background(), projID); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"type":"github"`, `"devKeys":true`} {
+		if !strings.Contains(sent, want) {
+			t.Errorf("request %s lacks %s", sent, want)
+		}
+	}
+	if strings.Contains(sent, "oauthId") || strings.Contains(sent, "clientSecret") {
+		t.Errorf("dev keys send no ID and no secret: %s", sent)
+	}
+}
+
 func TestAddGoogleDevKeysProviderConflict(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/workspaces" {
