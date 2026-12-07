@@ -68,6 +68,9 @@ func TestAddGoogleProviderReturnsCallback(t *testing.T) {
 	if txt := resultText(res); !strings.Contains(txt, "whether the broker setting is on or off") || !strings.Contains(txt, "skycloak_list_providers") {
 		t.Fatalf("text %q does not say the button shows with the setting on or off and what to call if it does not", txt)
 	}
+	if !strings.Contains(resultText(res), "with your own keys") {
+		t.Fatalf("text %q does not say own keys are in use", resultText(res))
+	}
 	if strings.Contains(resultText(res), "csecret") {
 		t.Fatal("the client secret was echoed in the output")
 	}
@@ -76,11 +79,10 @@ func TestAddGoogleProviderReturnsCallback(t *testing.T) {
 	}
 }
 
-func TestAddGoogleProviderNeedsAllFields(t *testing.T) {
+func TestAddGoogleProviderNeedsProject(t *testing.T) {
 	for _, in := range []AddGoogleProviderInput{
+		{},
 		{ClientID: "c", ClientSecret: "s"},
-		{ProjectID: "p", ClientSecret: "s"},
-		{ProjectID: "p", ClientID: "c"},
 	} {
 		b := &stubBroker{}
 		res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, in)
@@ -92,12 +94,15 @@ func TestAddGoogleProviderNeedsAllFields(t *testing.T) {
 
 func TestAddGoogleProviderDevKeys(t *testing.T) {
 	b := &stubBroker{}
-	res, out, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p1", UseDevKeys: true})
+	res, out, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p1"})
 	if err != nil || res.IsError {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 	if len(b.calls) != 1 || b.calls[0] != "devkeys p1" {
 		t.Fatalf("calls = %v", b.calls)
+	}
+	if txt := resultText(res); !strings.Contains(txt, "with dev keys") {
+		t.Fatalf("text %q does not say dev keys are in use", txt)
 	}
 	if !out.Provider.DevKeys || out.CallbackURL != "" {
 		t.Fatalf("out = %+v", out)
@@ -107,16 +112,19 @@ func TestAddGoogleProviderDevKeys(t *testing.T) {
 	}
 }
 
-func TestAddGoogleProviderDevKeysRefusesOwnKeys(t *testing.T) {
+func TestAddGoogleProviderOneKeyIsRefused(t *testing.T) {
 	for _, in := range []AddGoogleProviderInput{
-		{ProjectID: "p", UseDevKeys: true, ClientID: "c", ClientSecret: "s"},
-		{ProjectID: "p", UseDevKeys: true, ClientID: "c"},
-		{ProjectID: "p", UseDevKeys: true, ClientSecret: "s"},
+		{ProjectID: "p", ClientID: "c"},
+		{ProjectID: "p", ClientSecret: "topsecret"},
 	} {
 		b := &stubBroker{}
 		res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, in)
 		if err != nil || !res.IsError || len(b.calls) != 0 {
 			t.Fatalf("in=%+v res=%+v err=%v calls=%v", in, res, err, b.calls)
+		}
+		txt := resultText(res)
+		if !strings.Contains(txt, "Give both") || strings.Contains(txt, "topsecret") {
+			t.Fatalf("text %q should ask for both keys and never show the secret", txt)
 		}
 	}
 }
@@ -127,7 +135,7 @@ func TestAddGoogleProviderDevKeysConflict(t *testing.T) {
 		"The project already has a provider of this type.",
 	} {
 		b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "conflict", Message: msg}}
-		res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", UseDevKeys: true})
+		res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p"})
 		if err != nil || !res.IsError {
 			t.Fatalf("res=%+v err=%v", res, err)
 		}
@@ -142,7 +150,7 @@ func TestAddGoogleProviderDevKeysConflict(t *testing.T) {
 
 func TestAddGoogleProviderDevKeysOtherError(t *testing.T) {
 	b := &stubBroker{err: &platform.APIError{StatusCode: 404, Code: "not_found", Message: "No such project."}}
-	res, _, _ := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", UseDevKeys: true})
+	res, _, _ := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p"})
 	if txt := resultText(res); !res.IsError || strings.Contains(txt, "dev keys") || !strings.Contains(txt, "No such project.") {
 		t.Fatalf("text %q", txt)
 	}
