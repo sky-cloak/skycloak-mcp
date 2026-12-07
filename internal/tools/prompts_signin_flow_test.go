@@ -142,7 +142,7 @@ type scaffold struct {
 var signInScaffolds = []scaffold{
 	{
 		framework:   "express",
-		packageJSON: `{"name":"signin-express","private":true,"type":"module","dependencies":{"express":"^5.1.0"}}`,
+		packageJSON: `{"name":"signin-express","private":true,"type":"module","dependencies":{"express":"5.3.0"}}`,
 		me:          "/me",
 		start: func(port int) *exec.Cmd {
 			cmd := exec.Command("node", "server.mjs")
@@ -152,7 +152,7 @@ var signInScaffolds = []scaffold{
 	},
 	{
 		framework:   "nextjs",
-		packageJSON: `{"name":"signin-next","private":true,"dependencies":{"next":"^15.5.0","react":"^19.0.0","react-dom":"^19.0.0","typescript":"^5.6.0","@types/node":"^22.0.0","@types/react":"^19.0.0"}}`,
+		packageJSON: `{"name":"signin-next","private":true,"dependencies":{"next":"15.5.29","react":"19.1.10","react-dom":"19.1.10","typescript":"5.9.3","@types/node":"22.20.7","@types/react":"19.3.3"}}`,
 		extra: map[string]string{
 			"tsconfig.json": `{"compilerOptions":{"target":"ES2022","lib":["dom","esnext"],"module":"esnext","moduleResolution":"bundler","jsx":"preserve","strict":true,"skipLibCheck":true,"noEmit":true,"esModuleInterop":true,"isolatedModules":true,"incremental":true,"plugins":[{"name":"next"}],"paths":{"@/*":["./*"]}},"include":["next-env.d.ts","**/*.ts","**/*.tsx",".next/types/**/*.ts"],"exclude":["node_modules"]}`,
 			"app/layout.tsx": `export default function Layout({ children }: { children: React.ReactNode }) {
@@ -175,10 +175,13 @@ var signInScaffolds = []scaffold{
 // prompt returns it, installs its dependencies, starts it, and signs in with
 // the authorization code flow and PKCE against a stand-in for the engine. It
 // ends by reading the signed-in user from the app. It needs node and npm and
-// the npm registry, and is skipped where node or npm is missing.
+// the npm registry, and is skipped where node or npm is missing, except in CI, where it fails.
 func TestSignInTemplatesSignInWithPKCE(t *testing.T) {
 	for _, bin := range []string{"node", "npm", "npx"} {
 		if _, err := exec.LookPath(bin); err != nil {
+			if os.Getenv("CI") != "" {
+				t.Fatalf("%s is not installed, and CI must run the template tests", bin)
+			}
 			t.Skipf("%s is not installed", bin)
 		}
 	}
@@ -283,8 +286,18 @@ func TestSignInTemplatesSignInWithPKCE(t *testing.T) {
 				t.Fatalf("%s after sign-in = %d %s, want the signed-in user\n%s", sc.me, res.StatusCode, body, logs.String())
 			}
 
-			// A callback replayed with a code the app never asked for is refused.
-			plain := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			// A callback with a wrong state and a wrong code is refused, even
+			// when it carries the cookies of a sign-in that is in progress.
+			plainJar, _ := cookiejar.New(nil)
+			plain := &http.Client{Jar: plainJar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			res, err = plain.Get(base + "/login")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = res.Body.Close()
+			if res.StatusCode < 300 || res.StatusCode > 399 {
+				t.Fatalf("/login = %d, want a redirect to the engine", res.StatusCode)
+			}
 			res, err = plain.Get(base + "/auth/callback?code=forged&state=forged")
 			if err != nil {
 				t.Fatal(err)
