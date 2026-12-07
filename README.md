@@ -294,6 +294,8 @@ Every create, add, delete and set tool is registered only when the server starts
 
 The look tools work on a draft: nothing on the live sign-in page or in the emails changes until `skycloak_publish_look`, which asks for the person's go-ahead as `confirm=true`.
 
+Setup for Claude Code and Cursor, and the order to use these tools in, is in [docs/sign-in-setup.md](docs/sign-in-setup.md).
+
 An example flow, asking the assistant in plain words:
 
 1. "Create a project called `acme` in `us`." (`skycloak_create_project`)
