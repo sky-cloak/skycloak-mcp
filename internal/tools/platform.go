@@ -50,6 +50,7 @@ func RegisterPlatform(s *mcp.Server, api PlatformAPI, allowWrites bool, opts ...
 	}
 	registerPlatformLook(s, api, allowWrites, o.consoleURL)
 	registerPlatformMatch(s, api)
+	registerSignInPrompt(s, api)
 }
 
 // ListProjectsOutput is the structured project list.

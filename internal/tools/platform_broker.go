@@ -15,6 +15,8 @@ type BrokerAPI interface {
 	ListProviders(ctx context.Context, projectID string) ([]platform.Provider, error)
 	AddGoogleProvider(ctx context.Context, projectID, oauthID, clientSecret string) (platform.Provider, string, error)
 	AddGoogleDevKeysProvider(ctx context.Context, projectID string) (platform.Provider, error)
+	AddGithubProvider(ctx context.Context, projectID, oauthID, clientSecret string) (platform.Provider, string, error)
+	AddGithubDevKeysProvider(ctx context.Context, projectID string) (platform.Provider, error)
 	DeleteProvider(ctx context.Context, projectID, providerID string) error
 	GetBrokerSetting(ctx context.Context, projectID string) (platform.BrokerSetting, error)
 	SetBrokerSetting(ctx context.Context, projectID string, enabled bool) (platform.BrokerSetting, error)
@@ -23,24 +25,30 @@ type BrokerAPI interface {
 func registerBrokerTools(s *mcp.Server, api BrokerAPI, allowWrites bool) {
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_list_providers",
-		Description: "List the sign-in providers of a project, such as Google. The client secret is never shown.",
+		Description: "List the sign-in providers of a project, such as Google or GitHub. The client secret is never shown.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List providers"},
 	}, listProvidersHandler(api))
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_get_broker_setting",
-		Description: "Read whether a project's broker is on (enabled). On, the sign-in page asks for an email first and sends the person to the provider a rule names; off, it is the password sign-in page. A Google provider's button shows either way.",
+		Description: "Read whether a project's broker is on (enabled). On, the sign-in page asks for an email first and sends the person to the provider a rule names; off, it is the password sign-in page. A provider's button shows either way.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get broker setting"},
 	}, getBrokerSettingHandler(api))
 
 	if allowWrites {
 		addTool(s, &mcp.Tool{
 			Name: "skycloak_add_google_provider",
-			Description: "Add Google sign-in to a project with the OAuth client ID and client secret created at Google. " +
-				"Or set use_dev_keys=true and leave out client_id and client_secret: dev keys let you try Google sign-in on a development project with no Google console step and no redirect URI to register. Use your own keys for production; a production project refuses dev keys. " +
-				"With your own keys, returns the callback address to register at Google as an authorized redirect URI; the address is for the project's own sign-in address, and each custom domain serving sign-in needs its own https://<host>/broker/callback entry. A project holds at most one Google provider. " +
+			Description: "Add Google sign-in to a project. By default it uses Skycloak dev keys: leave out client_id and client_secret and there is no Google console step and no redirect URI to register. Dev keys work on development projects only; use your own keys for production. " +
+				"To use your own keys, give both client_id and client_secret, created at Google; giving only one is refused. With your own keys, returns the callback address to register at Google as an authorized redirect URI; the address is for the project's own sign-in address, and each custom domain serving sign-in needs its own https://<host>/broker/callback entry. A project holds at most one Google provider. " +
 				"Once it exists the Google button shows on the project's sign-in page, whether the broker setting is on or off; no rule and no setting change is needed. The secret is stored sealed and is never shown again.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), Title: "Add Google provider"},
 		}, addGoogleProviderHandler(api))
+		addTool(s, &mcp.Tool{
+			Name: "skycloak_add_github_provider",
+			Description: "Add GitHub sign-in to a project. By default it uses Skycloak dev keys: leave out client_id and client_secret and there is no GitHub console step and no callback URL to register. Dev keys work on development projects only; use your own keys for production. " +
+				"To use your own keys, give both client_id and client_secret, created at GitHub as an OAuth app; giving only one is refused. With your own keys, returns the callback address to register at GitHub as the authorization callback URL; the address is for the project's own sign-in address, and each custom domain serving sign-in needs its own https://<host>/broker/callback entry. A project holds at most one GitHub provider. " +
+				"Once it exists the GitHub button shows on the project's sign-in page, whether the broker setting is on or off; no rule and no setting change is needed. The secret is stored sealed and is never shown again.",
+			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), Title: "Add GitHub provider"},
+		}, addGithubProviderHandler(api))
 		addTool(s, &mcp.Tool{
 			Name:        "skycloak_delete_provider",
 			Description: "Delete a sign-in provider from a project, and the record of the people who signed in through it. Refused while a rule names the provider. Requires confirm=true.",
@@ -48,7 +56,7 @@ func registerBrokerTools(s *mcp.Server, api BrokerAPI, allowWrites bool) {
 		}, deleteProviderHandler(api))
 		addTool(s, &mcp.Tool{
 			Name:        "skycloak_set_broker_setting",
-			Description: "Turn a project's broker on or off (enabled). On, the sign-in page asks for an email first and sends the person to the provider a rule names; off, it is the password sign-in page. A Google provider's button shows either way. Adding or deleting a provider never changes it.",
+			Description: "Turn a project's broker on or off (enabled). On, the sign-in page asks for an email first and sends the person to the provider a rule names; off, it is the password sign-in page. A provider's button shows either way. Adding or deleting a provider never changes it.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), IdempotentHint: true, Title: "Set broker setting"},
 		}, setBrokerSettingHandler(api))
 	}
@@ -91,9 +99,8 @@ func listProvidersHandler(api BrokerAPI) mcp.ToolHandlerFor[ProjectInput, ListPr
 // echoed back.
 type AddGoogleProviderInput struct {
 	ProjectID    string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
-	ClientID     string `json:"client_id,omitempty" jsonschema:"the OAuth client ID created at Google; required unless use_dev_keys is true, and then left out"`
-	ClientSecret string `json:"client_secret,omitempty" jsonschema:"the OAuth client secret created at Google; required unless use_dev_keys is true, and then left out"`
-	UseDevKeys   bool   `json:"use_dev_keys,omitempty" jsonschema:"true to use Skycloak dev keys instead of your own OAuth client; development projects only"`
+	ClientID     string `json:"client_id,omitempty" jsonschema:"optional: the OAuth client ID created at Google; give it together with client_secret to use your own keys, or leave both out to use Skycloak dev keys"`
+	ClientSecret string `json:"client_secret,omitempty" jsonschema:"optional: the OAuth client secret created at Google; give it together with client_id to use your own keys, or leave both out to use Skycloak dev keys"`
 }
 
 // AddGoogleProviderOutput is the new provider and where to register it.
@@ -102,41 +109,79 @@ type AddGoogleProviderOutput struct {
 	CallbackURL string            `json:"callback_url,omitempty" jsonschema:"the address to register at Google as an authorized redirect URI; empty with dev keys, which need none"`
 }
 
+// AddGithubProviderInput is the input for skycloak_add_github_provider. The
+// client secret is a plain field because the tool has to send it; it is never
+// echoed back.
+type AddGithubProviderInput struct {
+	ProjectID    string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
+	ClientID     string `json:"client_id,omitempty" jsonschema:"optional: the OAuth app client ID created at GitHub; give it together with client_secret to use your own keys, or leave both out to use Skycloak dev keys"`
+	ClientSecret string `json:"client_secret,omitempty" jsonschema:"optional: the OAuth app client secret created at GitHub; give it together with client_id to use your own keys, or leave both out to use Skycloak dev keys"`
+}
+
+// AddGithubProviderOutput is the new provider and where to register it.
+type AddGithubProviderOutput struct {
+	Provider    platform.Provider `json:"provider"`
+	CallbackURL string            `json:"callback_url,omitempty" jsonschema:"the address to register at GitHub as the authorization callback URL; empty with dev keys, which need none"`
+}
+
+// socialProvider is what differs between the Google and GitHub tools.
+type socialProvider struct {
+	name         string // as shown to people: Google, GitHub
+	callbackKind string // what the provider calls the registered address
+	addOwn       func(ctx context.Context, projectID, oauthID, clientSecret string) (platform.Provider, string, error)
+	addDev       func(ctx context.Context, projectID string) (platform.Provider, error)
+}
+
 func addGoogleProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGoogleProviderInput, AddGoogleProviderOutput] {
+	sp := socialProvider{name: "Google", callbackKind: "an authorized redirect URI", addOwn: api.AddGoogleProvider, addDev: api.AddGoogleDevKeysProvider}
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in AddGoogleProviderInput) (*mcp.CallToolResult, AddGoogleProviderOutput, error) {
-		switch {
-		case in.ProjectID == "":
-			return errResult("project_id is required"), AddGoogleProviderOutput{}, nil
-		case in.UseDevKeys && (in.ClientID != "" || in.ClientSecret != ""):
-			return errResult("With use_dev_keys=true, leave out client_id and client_secret. To use your own keys, set use_dev_keys=false."), AddGoogleProviderOutput{}, nil
-		case in.UseDevKeys:
-			return addGoogleDevKeys(ctx, api, in.ProjectID)
-		case in.ClientID == "":
-			return errResult("client_id is required"), AddGoogleProviderOutput{}, nil
-		case in.ClientSecret == "":
-			return errResult("client_secret is required"), AddGoogleProviderOutput{}, nil
-		}
-		p, callback, err := api.AddGoogleProvider(ctx, in.ProjectID, in.ClientID, in.ClientSecret)
-		if err != nil {
-			return platformToolError(err), AddGoogleProviderOutput{}, nil
-		}
-		text := fmt.Sprintf("Added the Google provider (id %s). Register this address at Google as an authorized redirect URI:\n%s\nThe Google button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the Google provider is listed.\nIf the project is also served on a custom domain, register https://<host>%s at Google as well for each such host, because each sign-in host needs its own redirect entry.", p.ID, callback, platform.CallbackPath)
-		return brokerText(text), AddGoogleProviderOutput{Provider: p, CallbackURL: callback}, nil
+		res, p, callback := addSocialProvider(ctx, sp, in.ProjectID, in.ClientID, in.ClientSecret)
+		return res, AddGoogleProviderOutput{Provider: p, CallbackURL: callback}, nil
 	}
 }
 
-func addGoogleDevKeys(ctx context.Context, api BrokerAPI, projectID string) (*mcp.CallToolResult, AddGoogleProviderOutput, error) {
-	p, err := api.AddGoogleDevKeysProvider(ctx, projectID)
+func addGithubProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGithubProviderInput, AddGithubProviderOutput] {
+	sp := socialProvider{name: "GitHub", callbackKind: "the authorization callback URL", addOwn: api.AddGithubProvider, addDev: api.AddGithubDevKeysProvider}
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in AddGithubProviderInput) (*mcp.CallToolResult, AddGithubProviderOutput, error) {
+		res, p, callback := addSocialProvider(ctx, sp, in.ProjectID, in.ClientID, in.ClientSecret)
+		return res, AddGithubProviderOutput{Provider: p, CallbackURL: callback}, nil
+	}
+}
+
+// addSocialProvider adds a Google or GitHub provider: with dev keys when no key
+// is given, with the given keys when both are, and refused when only one is.
+// The secret is sent to the API and never appears in the result.
+func addSocialProvider(ctx context.Context, sp socialProvider, projectID, clientID, clientSecret string) (*mcp.CallToolResult, platform.Provider, string) {
+	switch {
+	case projectID == "":
+		return errResult("project_id is required"), platform.Provider{}, ""
+	case clientID == "" && clientSecret == "":
+		return addSocialDevKeys(ctx, sp, projectID)
+	case clientID == "":
+		return errResult("client_secret was given without client_id. Give both to use your own keys, or leave both out to use Skycloak dev keys."), platform.Provider{}, ""
+	case clientSecret == "":
+		return errResult("client_id was given without client_secret. Give both to use your own keys, or leave both out to use Skycloak dev keys."), platform.Provider{}, ""
+	}
+	p, callback, err := sp.addOwn(ctx, projectID, clientID, clientSecret)
+	if err != nil {
+		return platformToolError(err), platform.Provider{}, ""
+	}
+	text := fmt.Sprintf("Added the %[1]s provider with your own keys (id %[2]s). Register this address at %[1]s as %[3]s:\n%[4]s\nThe %[1]s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the %[1]s provider is listed.\nIf the project is also served on a custom domain, register https://<host>%[5]s at %[1]s as well for each such host, because each sign-in host needs its own entry.", sp.name, p.ID, sp.callbackKind, callback, platform.CallbackPath)
+	return brokerText(text), p, callback
+}
+
+func addSocialDevKeys(ctx context.Context, sp socialProvider, projectID string) (*mcp.CallToolResult, platform.Provider, string) {
+	p, err := sp.addDev(ctx, projectID)
 	if apiErr, ok := platform.AsAPIError(err); ok && apiErr.StatusCode == 409 {
 		// The API answers every refusal here with the same conflict code, so the
 		// hint names the likely causes and the API's own message follows.
-		return errResult("Could not use dev keys. They work only on development projects in regions that offer them, and the project may already have a Google provider (check with skycloak_list_providers). For a production project, create an OAuth client in Google and pass its id and secret as client_id and client_secret. " + err.Error()), AddGoogleProviderOutput{}, nil
+		return errResult(fmt.Sprintf("Could not use dev keys. They work only on development projects in regions that offer them, and the project may already have a %s provider (check with skycloak_list_providers). For a production project, create an OAuth client at %s and pass its id and secret as client_id and client_secret. ", sp.name, sp.name) + err.Error()), platform.Provider{}, ""
 	}
 	if err != nil {
-		return platformToolError(err), AddGoogleProviderOutput{}, nil
+		return platformToolError(err), platform.Provider{}, ""
 	}
-	text := fmt.Sprintf("Added the Google provider with dev keys (id %s). No redirect URI needs registering at Google. The Google button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. Dev keys are for trying things out: use your own keys for production.", p.ID)
-	return brokerText(text), AddGoogleProviderOutput{Provider: p}, nil
+	text := fmt.Sprintf("Added the %[1]s provider with dev keys (id %[2]s). No redirect URI needs registering at %[1]s. The %[1]s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. Dev keys are for trying things out: use your own keys for production.", sp.name, p.ID)
+	return brokerText(text), p, ""
 }
 
 // DeleteProviderInput is the input for skycloak_delete_provider.
@@ -201,9 +246,9 @@ func setBrokerSettingHandler(api BrokerAPI) mcp.ToolHandlerFor[SetBrokerSettingI
 // as if it gated the providers' buttons, which show either way.
 func brokerSettingText(enabled bool) string {
 	if enabled {
-		return "Broker enabled: true. The sign-in page asks for an email first and sends the person to the provider a rule names. A Google provider's button shows either way."
+		return "Broker enabled: true. The sign-in page asks for an email first and sends the person to the provider a rule names. A provider's button shows either way."
 	}
-	return "Broker enabled: false. The sign-in page is the password sign-in page. A Google provider's button shows either way."
+	return "Broker enabled: false. The sign-in page is the password sign-in page. A provider's button shows either way."
 }
 
 func brokerText(s string) *mcp.CallToolResult {

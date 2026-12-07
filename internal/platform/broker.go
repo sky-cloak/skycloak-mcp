@@ -113,6 +113,16 @@ func (c *Client) ListProviders(ctx context.Context, projectID string) ([]Provide
 // it is built from the project's sign-in address; the project is read first so
 // a project that does not exist is refused before a secret is sent.
 func (c *Client) AddGoogleProvider(ctx context.Context, projectID, oauthID, clientSecret string) (Provider, string, error) {
+	return c.addProvider(ctx, projectID, platformclient.BrokerProviderTypeGoogle, oauthID, clientSecret)
+}
+
+// AddGithubProvider adds the GitHub provider to a project and returns it with
+// the address to register at GitHub, built the same way as for Google.
+func (c *Client) AddGithubProvider(ctx context.Context, projectID, oauthID, clientSecret string) (Provider, string, error) {
+	return c.addProvider(ctx, projectID, platformclient.BrokerProviderTypeGithub, oauthID, clientSecret)
+}
+
+func (c *Client) addProvider(ctx context.Context, projectID string, typ platformclient.BrokerProviderType, oauthID, clientSecret string) (Provider, string, error) {
 	pid, err := parseID("project_id", projectID)
 	if err != nil {
 		return Provider{}, "", err
@@ -132,7 +142,6 @@ func (c *Client) AddGoogleProvider(ctx context.Context, projectID, oauthID, clie
 	if address == "" {
 		return Provider{}, "", fmt.Errorf("the project has no sign-in address yet")
 	}
-	typ := platformclient.BrokerProviderTypeGoogle
 	resp, err := c.gen.BrokerProvidersCreateWithResponse(ctx, ws, pid, platformclient.BrokerProviderCreate{
 		Type:         &typ,
 		OauthId:      &oauthID,
@@ -150,6 +159,16 @@ func (c *Client) AddGoogleProvider(ctx context.Context, projectID, oauthID, clie
 // AddGoogleDevKeysProvider adds the Google provider with Skycloak dev keys, so
 // no OAuth client is needed. The API allows it on development projects only.
 func (c *Client) AddGoogleDevKeysProvider(ctx context.Context, projectID string) (Provider, error) {
+	return c.addDevKeysProvider(ctx, projectID, platformclient.BrokerProviderTypeGoogle)
+}
+
+// AddGithubDevKeysProvider adds the GitHub provider with Skycloak dev keys, so
+// no OAuth app is needed. The API allows it on development projects only.
+func (c *Client) AddGithubDevKeysProvider(ctx context.Context, projectID string) (Provider, error) {
+	return c.addDevKeysProvider(ctx, projectID, platformclient.BrokerProviderTypeGithub)
+}
+
+func (c *Client) addDevKeysProvider(ctx context.Context, projectID string, typ platformclient.BrokerProviderType) (Provider, error) {
 	pid, err := parseID("project_id", projectID)
 	if err != nil {
 		return Provider{}, err
@@ -158,7 +177,7 @@ func (c *Client) AddGoogleDevKeysProvider(ctx context.Context, projectID string)
 	if err != nil {
 		return Provider{}, err
 	}
-	typ, yes := platformclient.BrokerProviderTypeGoogle, true
+	yes := true
 	resp, err := c.gen.BrokerProvidersCreateWithResponse(ctx, ws, pid, platformclient.BrokerProviderCreate{
 		Type:    &typ,
 		DevKeys: &yes,

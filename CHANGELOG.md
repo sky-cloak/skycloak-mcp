@@ -6,6 +6,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- A docs page for adding sign-in to an app from Claude Code or Cursor: the setup for each (with the Cursor one-click link) and the order of the tools, from creating a project to the sign-in code prompt.
+- `skycloak_add_github_provider` adds GitHub sign-in to a project the same way as Google: Skycloak dev keys by default, or your own `client_id` and `client_secret` together. Giving only one is refused, the result says which keys are in use, and the secret is never shown.
+
+### Changed
+- `skycloak_add_google_provider` now uses dev keys by default: with no `client_id` and `client_secret` it adds Google sign-in with dev keys, and with both it uses them. Giving only one is refused. The `use_dev_keys` argument is gone, and the result says which keys are in use.
+
 ### Changed
 - `skycloak_update_cluster_security` and `skycloak_get_cluster_security` rate limiting now carry the endpoint limit `scope` (`per_ip`, the default, or `shared`). The tool schema says a limit's path is matched exactly without its query string, that `per_ip_rpm` is `0` (off) or at least `60`, and that changes take 1 to 2 minutes to apply. A `per_ip_rpm` of `0` is now sent as `0` instead of being left out.
 
@@ -25,6 +32,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 - `skycloak_list_api_key_templates` lists the templates an API key can be made from, read from the API, and `skycloak_create_api_key` makes an API key from a name and either a template (an id or name) or a list of scopes. The key keeps a plain scope list, and its secret is returned once. The create tool needs `--allow-writes`.
+- The `sign_in_code` prompt takes a framework (`nextjs` for the App Router, or `express`), a project and an app, and returns sign-in code for it: plain OpenID Connect with PKCE, no sign-in library, with the project's issuer, the app's client ID and one of its redirect URIs filled in and nothing left to replace. A confidential app's secret is read from `OIDC_CLIENT_SECRET` and never put in the text. It is offered wherever the project tools are, and an app that is not OIDC, has no redirect URI, or whose redirect URI has no plain path comes back as an error that says what to change.
+- `skycloak_get_cluster_mtls` reads a cluster's mTLS domain choice, the domain in use, each realm's mTLS hostnames and the wildcard DNS record for a custom domain, and `skycloak_update_cluster_mtls` selects a verified custom domain, or the default domain with an empty `mtls_host`. A domain that is not verified (`422`) and a cluster without mTLS (`404`) come back as errors that say what to do. The update tool needs `--allow-writes`.
 - `skycloak_match_look` takes a project and a website address and returns what the site suggests for the project's look: a logo (type and base64 file), colors (a primary, optional background and text, and up to 8 candidates), a bundled font, and the parts it did not give. Nothing is saved and the look draft is not changed. A site that cannot be read, or that gave nothing to suggest, comes back as an error that says nothing was changed. It is read-only, so it is offered without `--allow-writes`.
 - `skycloak_get_look_background_image` reads a project's draft background image (type, size and dimensions), and `skycloak_upload_look_background_image` and `skycloak_delete_look_background_image` set it from base64 bytes of a PNG or JPEG of at most 2 MB, or take it out. Nothing is live until the draft is published; the split and full layouts need an image to publish. The write tools need `--allow-writes`.
 - `SKYCLOAK_BROKER_MODE` turns on broker mode for `/mcp`, off by default and used with `SKYCLOAK_BROKER_URL`. The sign-in then asks for the `sides` scope along with the OpenID ones, and a token is served by the side it names: `managed_keycloak` goes to the dashboard session-key exchange and the Managed Keycloak tools, the other side to the project exchange and the project tools. A token that names both sides, or neither, gets a `403` that says so and nothing is exchanged for it. The other endpoints are unchanged, and with the setting off `/mcp` behaves as before. A value that is not true or false stops the server at startup.
