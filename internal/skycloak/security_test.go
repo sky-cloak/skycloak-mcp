@@ -44,7 +44,7 @@ func TestRateLimitingScopeAndPerIPDisableRoundTrip(t *testing.T) {
 		},
 	}}
 	var body apiclient.ClusterSecurityConfig
-	in.applyToAPI(&body)
+	in.applyToAPI(&body, nil)
 
 	raw, err := json.Marshal(body.RateLimiting)
 	if err != nil {
@@ -72,5 +72,105 @@ func TestRateLimitingScopeAndPerIPDisableRoundTrip(t *testing.T) {
 	}
 	if rl.EndpointLimits[0].Scope != "shared" || rl.EndpointLimits[1].Scope != "" {
 		t.Fatalf("scopes did not round-trip: %+v", rl.EndpointLimits)
+	}
+}
+
+// ipUpdateServer serves a stored IP access control config and records the body
+// of the update.
+func ipUpdateServer(t *testing.T, stored string) (*httptest.Server, *map[string]any) {
+	t.Helper()
+	sent := map[string]any{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSON(w, http.StatusOK, `{"ip_access_control":`+stored+`}`)
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+			t.Error(err)
+		}
+		writeJSON(w, http.StatusOK, `{"ip_access_control":`+stored+`}`)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &sent
+}
+
+const storedIP = `{"enabled":true,"path_rules":[{"path":"/admin","allowed_cidrs":["203.0.113.0/24"]}],"deny_ips_or_cidrs":["192.0.2.10","2001:db8::/32"]}`
+
+func TestUpdateClusterSecurityKeepsStoredIPAccessControlWhenOmitted(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		stored  string
+		enabled bool
+	}{
+		{"stored on", storedIP, true},
+		{"stored off", `{"enabled":false,"path_rules":[],"deny_ips_or_cidrs":["192.0.2.10"]}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, sent := ipUpdateServer(t, tc.stored)
+			_, err := newTestClient(srv.URL).UpdateClusterSecurity(t.Context(), cuid, &ClusterSecurity{IPAccessControl: &IPAccessControl{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ip := (*sent)["ip_access_control"].(map[string]any)
+			if ip["enabled"] != tc.enabled {
+				t.Fatalf("enabled = %v, want the stored %t", ip["enabled"], tc.enabled)
+			}
+			if _, ok := ip["deny_ips_or_cidrs"].([]any); !ok {
+				t.Fatalf("stored deny list not sent back: %v", ip)
+			}
+			if _, ok := ip["path_rules"].([]any); !ok {
+				t.Fatalf("path_rules not sent as a list: %v", ip)
+			}
+		})
+	}
+}
+
+func TestUpdateClusterSecurityKeepsStoredRulesWhenOnlyDenyListGiven(t *testing.T) {
+	srv, sent := ipUpdateServer(t, storedIP)
+	deny := []string{"198.51.100.0/24"}
+	_, err := newTestClient(srv.URL).UpdateClusterSecurity(t.Context(), cuid, &ClusterSecurity{IPAccessControl: &IPAccessControl{DenyIPsOrCIDRs: &deny}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ip := (*sent)["ip_access_control"].(map[string]any)
+	if got := ip["deny_ips_or_cidrs"].([]any); len(got) != 1 || got[0] != "198.51.100.0/24" {
+		t.Fatalf("deny list = %v, want the given list in full", got)
+	}
+	if rules := ip["path_rules"].([]any); len(rules) != 1 || rules[0].(map[string]any)["path"] != "/admin" {
+		t.Fatalf("stored path rules lost: %v", ip["path_rules"])
+	}
+	if ip["enabled"] != true {
+		t.Fatalf("enabled = %v, want the stored true", ip["enabled"])
+	}
+}
+
+func TestUpdateClusterSecurityClearsDenyListAndSendsGivenEnabledAndRules(t *testing.T) {
+	srv, sent := ipUpdateServer(t, storedIP)
+	off, empty, rules := false, []string{}, []IPPathRule{{Path: "/metrics", AllowedIPs: []string{"192.0.2.1"}}}
+	_, err := newTestClient(srv.URL).UpdateClusterSecurity(t.Context(), cuid, &ClusterSecurity{IPAccessControl: &IPAccessControl{Enabled: &off, DenyIPsOrCIDRs: &empty, PathRules: &rules}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ip := (*sent)["ip_access_control"].(map[string]any)
+	if got, ok := ip["deny_ips_or_cidrs"].([]any); !ok || len(got) != 0 {
+		t.Fatalf("deny list = %v, want an empty list sent", ip["deny_ips_or_cidrs"])
+	}
+	if ip["enabled"] != false {
+		t.Fatalf("enabled = %v, want the given false", ip["enabled"])
+	}
+	if got := ip["path_rules"].([]any); len(got) != 1 || got[0].(map[string]any)["path"] != "/metrics" {
+		t.Fatalf("path rules = %v, want the given rules", got)
+	}
+}
+
+func TestGetClusterSecurityReturnsEnabledAndDenyList(t *testing.T) {
+	srv, _ := ipUpdateServer(t, storedIP)
+	sec, err := newTestClient(srv.URL).GetClusterSecurity(t.Context(), cuid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ip := sec.IPAccessControl
+	if ip.Enabled == nil || !*ip.Enabled || len(*ip.DenyIPsOrCIDRs) != 2 || len(*ip.PathRules) != 1 {
+		t.Fatalf("read back %+v", ip)
 	}
 }

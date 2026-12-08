@@ -13,7 +13,7 @@ import (
 func registerSecurityReadTools(s *mcp.Server, api API) {
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_get_cluster_security",
-		Description: "Get one cluster's edge-security configuration: IP allow-listing, rate limiting, WAF, geo-blocking and bot management, with the sections that are configured. CAPTCHA hostnames are listed separately by skycloak_list_cluster_captcha_domains, and the requests these rules acted on are in skycloak_get_security_logs.",
+		Description: "Get one cluster's edge-security configuration: IP access control (on or off, per-path allow rules and a deny list blocked on every path), rate limiting, WAF, geo-blocking and bot management, with the sections that are configured. CAPTCHA hostnames are listed separately by skycloak_list_cluster_captcha_domains, and the requests these rules acted on are in skycloak_get_security_logs.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get cluster security"},
 	}, getClusterSecurityHandler(api))
 	addTool(s, &mcp.Tool{
@@ -26,7 +26,7 @@ func registerSecurityReadTools(s *mcp.Server, api API) {
 func registerSecurityWriteTools(s *mcp.Server, api API) {
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_update_cluster_security",
-		Description: "Update one cluster's edge-security configuration: IP allow-listing, rate limiting, WAF, geo-blocking and bot management. Only the sections you send are changed and CAPTCHA settings are left as they are. The rules apply at the edge straight away, so a wrong allow-list or geo rule can lock legitimate users out of the cluster.",
+		Description: "Update one cluster's edge-security configuration: IP access control, rate limiting, WAF, geo-blocking and bot management. Only the sections you send are changed and CAPTCHA settings are left as they are. Inside ip_access_control, enabled, path_rules and deny_ips_or_cidrs are each optional and one left out keeps its stored value; a given path_rules or deny_ips_or_cidrs list replaces the stored one in full and an empty deny list clears it. The deny list holds up to 1000 IPv4 or IPv6 addresses and CIDRs, blocked on every path, and applies only while ip_access_control.enabled is true. A bad entry is refused by the API and named in the error. The rules apply at the edge straight away, so a wrong allow-list or geo rule can lock legitimate users out of the cluster.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), IdempotentHint: true, Title: "Update cluster security"},
 	}, updateClusterSecurityHandler(api))
 	addTool(s, &mcp.Tool{
@@ -57,7 +57,7 @@ func getClusterSecurityHandler(api API) mcp.ToolHandlerFor[ListDomainsInput, sky
 // UpdateClusterSecurityInput is the input for skycloak_update_cluster_security.
 type UpdateClusterSecurityInput struct {
 	ClusterID       string                    `json:"cluster_id" jsonschema:"the cluster ID"`
-	IPAccessControl *skycloak.IPAccessControl `json:"ip_access_control,omitempty" jsonschema:"per-path IP allow rules"`
+	IPAccessControl *skycloak.IPAccessControl `json:"ip_access_control,omitempty" jsonschema:"IP access control: enabled, path_rules (per-path allow rules) and deny_ips_or_cidrs (blocked on every path, only while enabled is true); a field left out keeps its stored value"`
 	RateLimiting    *skycloak.RateLimiting    `json:"rate_limiting,omitempty" jsonschema:"request-rate ceilings: global_rpm (at least 1), per_ip_rpm (0 turns the per-IP limit off, otherwise at least 60) and endpoint_limits, each with a path matched exactly without its query string, an rpm and a scope of per_ip (the default) or shared. Changes take 1 to 2 minutes to apply"`
 	WAF             *skycloak.WAF             `json:"waf,omitempty" jsonschema:"web application firewall settings"`
 	GeoBlocking     *skycloak.GeoBlocking     `json:"geo_blocking,omitempty" jsonschema:"country-based access control"`
@@ -153,7 +153,16 @@ func removeClusterCAPTCHADomainHandler(api API) mcp.ToolHandlerFor[RemoveCAPTCHA
 func securityText(s *skycloak.ClusterSecurity) string {
 	var on []string
 	if s.IPAccessControl != nil {
-		on = append(on, fmt.Sprintf("ip_access_control(%d rules)", len(s.IPAccessControl.PathRules)))
+		ip := s.IPAccessControl
+		rules, deny := 0, 0
+		if ip.PathRules != nil {
+			rules = len(*ip.PathRules)
+		}
+		if ip.DenyIPsOrCIDRs != nil {
+			deny = len(*ip.DenyIPsOrCIDRs)
+		}
+		enabled := ip.Enabled != nil && *ip.Enabled
+		on = append(on, fmt.Sprintf("ip_access_control(enabled=%t, %d rules, %d deny entries)", enabled, rules, deny))
 	}
 	if s.RateLimiting != nil {
 		on = append(on, fmt.Sprintf("rate_limiting(enabled=%t)", s.RateLimiting.Enabled))

@@ -31,3 +31,11 @@ func TestUpdateClusterSecurityRequiresClusterID(t *testing.T) {
 		t.Fatalf("expected error result for missing cluster_id")
 	}
 }
+
+func TestSecurityTextStatesIPAccessControlState(t *testing.T) {
+	on, deny := true, []string{"192.0.2.10", "198.51.100.0/24"}
+	got := securityText(&skycloak.ClusterSecurity{IPAccessControl: &skycloak.IPAccessControl{Enabled: &on, DenyIPsOrCIDRs: &deny}})
+	if got != "ip_access_control(enabled=true, 0 rules, 2 deny entries)" {
+		t.Fatalf("text = %q", got)
+	}
+}
