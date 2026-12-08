@@ -6,6 +6,7 @@ import (
 	"github.com/sky-cloak/skycloak-mcp/internal/apiclient"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -115,11 +116,19 @@ func TestUpdateClusterSecurityKeepsStoredIPAccessControlWhenOmitted(t *testing.T
 			if ip["enabled"] != tc.enabled {
 				t.Fatalf("enabled = %v, want the stored %t", ip["enabled"], tc.enabled)
 			}
-			if _, ok := ip["deny_ips_or_cidrs"].([]any); !ok {
+			deny, ok := ip["deny_ips_or_cidrs"].([]any)
+			if !ok || len(deny) == 0 || deny[0] != "192.0.2.10" {
 				t.Fatalf("stored deny list not sent back: %v", ip)
 			}
-			if _, ok := ip["path_rules"].([]any); !ok {
+			rules, ok := ip["path_rules"].([]any)
+			if !ok {
 				t.Fatalf("path_rules not sent as a list: %v", ip)
+			}
+			if tc.enabled && (len(rules) != 1 || rules[0].(map[string]any)["path"] != "/admin") {
+				t.Fatalf("stored path rule lost: %v", rules)
+			}
+			if tc.enabled && (len(deny) != 2 || deny[1] != "2001:db8::/32") {
+				t.Fatalf("stored deny entries changed: %v", deny)
 			}
 		})
 	}
@@ -172,5 +181,43 @@ func TestGetClusterSecurityReturnsEnabledAndDenyList(t *testing.T) {
 	ip := sec.IPAccessControl
 	if ip.Enabled == nil || !*ip.Enabled || len(*ip.DenyIPsOrCIDRs) != 2 || len(*ip.PathRules) != 1 {
 		t.Fatalf("read back %+v", ip)
+	}
+}
+
+func TestUpdateClusterSecurityNamesBadDenyEntryFrom422(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSON(w, http.StatusOK, `{"ip_access_control":`+storedIP+`}`)
+			return
+		}
+		writeJSON(w, http.StatusUnprocessableEntity, `{"title":"Validation failed","status":422,"errors":[{"field":"ip_access_control.deny_ips_or_cidrs[1]","value":"192.0.2.999","detail":"not a valid IP or CIDR"}]}`)
+	}))
+	defer srv.Close()
+	deny := []string{"192.0.2.10", "192.0.2.999"}
+	_, err := newTestClient(srv.URL).UpdateClusterSecurity(t.Context(), cuid, &ClusterSecurity{IPAccessControl: &IPAccessControl{DenyIPsOrCIDRs: &deny}})
+	if err == nil || !strings.Contains(err.Error(), "192.0.2.999") || !strings.Contains(err.Error(), "deny_ips_or_cidrs[1]") {
+		t.Fatalf("error = %v, want it to name the bad entry", err)
+	}
+}
+
+func TestUpdateClusterSecuritySendsOffAndNoRulesWhenNothingStored(t *testing.T) {
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			_ = json.NewDecoder(r.Body).Decode(&sent)
+		}
+		writeJSON(w, http.StatusOK, `{}`)
+	}))
+	defer srv.Close()
+	_, err := newTestClient(srv.URL).UpdateClusterSecurity(t.Context(), cuid, &ClusterSecurity{IPAccessControl: &IPAccessControl{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ip := sent["ip_access_control"].(map[string]any)
+	if ip["enabled"] != false {
+		t.Fatalf("enabled = %v, want false", ip["enabled"])
+	}
+	if rules, ok := ip["path_rules"].([]any); !ok || len(rules) != 0 {
+		t.Fatalf("path_rules = %v, want an empty list", ip["path_rules"])
 	}
 }

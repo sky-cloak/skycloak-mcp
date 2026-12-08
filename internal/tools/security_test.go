@@ -39,3 +39,39 @@ func TestSecurityTextStatesIPAccessControlState(t *testing.T) {
 		t.Fatalf("text = %q", got)
 	}
 }
+
+type captureSecurityAPI struct {
+	stubAPI
+	got *skycloak.ClusterSecurity
+}
+
+func (c *captureSecurityAPI) UpdateClusterSecurity(_ context.Context, _ string, sec *skycloak.ClusterSecurity) (*skycloak.ClusterSecurity, error) {
+	c.got = sec
+	return sec, nil
+}
+
+func TestUpdateClusterSecurityHandlerPassesOnlyGivenIPFields(t *testing.T) {
+	deny, on := []string{"192.0.2.10"}, true
+	for _, tc := range []struct {
+		name string
+		in   skycloak.IPAccessControl
+		deny bool
+		en   bool
+	}{
+		{"deny list only", skycloak.IPAccessControl{DenyIPsOrCIDRs: &deny}, true, false},
+		{"enabled only", skycloak.IPAccessControl{Enabled: &on}, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := &captureSecurityAPI{}
+			ip := tc.in
+			res, _, err := updateClusterSecurityHandler(api)(context.Background(), nil, UpdateClusterSecurityInput{ClusterID: "c1", IPAccessControl: &ip})
+			if err != nil || res.IsError {
+				t.Fatalf("err=%v res=%v", err, res.IsError)
+			}
+			got := api.got.IPAccessControl
+			if got.PathRules != nil || (got.DenyIPsOrCIDRs != nil) != tc.deny || (got.Enabled != nil) != tc.en {
+				t.Fatalf("reached the API layer as %+v", got)
+			}
+		})
+	}
+}

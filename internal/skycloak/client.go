@@ -113,6 +113,16 @@ type Problem struct {
 	Status int    `json:"status,omitempty"`
 	Detail string `json:"detail,omitempty"`
 	Code   string `json:"code,omitempty"`
+	// Errors lists the per-field problems of a 422 response, each with the
+	// offending value when the API names it.
+	Errors []FieldProblem `json:"errors,omitempty"`
+}
+
+// FieldProblem is one entry of a validation error response.
+type FieldProblem struct {
+	Field  string `json:"field,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	Value  any    `json:"value,omitempty"`
 }
 
 // APIError wraps a non-2xx response.
@@ -122,6 +132,26 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
+	msg := e.message()
+	for _, f := range e.Problem.Errors {
+		msg += fmt.Sprintf("; %s", f.String())
+	}
+	return msg
+}
+
+// String renders the field, its offending value and the reason.
+func (f FieldProblem) String() string {
+	s := f.Field
+	if f.Value != nil {
+		s += fmt.Sprintf(" %v", f.Value)
+	}
+	if f.Detail != "" {
+		s += ": " + f.Detail
+	}
+	return s
+}
+
+func (e *APIError) message() string {
 	if e.Problem.Detail != "" {
 		return fmt.Sprintf("skycloak api %d %s: %s", e.StatusCode, e.Problem.Title, e.Problem.Detail)
 	}
