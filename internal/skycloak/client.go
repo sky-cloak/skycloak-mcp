@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -139,16 +140,48 @@ func (e *APIError) Error() string {
 	return msg
 }
 
-// String renders the field, its offending value and the reason.
+// maxEchoedValue caps how much of an offending value is echoed back.
+const maxEchoedValue = 100
+
+// secretFieldHints are field name fragments whose values are never echoed.
+var secretFieldHints = []string{"password", "secret", "token", "credential", "key", "pass"}
+
+// String renders the field, its offending value and the reason. Only short
+// scalar values are echoed, and never for secret-like fields.
 func (f FieldProblem) String() string {
 	s := f.Field
-	if f.Value != nil {
-		s += fmt.Sprintf(" %v", f.Value)
+	if v, ok := f.echoValue(); ok {
+		s += " " + v
 	}
 	if f.Detail != "" {
 		s += ": " + f.Detail
 	}
 	return s
+}
+
+func (f FieldProblem) echoValue() (string, bool) {
+	if f.Value == nil {
+		return "", false
+	}
+	name := strings.ToLower(f.Field)
+	for _, h := range secretFieldHints {
+		if strings.Contains(name, h) {
+			return "", false
+		}
+	}
+	var v string
+	switch x := f.Value.(type) {
+	case string:
+		v = x
+	case float64, bool:
+		v = fmt.Sprintf("%v", x)
+	default:
+		return "", false
+	}
+	if r := []rune(v); len(r) > maxEchoedValue {
+		v = string(r[:maxEchoedValue]) + "..."
+	}
+	return v, true
 }
 
 func (e *APIError) message() string {

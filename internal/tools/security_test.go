@@ -2,7 +2,10 @@ package tools
 
 import (
 	"context"
+	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/sky-cloak/skycloak-mcp/internal/skycloak"
 )
@@ -73,5 +76,36 @@ func TestUpdateClusterSecurityHandlerPassesOnlyGivenIPFields(t *testing.T) {
 				t.Fatalf("reached the API layer as %+v", got)
 			}
 		})
+	}
+}
+
+type refusingSecurityAPI struct{ stubAPI }
+
+func (refusingSecurityAPI) UpdateClusterSecurity(context.Context, string, *skycloak.ClusterSecurity) (*skycloak.ClusterSecurity, error) {
+	return nil, &skycloak.APIError{StatusCode: 422, Problem: skycloak.Problem{
+		Title: "Unprocessable Entity",
+		Errors: []skycloak.FieldProblem{{
+			Field: "ip_access_control.deny_ips_or_cidrs", Value: "203.0.113.0/2", Detail: "range too wide",
+		}},
+	}}
+}
+
+func TestUpdateClusterSecurityRefusalNamesBadEntry(t *testing.T) {
+	deny := []string{"203.0.113.0/2"}
+	res, _, err := updateClusterSecurityHandler(refusingSecurityAPI{})(context.Background(), nil, UpdateClusterSecurityInput{
+		ClusterID:       "c1",
+		IPAccessControl: &skycloak.IPAccessControl{DenyIPsOrCIDRs: &deny},
+	})
+	if err != nil || res == nil || !res.IsError {
+		t.Fatalf("expected tool error result: err=%v res=%+v", err, res)
+	}
+	text := ""
+	for _, c := range res.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			text += tc.Text
+		}
+	}
+	if !strings.Contains(text, "203.0.113.0/2") {
+		t.Fatalf("refusal text does not name the entry: %q", text)
 	}
 }

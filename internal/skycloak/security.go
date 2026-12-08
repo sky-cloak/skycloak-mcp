@@ -29,7 +29,7 @@ type IPPathRule struct {
 // and the deny list. On input a field left out keeps its stored value; an empty
 // list clears it. On output every field is set.
 type IPAccessControl struct {
-	Enabled        *bool         `json:"enabled,omitempty" jsonschema:"whether IP access control is on; the path rules and the deny list apply only while it is true. Left out, the stored value is kept"`
+	Enabled        *bool         `json:"enabled,omitempty" jsonschema:"whether IP access control is on; the path rules and the deny list apply only while it is true. Left out, the stored value is kept. The API keeps it on while any path rules exist, so false sent with path rules is not honored"`
 	PathRules      *[]IPPathRule `json:"path_rules,omitempty" jsonschema:"per-path allow rules; a given list replaces the stored rules in full. Left out, the stored rules are kept"`
 	DenyIPsOrCIDRs *[]string     `json:"deny_ips_or_cidrs,omitempty" jsonschema:"IPv4 and IPv6 addresses and CIDRs blocked on every path, at most 1000; a given list replaces the stored list in full, an empty list clears it, and left out the stored list is kept. Applies only while enabled is true"`
 }
