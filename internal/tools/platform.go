@@ -21,6 +21,8 @@ type PlatformAPI interface {
 	ListProjects(ctx context.Context) ([]platform.Project, error)
 	CreateProject(ctx context.Context, displayName, region string) (platform.Project, error)
 	GetProject(ctx context.Context, projectID string) (platform.Project, error)
+	DeleteProject(ctx context.Context, projectID string) (platform.DeletedProject, error)
+	RestoreProject(ctx context.Context, projectID string) (platform.Project, error)
 	ListApps(ctx context.Context, projectID string) ([]platform.App, error)
 	CreateApp(ctx context.Context, projectID, name, clientType string, redirectURIs, postLogoutURIs []string) (platform.CreatedApp, error)
 	UpdateApp(ctx context.Context, projectID, appID string, redirectURIs, postLogoutURIs []string) (platform.App, error)
@@ -40,6 +42,7 @@ func RegisterPlatform(s *mcp.Server, api PlatformAPI, allowWrites bool, opts ...
 	}, listProjectsHandler(api))
 	registerBrokerTools(s, api, allowWrites)
 	registerPlatformProjects(s, api, allowWrites)
+	registerPlatformProjectDelete(s, api, allowWrites)
 	registerPlatformApps(s, api, allowWrites)
 	registerPlatformSettings(s, api, allowWrites)
 	var o platformOptions

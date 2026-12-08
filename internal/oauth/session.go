@@ -359,3 +359,9 @@ func sessionKey(subject, workspaceID, organization, grantKey string) string {
 	sum := sha256.Sum256([]byte(id))
 	return hex.EncodeToString(sum[:])
 }
+
+// ConsoleScopes are the scopes a console sign-in asks for. platform:delete lets
+// the person, when they are an Owner and tick the box on the consent page,
+// allow deleting and restoring projects; without the tick the grant has only
+// the first two.
+var ConsoleScopes = []string{"platform:read", "platform:write", "platform:delete"}

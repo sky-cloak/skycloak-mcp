@@ -7,10 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- `skycloak_delete_project` and `skycloak_restore_project`. A delete needs `confirm` to equal the project's exact name or slug, is refused otherwise without calling the API, and reports the deadline to restore by (7 days). A restore outside that window is refused with a clear message. An admin, a viewer, or an Owner who did not tick the box to delete and restore projects when connecting is told that an Owner must reconnect and tick it. Both tools need `--allow-writes`.
 - A docs page for adding sign-in to an app from Claude Code or Cursor: the setup for each (with the Cursor one-click link) and the order of the tools, from creating a project to the sign-in code prompt.
 - `skycloak_add_github_provider` adds GitHub sign-in to a project the same way as Google: Skycloak dev keys by default, or your own `client_id` and `client_secret` together. Giving only one is refused, the result says which keys are in use, and the secret is never shown.
 
 ### Changed
+- A console sign-in now also asks for a delete scope next to read and write, so an Owner can tick the box to delete and restore projects on the consent page. The server's protected resource metadata and its `WWW-Authenticate` challenge name them.
 - `skycloak_add_google_provider` now uses dev keys by default: with no `client_id` and `client_secret` it adds Google sign-in with dev keys, and with both it uses them. Giving only one is refused. The `use_dev_keys` argument is gone, and the result says which keys are in use.
 
 ### Changed

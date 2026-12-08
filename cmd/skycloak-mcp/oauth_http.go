@@ -116,12 +116,13 @@ func protectedResourceMetadataHandler(cfg httpConfig, resourceSuffix string) htt
 	})
 }
 
-// advertisedScopes are the scopes the sign-in is asked for. The console issuer
-// grants its own scopes, so none are named for it. In broker mode the sides
+// advertisedScopes are the scopes the sign-in is asked for. A console sign-in
+// names the console scopes, including the one that lets an Owner allow deleting
+// and restoring projects. In broker mode the sides
 // scope is asked for too, so the token says which side the person signed in to.
 func (c httpConfig) advertisedScopes() []string {
 	if c.consoleIssuer != "" {
-		return nil
+		return oauth.ConsoleScopes
 	}
 	if c.brokerModeOn() {
 		return append(slices.Clone(oauth.OIDCScopes), oauth.ScopeSides)
