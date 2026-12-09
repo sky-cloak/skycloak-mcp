@@ -365,3 +365,53 @@ func TestUpdateClusterSecurityKeepsStoredWAFExclusionsWhenOmitted(t *testing.T) 
 		t.Fatalf("fields left out were not kept: %v", ex)
 	}
 }
+
+func TestTrustedIPsRoundTrip(t *testing.T) {
+	trusted := []string{"192.0.2.10", "198.51.100.0/24", "2001:db8::/32"}
+	var body apiclient.ClusterSecurityConfig
+	(&ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true, TrustedIPsOrCIDRs: &trusted}}).applyToAPI(&body, nil)
+
+	raw, err := json.Marshal(body.RateLimiting)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := sent["trusted_ips_or_cidrs"].([]any)
+	if len(list) != 3 || list[0] != "192.0.2.10" || list[2] != "2001:db8::/32" {
+		t.Fatalf("trusted_ips_or_cidrs sent as %v", sent["trusted_ips_or_cidrs"])
+	}
+
+	got := securityFromAPI(&body).RateLimiting.TrustedIPsOrCIDRs
+	if got == nil || len(*got) != 3 || (*got)[1] != "198.51.100.0/24" {
+		t.Fatalf("trusted list did not round-trip: %v", got)
+	}
+}
+
+func TestTrustedIPsLeftOutIsNotSentAndEmptyClears(t *testing.T) {
+	var body apiclient.ClusterSecurityConfig
+	(&ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true}}).applyToAPI(&body, nil)
+	if body.RateLimiting.TrustedIpsOrCidrs != nil {
+		t.Fatal("trusted_ips_or_cidrs was sent although the caller left it out")
+	}
+
+	body = apiclient.ClusterSecurityConfig{}
+	empty := []string{}
+	(&ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true, TrustedIPsOrCIDRs: &empty}}).applyToAPI(&body, nil)
+	if body.RateLimiting.TrustedIpsOrCidrs == nil || len(*body.RateLimiting.TrustedIpsOrCidrs) != 0 {
+		t.Fatalf("an empty list must be sent to clear the stored one: %v", body.RateLimiting.TrustedIpsOrCidrs)
+	}
+	raw, _ := json.Marshal(body.RateLimiting)
+	if !strings.Contains(string(raw), `"trusted_ips_or_cidrs":[]`) {
+		t.Fatalf("empty list not on the wire: %s", raw)
+	}
+}
+
+func TestSecurityFromAPIWithoutTrustedIPs(t *testing.T) {
+	body := apiclient.ClusterSecurityConfig{RateLimiting: &apiclient.RateLimitingConfig{Enabled: true}}
+	if securityFromAPI(&body).RateLimiting.TrustedIPsOrCIDRs != nil {
+		t.Fatal("a trusted list appeared although the API returned none")
+	}
+}

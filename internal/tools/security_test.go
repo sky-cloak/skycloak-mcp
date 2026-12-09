@@ -160,3 +160,35 @@ func TestUpdateClusterSecurityHandlerPassesWAFExclusions(t *testing.T) {
 		t.Fatalf("exclusions reached the API layer as %+v", ex)
 	}
 }
+
+func TestUpdateClusterSecurityHandlerPassesTrustedIPs(t *testing.T) {
+	api := &captureSecurityAPI{}
+	trusted := []string{"192.0.2.10", "198.51.100.0/24"}
+	res, _, err := updateClusterSecurityHandler(api)(context.Background(), nil, UpdateClusterSecurityInput{
+		ClusterID: "c1", RateLimiting: &skycloak.RateLimiting{Enabled: true, TrustedIPsOrCIDRs: &trusted},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("err=%v res=%v", err, res.IsError)
+	}
+	if got := api.got.RateLimiting.TrustedIPsOrCIDRs; got == nil || len(*got) != 2 {
+		t.Fatalf("trusted list did not reach the API layer: %+v", api.got.RateLimiting)
+	}
+}
+
+func TestUpdateClusterSecurityDescriptionStatesTrustedListLimits(t *testing.T) {
+	cs := promptSession(t, true, nil)
+	var desc string
+	for tool, err := range cs.Tools(t.Context(), nil) {
+		if err != nil {
+			t.Fatalf("list tools: %v", err)
+		}
+		if tool.Name == "skycloak_update_cluster_security" {
+			desc = tool.Description
+		}
+	}
+	for _, want := range []string{"trusted_ips_or_cidrs", "up to 20", "/16 or narrower", "/32 or narrower", "skip every rate limit", "402"} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("the update tool description does not say %q", want)
+		}
+	}
+}

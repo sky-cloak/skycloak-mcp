@@ -49,6 +49,8 @@ type RateLimiting struct {
 	GlobalRPM      int64           `json:"global_rpm,omitempty" jsonschema:"requests-per-minute ceiling across all clients, at least 1"`
 	PerIPRPM       *int64          `json:"per_ip_rpm,omitempty" jsonschema:"requests-per-minute ceiling for each client IP: 0 disables it, otherwise at least 60"`
 	EndpointLimits []EndpointLimit `json:"endpoint_limits,omitempty"`
+	// TrustedIPsOrCIDRs is part of Advanced Rate Limiting. Left out, the stored list is kept.
+	TrustedIPsOrCIDRs *[]string `json:"trusted_ips_or_cidrs,omitempty" jsonschema:"IPv4 and IPv6 addresses and CIDRs whose requests skip every rate limit, including the global ceiling, at most 20; IPv4 CIDRs must be /16 or narrower and IPv6 CIDRs /32 or narrower, a bare address is one host and no entry may repeat; a given list replaces the stored list in full, an empty list clears it, and left out the stored list is kept. Needs the rate limiting plan feature. IP access control and geo-blocking still apply to them"`
 	// LoginProtection is part of Advanced Rate Limiting. Left out, the stored setting is kept.
 	LoginProtection *LoginProtection `json:"login_protection,omitempty" jsonschema:"per-client-IP limits on the sign-in, sign-up and reset forms and on the authorization endpoint, off until enabled and enforced only while rate_limiting.enabled is true. Needs the rate limiting plan feature. Left out, the stored setting is kept"`
 }
@@ -271,6 +273,10 @@ func securityFromAPI(c *apiclient.ClusterSecurityConfig) *ClusterSecurity {
 				}
 			}
 		}
+		if c.RateLimiting.TrustedIpsOrCidrs != nil {
+			trusted := append([]string{}, *c.RateLimiting.TrustedIpsOrCidrs...)
+			rl.TrustedIPsOrCIDRs = &trusted
+		}
 		if lp := c.RateLimiting.LoginProtection; lp != nil {
 			prot := &LoginProtection{Enabled: lp.Enabled, FormRPM: derefIntStar(lp.FormRpm), AuthorizationRPM: derefIntStar(lp.AuthorizationRpm)}
 			realms := append([]string{}, derefSlice(lp.ExcludedRealms)...)
@@ -369,6 +375,10 @@ func (s *ClusterSecurity) applyToAPI(c *apiclient.ClusterSecurityConfig, stored 
 				}
 			}
 			rl.EndpointLimits = &lims
+		}
+		if s.RateLimiting.TrustedIPsOrCIDRs != nil {
+			trusted := append([]string{}, *s.RateLimiting.TrustedIPsOrCIDRs...)
+			rl.TrustedIpsOrCidrs = &trusted
 		}
 		if lp := s.RateLimiting.LoginProtection; lp != nil {
 			cfg := &apiclient.LoginProtectionConfig{Enabled: lp.Enabled}
