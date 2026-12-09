@@ -178,6 +178,14 @@ func runServer(ctx context.Context, args []string) {
 		if err != nil {
 			log.Fatalf("http config: %v", err)
 		}
+		trustHub, err := boolFromEnv(os.Getenv, envTrustHubIssuer)
+		if err != nil {
+			log.Fatalf("http config: %v", err)
+		}
+		advertiseHub, err := boolFromEnv(os.Getenv, envAdvertiseHubIssuer)
+		if err != nil {
+			log.Fatalf("http config: %v", err)
+		}
 		cfg := httpConfig{
 			endpoint:         endpoint,
 			apiVersion:       apiVersion,
@@ -189,11 +197,14 @@ func runServer(ctx context.Context, args []string) {
 			publicURL:        os.Getenv("SKYCLOAK_PUBLIC_URL"),
 			brokerURL:        os.Getenv("SKYCLOAK_BROKER_URL"),
 			brokerMode:       brokerMode,
-			consoleIssuer:    strings.TrimSpace(os.Getenv(envConsoleIssuer)),
-			consoleURL:       consoleAddr,
-			platformIssuer:   strings.TrimSpace(os.Getenv(envPlatformIssuer)),
-			platformAudience: strings.TrimSpace(os.Getenv(envPlatformAudience)),
-			platformScopes:   strings.Fields(os.Getenv(envPlatformScopes)),
+
+			trustHubIssuer:     trustHub,
+			advertiseHubIssuer: advertiseHub,
+			consoleIssuer:      strings.TrimSpace(os.Getenv(envConsoleIssuer)),
+			consoleURL:         consoleAddr,
+			platformIssuer:     strings.TrimSpace(os.Getenv(envPlatformIssuer)),
+			platformAudience:   strings.TrimSpace(os.Getenv(envPlatformAudience)),
+			platformScopes:     strings.Fields(os.Getenv(envPlatformScopes)),
 
 			openAIChallenge: os.Getenv("OPENAI_APPS_CHALLENGE_TOKEN"),
 		}
@@ -276,6 +287,13 @@ type httpConfig struct {
 	// brokerMode, with brokerURL set, makes /mcp ask for the sides scope and serve
 	// each side of a broker token on its own. Off keeps the sign-in as it is.
 	brokerMode bool
+	// trustHubIssuer, with brokerURL set, also accepts tokens of the login
+	// realm (issuer), served Managed Keycloak only. Tokens of any other issuer
+	// are still refused with 401.
+	trustHubIssuer bool
+	// advertiseHubIssuer, with trustHubIssuer, makes the metadata name the login
+	// realm instead of the broker, while tokens of both are accepted.
+	advertiseHubIssuer bool
 	// consoleIssuer, when set, replaces both of the above: it is the one
 	// authorization server the metadata names, and tokens must be signed by its
 	// key set and issued for this server's address. Tokens from any other
@@ -660,13 +678,19 @@ func platformFromEnv(getenv func(string) string, userAgent string) (tools.Platfo
 // brokerModeFromEnv reads the broker mode setting. Unset is off; a value that
 // is not a boolean is an error, so a typo cannot quietly leave the mode off.
 func brokerModeFromEnv(get func(string) string) (bool, error) {
-	v := strings.TrimSpace(get(envBrokerMode))
+	return boolFromEnv(get, envBrokerMode)
+}
+
+// boolFromEnv reads an on or off setting. Unset is off; a value that is not a
+// boolean is an error.
+func boolFromEnv(get func(string) string, name string) (bool, error) {
+	v := strings.TrimSpace(get(name))
 	if v == "" {
 		return false, nil
 	}
 	on, err := strconv.ParseBool(v)
 	if err != nil {
-		return false, fmt.Errorf("%s=%q is not true or false", envBrokerMode, v)
+		return false, fmt.Errorf("%s=%q is not true or false", name, v)
 	}
 	return on, nil
 }

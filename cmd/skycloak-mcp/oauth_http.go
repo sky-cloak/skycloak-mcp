@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
@@ -37,6 +38,16 @@ func (c httpConfig) oauthEnabled() bool {
 // it is the broker; with neither it is the login realm, which keeps today's
 // sign-in as it was.
 func (c httpConfig) authorizationServer() string {
+	if c.advertiseHubIssuer && c.hubIssuerTrusted() {
+		return strings.TrimRight(c.issuer, "/")
+	}
+	return c.verifiedIssuer()
+}
+
+// verifiedIssuer is the issuer the main verifier checks tokens against. It is
+// the authorization server unless the login realm is advertised beside a
+// trusted broker.
+func (c httpConfig) verifiedIssuer() string {
 	if c.consoleIssuer != "" {
 		return strings.TrimRight(c.consoleIssuer, "/")
 	}
@@ -44,6 +55,13 @@ func (c httpConfig) authorizationServer() string {
 		return strings.TrimRight(c.brokerURL, "/")
 	}
 	return c.issuer
+}
+
+// hubIssuerTrusted reports whether tokens of the login realm are accepted
+// beside the broker's. It needs a broker and a realm issuer, and the console
+// issuer, which stands alone, rules it out.
+func (c httpConfig) hubIssuerTrusted() bool {
+	return c.trustHubIssuer && c.brokerURL != "" && c.issuer != "" && c.consoleIssuer == ""
 }
 
 // publicBaseURL is the URL clients reach this server on, which RFC 9728 calls
@@ -223,6 +241,18 @@ var errBrokerModeNeedsDashboard = errors.New(envBrokerMode + " requires SKYCLOAK
 // authorization server of /mcp.
 var errBrokerModeWithConsole = errors.New(envBrokerMode + " cannot be combined with " + envConsoleIssuer)
 
+// errTrustHubNeedsBroker is returned when the login realm is trusted beside a
+// broker that is not configured.
+var errTrustHubNeedsBroker = errors.New(envTrustHubIssuer + " requires SKYCLOAK_BROKER_URL and a login realm issuer, and cannot be combined with " + envConsoleIssuer)
+
+// errAdvertiseHubNeedsTrust is returned when the login realm is advertised
+// without its tokens being accepted alongside the broker's.
+var errAdvertiseHubNeedsTrust = errors.New(envAdvertiseHubIssuer + " requires " + envTrustHubIssuer)
+
+// errAdvertiseHubWithBrokerMode is returned when broker mode asks for the sides
+// scope that the login realm does not grant.
+var errAdvertiseHubWithBrokerMode = errors.New(envAdvertiseHubIssuer + " cannot be combined with " + envBrokerMode)
+
 // brokerModeOn reports whether /mcp routes each side of a broker token on its
 // own. It is off unless the setting is on and a broker is configured.
 func (c httpConfig) brokerModeOn() bool {
@@ -252,6 +282,17 @@ func (c httpConfig) validate() error {
 		}
 		if strings.TrimSpace(c.dashboardURL) == "" {
 			return errBrokerModeNeedsDashboard
+		}
+	}
+	if c.trustHubIssuer && (c.brokerURL == "" || c.issuer == "" || c.consoleIssuer != "") {
+		return errTrustHubNeedsBroker
+	}
+	if c.advertiseHubIssuer {
+		if !c.trustHubIssuer {
+			return errAdvertiseHubNeedsTrust
+		}
+		if c.brokerMode {
+			return errAdvertiseHubWithBrokerMode
 		}
 	}
 	if c.consoleIssuer != "" {
@@ -288,6 +329,12 @@ func resourceAudiences(cfg httpConfig, _ *http.Request) []string {
 type oauthBridge struct {
 	verifier  *oauth.Verifier
 	exchanger *oauth.Exchanger
+	// hubVerifier and hubIssuer are set when login realm tokens are accepted
+	// beside the broker's. A token whose issuer is hubIssuer is checked as a
+	// realm token and served the Managed Keycloak side; any other goes to
+	// verifier.
+	hubVerifier *oauth.Verifier
+	hubIssuer   string
 	// broker is true when tokens come from the Platform's broker rather than
 	// the login realm, which adds the audience and sides checks.
 	broker bool
@@ -318,7 +365,7 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 		return nil
 	}
 	b := &oauthBridge{
-		verifier:  oauth.NewVerifier(cfg.authorizationServer(), nil),
+		verifier:  oauth.NewVerifier(cfg.verifiedIssuer(), nil),
 		exchanger: newExchanger(cfg),
 		broker:    cfg.consoleIssuer == "" && cfg.brokerURL != "",
 		console:   cfg.consoleIssuer != "",
@@ -328,6 +375,10 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 	}
 	if cfg.resolveBudget > 0 {
 		b.budget = cfg.resolveBudget
+	}
+	if cfg.hubIssuerTrusted() {
+		b.hubVerifier = oauth.NewVerifier(cfg.issuer, nil)
+		b.hubIssuer = strings.TrimRight(cfg.issuer, "/")
 	}
 	if b.mode {
 		b.platformExchanger = platform.NewExchanger(cfg.platformConfig("").Endpoint, nil)
@@ -385,6 +436,15 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 	defer cancel()
 	var claims *oauth.Claims
 	var err error
+	if b.hubVerifier != nil && unverifiedIssuer(token) == b.hubIssuer {
+		// A login realm token: it carries no sides and covers Managed Keycloak
+		// only, so it skips the broker's checks and goes to the exchange.
+		claims, err = b.hubVerifier.Verify(ctx, token)
+		if err != nil {
+			return resolvedCredential{}, &oauthFailure{stage: stageVerify, workspace: workspaceID, err: err}
+		}
+		return b.managedCredential(ctx, token, workspaceID, claims)
+	}
 	switch {
 	case b.console:
 		claims, err = b.verifier.VerifyConsole(ctx, token, audiences)
@@ -412,6 +472,17 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoOrganization}
 	}
 	return b.managedCredential(ctx, token, workspaceID, claims)
+}
+
+// unverifiedIssuer reads the issuer a token names, without trusting it. It only
+// picks which verifier checks the token; that verifier then requires the issuer
+// and the signature. A token that cannot be read names no issuer.
+func unverifiedIssuer(raw string) string {
+	var claims jwt.RegisteredClaims
+	if _, _, err := jwt.NewParser().ParseUnverified(raw, &claims); err != nil {
+		return ""
+	}
+	return strings.TrimRight(claims.Issuer, "/")
 }
 
 // managedCredential swaps a verified token for a Managed Keycloak session key.
@@ -559,8 +630,8 @@ func logStartupConfig(cfg httpConfig) {
 	if publicURL == "" {
 		publicURL = "(derived per request)"
 	}
-	cfg.logf("http config: oauth=%t issuer=%s broker=%s broker_mode=%t console_issuer=%s dashboard=%s public_url=%s endpoint=%s platform_endpoint=%s platform_issuer=%s platform_audience=%s allow_writes=%t",
-		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), cfg.brokerModeOn(), orNone(cfg.consoleIssuer), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.platformConfig("").Endpoint,
+	cfg.logf("http config: oauth=%t issuer=%s broker=%s broker_mode=%t trust_hub_issuer=%t advertise_hub_issuer=%t console_issuer=%s dashboard=%s public_url=%s endpoint=%s platform_endpoint=%s platform_issuer=%s platform_audience=%s allow_writes=%t",
+		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), cfg.brokerModeOn(), cfg.hubIssuerTrusted(), cfg.advertiseHubIssuer && cfg.hubIssuerTrusted(), orNone(cfg.consoleIssuer), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.platformConfig("").Endpoint,
 		orNone(cfg.platformIssuer), orNone(strings.Join(platformAudiences(cfg), ",")), cfg.allowWrites)
 }
 
