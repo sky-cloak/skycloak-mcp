@@ -49,6 +49,16 @@ type RateLimiting struct {
 	GlobalRPM      int64           `json:"global_rpm,omitempty" jsonschema:"requests-per-minute ceiling across all clients, at least 1"`
 	PerIPRPM       *int64          `json:"per_ip_rpm,omitempty" jsonschema:"requests-per-minute ceiling for each client IP: 0 disables it, otherwise at least 60"`
 	EndpointLimits []EndpointLimit `json:"endpoint_limits,omitempty"`
+	// LoginProtection is part of Advanced Rate Limiting. Left out, the stored setting is kept.
+	LoginProtection *LoginProtection `json:"login_protection,omitempty" jsonschema:"per-client-IP limits on the sign-in, sign-up and reset forms and on the authorization endpoint, off until enabled and enforced only while rate_limiting.enabled is true. Needs the rate limiting plan feature. Left out, the stored setting is kept"`
+}
+
+// LoginProtection limits form posts and authorization requests per client IP.
+type LoginProtection struct {
+	Enabled          bool      `json:"enabled"`
+	FormRPM          int64     `json:"form_rpm,omitempty" jsonschema:"requests per minute per client IP for each of the sign-in, sign-up and reset forms, at least 1; each form counts on its own and the count is shared by all protected realms (default 20)"`
+	AuthorizationRPM int64     `json:"authorization_rpm,omitempty" jsonschema:"requests per minute per client IP for the authorization endpoint, at least 1 (default 120)"`
+	ExcludedRealms   *[]string `json:"excluded_realms,omitempty" jsonschema:"names of realms Login protection does not count; an empty list clears it"`
 }
 
 // WAFCategories toggles OWASP CRS rule categories.
@@ -129,6 +139,12 @@ func securityFromAPI(c *apiclient.ClusterSecurityConfig) *ClusterSecurity {
 					lim.Scope = string(*e.Scope)
 				}
 			}
+		}
+		if lp := c.RateLimiting.LoginProtection; lp != nil {
+			prot := &LoginProtection{Enabled: lp.Enabled, FormRPM: derefIntStar(lp.FormRpm), AuthorizationRPM: derefIntStar(lp.AuthorizationRpm)}
+			realms := append([]string{}, derefSlice(lp.ExcludedRealms)...)
+			prot.ExcludedRealms = &realms
+			rl.LoginProtection = prot
 		}
 		out.RateLimiting = rl
 	}
@@ -221,6 +237,22 @@ func (s *ClusterSecurity) applyToAPI(c *apiclient.ClusterSecurityConfig, stored 
 				}
 			}
 			rl.EndpointLimits = &lims
+		}
+		if lp := s.RateLimiting.LoginProtection; lp != nil {
+			cfg := &apiclient.LoginProtectionConfig{Enabled: lp.Enabled}
+			if lp.FormRPM > 0 {
+				f := int(lp.FormRPM)
+				cfg.FormRpm = &f
+			}
+			if lp.AuthorizationRPM > 0 {
+				a := int(lp.AuthorizationRPM)
+				cfg.AuthorizationRpm = &a
+			}
+			if lp.ExcludedRealms != nil {
+				realms := append([]string{}, *lp.ExcludedRealms...)
+				cfg.ExcludedRealms = &realms
+			}
+			rl.LoginProtection = cfg
 		}
 		c.RateLimiting = rl
 	}

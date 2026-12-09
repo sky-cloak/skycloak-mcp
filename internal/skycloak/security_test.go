@@ -221,3 +221,59 @@ func TestUpdateClusterSecuritySendsOffAndNoRulesWhenNothingStored(t *testing.T) 
 		t.Fatalf("path_rules = %v, want an empty list", ip["path_rules"])
 	}
 }
+
+func TestLoginProtectionRoundTrip(t *testing.T) {
+	realms := []string{"staging"}
+	in := &ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true, LoginProtection: &LoginProtection{
+		Enabled: true, FormRPM: 30, AuthorizationRPM: 200, ExcludedRealms: &realms,
+	}}}
+	var body apiclient.ClusterSecurityConfig
+	in.applyToAPI(&body, nil)
+
+	raw, err := json.Marshal(body.RateLimiting)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		t.Fatal(err)
+	}
+	lp := sent["login_protection"].(map[string]any)
+	if lp["enabled"] != true || lp["form_rpm"] != float64(30) || lp["authorization_rpm"] != float64(200) {
+		t.Fatalf("login_protection sent as %v", lp)
+	}
+	if r := lp["excluded_realms"].([]any); len(r) != 1 || r[0] != "staging" {
+		t.Fatalf("excluded_realms sent as %v", r)
+	}
+
+	got := securityFromAPI(&body).RateLimiting.LoginProtection
+	if got == nil || !got.Enabled || got.FormRPM != 30 || got.AuthorizationRPM != 200 || len(*got.ExcludedRealms) != 1 {
+		t.Fatalf("login_protection did not round-trip: %+v", got)
+	}
+}
+
+func TestLoginProtectionLeftOutOrDefaultsAreNotSent(t *testing.T) {
+	var body apiclient.ClusterSecurityConfig
+	(&ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true}}).applyToAPI(&body, nil)
+	if body.RateLimiting.LoginProtection != nil {
+		t.Fatal("login_protection was sent although the caller left it out")
+	}
+
+	body = apiclient.ClusterSecurityConfig{}
+	empty := []string{}
+	(&ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true, LoginProtection: &LoginProtection{ExcludedRealms: &empty}}}).applyToAPI(&body, nil)
+	lp := body.RateLimiting.LoginProtection
+	if lp.Enabled || lp.FormRpm != nil || lp.AuthorizationRpm != nil {
+		t.Fatalf("unset limits were sent: %+v", lp)
+	}
+	if lp.ExcludedRealms == nil || len(*lp.ExcludedRealms) != 0 {
+		t.Fatalf("an empty excluded_realms must be sent to clear the list: %v", lp.ExcludedRealms)
+	}
+}
+
+func TestSecurityFromAPIWithoutLoginProtection(t *testing.T) {
+	body := apiclient.ClusterSecurityConfig{RateLimiting: &apiclient.RateLimitingConfig{Enabled: true}}
+	if securityFromAPI(&body).RateLimiting.LoginProtection != nil {
+		t.Fatal("login_protection appeared although the API returned none")
+	}
+}
