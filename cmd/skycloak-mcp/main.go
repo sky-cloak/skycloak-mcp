@@ -187,17 +187,16 @@ func runServer(ctx context.Context, args []string) {
 			log.Fatalf("http config: %v", err)
 		}
 		cfg := httpConfig{
-			endpoint:         endpoint,
-			apiVersion:       apiVersion,
-			userAgent:        userAgent,
-			allowWrites:      *allowWrites,
-			platformEndpoint: getenv(platform.EnvEndpoint, platform.DefaultEndpoint),
-			issuer:           authCfg.Issuer,
-			dashboardURL:     authCfg.DashboardURL,
-			publicURL:        os.Getenv("SKYCLOAK_PUBLIC_URL"),
-			brokerURL:        os.Getenv("SKYCLOAK_BROKER_URL"),
-			brokerMode:       brokerMode,
-
+			endpoint:           endpoint,
+			apiVersion:         apiVersion,
+			userAgent:          userAgent,
+			allowWrites:        *allowWrites,
+			platformEndpoint:   getenv(platform.EnvEndpoint, platform.DefaultEndpoint),
+			issuer:             authCfg.Issuer,
+			dashboardURL:       authCfg.DashboardURL,
+			publicURL:          os.Getenv("SKYCLOAK_PUBLIC_URL"),
+			brokerURL:          os.Getenv("SKYCLOAK_BROKER_URL"),
+			brokerMode:         brokerMode,
 			trustHubIssuer:     trustHub,
 			advertiseHubIssuer: advertiseHub,
 			consoleIssuer:      strings.TrimSpace(os.Getenv(envConsoleIssuer)),

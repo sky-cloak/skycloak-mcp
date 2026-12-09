@@ -160,6 +160,7 @@ func TestSecondIssuerSettingsAreChecked(t *testing.T) {
 	}{
 		{"trust with broker", func(c *httpConfig) { c.trustHubIssuer = true }, false},
 		{"trust without broker", func(c *httpConfig) { c.trustHubIssuer = true; c.brokerURL = "" }, true},
+		{"trust with an empty realm issuer", func(c *httpConfig) { c.trustHubIssuer = true; c.issuer = "" }, true},
 		{"trust with console issuer", func(c *httpConfig) { c.trustHubIssuer = true; c.consoleIssuer = "https://console.test" }, true},
 		{"advertise without trust", func(c *httpConfig) { c.advertiseHubIssuer = true }, true},
 		{"advertise with trust", func(c *httpConfig) { c.trustHubIssuer = true; c.advertiseHubIssuer = true }, false},
@@ -188,5 +189,40 @@ func TestBoolFromEnv(t *testing.T) {
 	}
 	if _, err := boolFromEnv(get("yes please"), envTrustHubIssuer); err == nil || !strings.Contains(err.Error(), envTrustHubIssuer) {
 		t.Errorf("typo error = %v", err)
+	}
+}
+
+// With broker mode on, a login realm token is still served Managed Keycloak
+// only, a broker token is still checked as before, and others are refused.
+func TestSecondIssuerWithBrokerMode(t *testing.T) {
+	st := newTwoIssuerStack(t, func(c *httpConfig) { c.brokerMode = true })
+	if got := initStatus(t, st.ts.URL, st.hub.token(t, "person-1")); got != http.StatusOK {
+		t.Errorf("login realm token = %d, want 200", got)
+	}
+	if got := initStatus(t, st.ts.URL, st.brokerToken(t, st.broker)); got != http.StatusOK {
+		t.Errorf("broker token = %d, want 200", got)
+	}
+	if got := initStatus(t, st.ts.URL, st.stranger.token(t, "person-1")); got != http.StatusUnauthorized {
+		t.Errorf("other issuer token = %d, want 401", got)
+	}
+	if got := initStatus(t, st.ts.URL, st.brokerToken(t, st.stranger)); got != http.StatusUnauthorized {
+		t.Errorf("other issuer broker-shaped token = %d, want 401", got)
+	}
+}
+
+// Two issuers can hand out the same subject; each gets its own session, so
+// one person's key is never served to the other.
+func TestSecondIssuerKeepsSessionsApart(t *testing.T) {
+	st := newTwoIssuerStack(t, nil)
+	for i := 0; i < 2; i++ {
+		if got := initStatus(t, st.ts.URL, st.hub.token(t, "person-1")); got != http.StatusOK {
+			t.Fatalf("login realm token = %d, want 200", got)
+		}
+		if got := initStatus(t, st.ts.URL, st.brokerToken(t, st.broker)); got != http.StatusOK {
+			t.Fatalf("broker token = %d, want 200", got)
+		}
+	}
+	if calls, _, _ := st.dash.snapshot(); calls != 2 {
+		t.Errorf("exchanges = %d, want one per issuer", calls)
 	}
 }

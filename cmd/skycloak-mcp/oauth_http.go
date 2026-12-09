@@ -241,9 +241,9 @@ var errBrokerModeNeedsDashboard = errors.New(envBrokerMode + " requires SKYCLOAK
 // authorization server of /mcp.
 var errBrokerModeWithConsole = errors.New(envBrokerMode + " cannot be combined with " + envConsoleIssuer)
 
-// errTrustHubNeedsBroker is returned when the login realm is trusted beside a
-// broker that is not configured.
-var errTrustHubNeedsBroker = errors.New(envTrustHubIssuer + " requires SKYCLOAK_BROKER_URL and a login realm issuer, and cannot be combined with " + envConsoleIssuer)
+// errTrustHubNeedsSetup is returned when the login realm is trusted without a
+// broker, without a login realm issuer, or beside the console issuer.
+var errTrustHubNeedsSetup = errors.New(envTrustHubIssuer + " requires SKYCLOAK_BROKER_URL and a login realm issuer, and cannot be combined with " + envConsoleIssuer)
 
 // errAdvertiseHubNeedsTrust is returned when the login realm is advertised
 // without its tokens being accepted alongside the broker's.
@@ -285,7 +285,7 @@ func (c httpConfig) validate() error {
 		}
 	}
 	if c.trustHubIssuer && (c.brokerURL == "" || c.issuer == "" || c.consoleIssuer != "") {
-		return errTrustHubNeedsBroker
+		return errTrustHubNeedsSetup
 	}
 	if c.advertiseHubIssuer {
 		if !c.trustHubIssuer {
@@ -335,6 +335,9 @@ type oauthBridge struct {
 	// verifier.
 	hubVerifier *oauth.Verifier
 	hubIssuer   string
+	// hubExchanger keeps login realm sessions apart from the broker's: the two
+	// realms issue subjects independently, so one cache must not serve both.
+	hubExchanger *oauth.Exchanger
 	// broker is true when tokens come from the Platform's broker rather than
 	// the login realm, which adds the audience and sides checks.
 	broker bool
@@ -379,6 +382,7 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 	if cfg.hubIssuerTrusted() {
 		b.hubVerifier = oauth.NewVerifier(cfg.issuer, nil)
 		b.hubIssuer = strings.TrimRight(cfg.issuer, "/")
+		b.hubExchanger = newExchanger(cfg)
 	}
 	if b.mode {
 		b.platformExchanger = platform.NewExchanger(cfg.platformConfig("").Endpoint, nil)
@@ -443,7 +447,7 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 		if err != nil {
 			return resolvedCredential{}, &oauthFailure{stage: stageVerify, workspace: workspaceID, err: err}
 		}
-		return b.managedCredential(ctx, token, workspaceID, claims)
+		return b.managedCredential(ctx, b.hubExchanger, token, workspaceID, claims)
 	}
 	switch {
 	case b.console:
@@ -471,7 +475,7 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 	if b.console && claims.Organization == "" {
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoOrganization}
 	}
-	return b.managedCredential(ctx, token, workspaceID, claims)
+	return b.managedCredential(ctx, b.exchanger, token, workspaceID, claims)
 }
 
 // unverifiedIssuer reads the issuer a token names, without trusting it. It only
@@ -486,8 +490,8 @@ func unverifiedIssuer(raw string) string {
 }
 
 // managedCredential swaps a verified token for a Managed Keycloak session key.
-func (b *oauthBridge) managedCredential(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
-	session, err := b.exchanger.SessionFor(ctx, token, claims.Subject, workspaceID, claims.Organization)
+func (b *oauthBridge) managedCredential(ctx context.Context, exchanger *oauth.Exchanger, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
+	session, err := exchanger.SessionFor(ctx, token, claims.Subject, workspaceID, claims.Organization)
 	if err != nil {
 		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: err}
 	}
@@ -664,7 +668,7 @@ func (b *oauthBridge) resolveSide(ctx context.Context, token, workspaceID string
 	case managed && project:
 		return b.resolveBothSides(ctx, token, workspaceID, claims)
 	case managed:
-		return b.managedCredential(ctx, token, workspaceID, claims)
+		return b.managedCredential(ctx, b.exchanger, token, workspaceID, claims)
 	case project:
 		return b.projectCredential(ctx, token, workspaceID, claims)
 	}
@@ -697,7 +701,7 @@ func (b *oauthBridge) resolveBothSides(ctx context.Context, token, workspaceID s
 	)
 	go func() {
 		defer close(done)
-		managed, managedErr = b.managedCredential(ctx, token, workspaceID, claims)
+		managed, managedErr = b.managedCredential(ctx, b.exchanger, token, workspaceID, claims)
 	}()
 	project, projectErr := b.projectCredential(ctx, token, workspaceID, claims)
 	<-done
