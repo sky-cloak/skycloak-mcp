@@ -130,6 +130,8 @@ var (
 	enumBotChallengeMode    = apiEnum{schema: "BotChallengeMode", values: []string{"none", "javascript", "captcha"}}
 	enumGeoBlockingMode     = apiEnum{schema: "GeoBlockingMode", values: []string{"allowlist", "blocklist"}}
 	enumEndpointLimitScope  = apiEnum{schema: "EndpointRateLimitScope", values: []string{"per_ip", "shared"}}
+	enumWAFPathMatchType    = apiEnum{schema: "WAFPathMatchType", values: []string{"prefix", "pattern"}}
+	enumWAFExclusionTarget  = apiEnum{schema: "WAFExclusionTarget", values: []string{"ARGS", "ARGS_GET", "ARGS_POST", "REQUEST_COOKIES", "REQUEST_COOKIES_NAMES", "REQUEST_HEADERS"}}
 
 	enumProviderID = apiEnum{schema: "SkycloakProviderId", values: []string{
 		"oidc", "saml", "keycloak-oidc", "google", "github", "microsoft", "facebook",
@@ -197,6 +199,10 @@ var enumParams = []enumParam{
 	{"skycloak_update_siem_destination", "s3.auth_type", enumS3AuthType},
 	{"skycloak_update_cluster_security", "waf.mode", enumSecurityMode},
 	{"skycloak_update_cluster_security", "waf.preset", enumWAFPreset},
+	{"skycloak_update_cluster_security", "waf.exclusions.path_match_type", enumWAFPathMatchType},
+	{"skycloak_update_cluster_security", "waf.exclusions.rules[].match_type", enumWAFPathMatchType},
+	{"skycloak_update_cluster_security", "waf.exclusions.targets[].match_type", enumWAFPathMatchType},
+	{"skycloak_update_cluster_security", "waf.exclusions.targets[].target", enumWAFExclusionTarget},
 	{"skycloak_update_cluster_security", "geo_blocking.mode", enumGeoBlockingMode},
 	{"skycloak_update_cluster_security", "bot_management.mode", enumSecurityMode},
 	{"skycloak_update_cluster_security", "bot_management.challenge_mode", enumBotChallengeMode},
@@ -232,6 +238,22 @@ func normaliseClusterSecurity(sec *skycloak.ClusterSecurity) {
 	if sec.WAF != nil {
 		sec.WAF.Mode = enumSecurityMode.canonical(sec.WAF.Mode)
 		sec.WAF.Preset = enumWAFPreset.canonical(sec.WAF.Preset)
+		if ex := sec.WAF.Exclusions; ex != nil {
+			ex.PathMatchType = enumWAFPathMatchType.canonical(ex.PathMatchType)
+			if ex.Rules != nil {
+				for i := range *ex.Rules {
+					r := &(*ex.Rules)[i]
+					r.MatchType = enumWAFPathMatchType.canonical(r.MatchType)
+				}
+			}
+			if ex.Targets != nil {
+				for i := range *ex.Targets {
+					t := &(*ex.Targets)[i]
+					t.MatchType = enumWAFPathMatchType.canonical(t.MatchType)
+					t.Target = enumWAFExclusionTarget.canonical(t.Target)
+				}
+			}
+		}
 	}
 	if sec.RateLimiting != nil {
 		for i := range sec.RateLimiting.EndpointLimits {

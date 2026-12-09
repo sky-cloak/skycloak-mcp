@@ -26,7 +26,7 @@ func registerSecurityReadTools(s *mcp.Server, api API) {
 func registerSecurityWriteTools(s *mcp.Server, api API) {
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_update_cluster_security",
-		Description: "Update one cluster's edge-security configuration: IP access control, rate limiting, WAF, geo-blocking and bot management. Only the sections you send are changed and CAPTCHA settings are left as they are. Inside ip_access_control, enabled, path_rules and deny_ips_or_cidrs are each optional and one left out keeps its stored value; a given path_rules or deny_ips_or_cidrs list replaces the stored one in full and an empty deny list clears it. The deny list holds up to 1000 IPv4 or IPv6 addresses and CIDRs, blocked on every path, and applies only while ip_access_control.enabled is true. A bad entry is refused by the API and named in the error. Inside rate_limiting, login_protection (part of Advanced Rate Limiting, off until turned on and enforced only while rate_limiting.enabled is true) limits sign-in, sign-up and reset form posts to form_rpm per client IP for each form (default 20) and the authorization endpoint to authorization_rpm per client IP (default 120), skips the realms in excluded_realms, and a rate_limiting that leaves it out keeps the stored setting; setting it needs the rate limiting plan feature, and the API refuses with 402 without it. The rules apply at the edge straight away, so a wrong allow-list or geo rule can lock legitimate users out of the cluster.",
+		Description: "Update one cluster's edge-security configuration: IP access control, rate limiting, WAF, geo-blocking and bot management. Only the sections you send are changed and CAPTCHA settings are left as they are. Inside ip_access_control, enabled, path_rules and deny_ips_or_cidrs are each optional and one left out keeps its stored value; a given path_rules or deny_ips_or_cidrs list replaces the stored one in full and an empty deny list clears it. The deny list holds up to 1000 IPv4 or IPv6 addresses and CIDRs, blocked on every path, and applies only while ip_access_control.enabled is true. A bad entry is refused by the API and named in the error. Inside rate_limiting, login_protection (part of Advanced Rate Limiting, off until turned on and enforced only while rate_limiting.enabled is true) limits sign-in, sign-up and reset form posts to form_rpm per client IP for each form (default 20) and the authorization endpoint to authorization_rpm per client IP (default 120), skips the realms in excluded_realms, and a rate_limiting that leaves it out keeps the stored setting; setting it needs the rate limiting plan feature, and the API refuses with 402 without it. Inside waf, exclusions holds paths (with path_match_type prefix, the default, or pattern, where * matches exactly one path segment, everything else is literal and the pattern must match the whole request path), rules (rule_ids, optionally limited to paths) and targets (rule_ids switched off for one named parameter, cookie or header only: target is ARGS, ARGS_GET, ARGS_POST, REQUEST_COOKIES, REQUEST_COOKIES_NAMES or REQUEST_HEADERS, name is matched literally, paths are optional); a waf that leaves exclusions out, or an exclusions that leaves a field out, keeps the stored value, a given list replaces the stored one in full and an empty list clears it. The rules apply at the edge straight away, so a wrong allow-list or geo rule can lock legitimate users out of the cluster.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), IdempotentHint: true, Title: "Update cluster security"},
 	}, updateClusterSecurityHandler(api))
 	addTool(s, &mcp.Tool{
@@ -172,7 +172,11 @@ func securityText(s *skycloak.ClusterSecurity) string {
 		}
 	}
 	if s.WAF != nil {
-		on = append(on, fmt.Sprintf("waf(enabled=%t mode=%s preset=%s)", s.WAF.Enabled, s.WAF.Mode, s.WAF.Preset))
+		line := fmt.Sprintf("waf(enabled=%t mode=%s preset=%s", s.WAF.Enabled, s.WAF.Mode, s.WAF.Preset)
+		if ex := s.WAF.Exclusions; ex != nil {
+			line += fmt.Sprintf(", exclusions: %d paths (%s), %d rules, %d targets", lenOf(ex.Paths), ex.PathMatchType, lenOf(ex.Rules), lenOf(ex.Targets))
+		}
+		on = append(on, line+")")
 	}
 	if s.GeoBlocking != nil {
 		on = append(on, fmt.Sprintf("geo_blocking(enabled=%t mode=%s)", s.GeoBlocking.Enabled, s.GeoBlocking.Mode))
@@ -184,4 +188,11 @@ func securityText(s *skycloak.ClusterSecurity) string {
 		return "No managed security sections configured."
 	}
 	return strings.Join(on, ", ")
+}
+
+func lenOf[T any](p *[]T) int {
+	if p == nil {
+		return 0
+	}
+	return len(*p)
 }

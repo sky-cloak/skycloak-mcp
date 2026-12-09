@@ -277,3 +277,91 @@ func TestSecurityFromAPIWithoutLoginProtection(t *testing.T) {
 		t.Fatal("login_protection appeared although the API returned none")
 	}
 }
+
+func TestWAFExclusionsRoundTrip(t *testing.T) {
+	paths := []string{"/realms/*/protocol/openid-connect/auth"}
+	targets := []WAFTargetExclusion{{RuleIDs: []string{"942100", "942540"}, Target: "ARGS_GET", Name: "redirect_uri", Paths: []string{"/auth"}, MatchType: "pattern"}}
+	rules := []WAFRuleExclusion{{RuleIDs: []string{"932160"}, Paths: []string{"/token"}}}
+	in := &ClusterSecurity{WAF: &WAF{Enabled: true, Mode: "block", Preset: "full_crs", ParanoiaLevel: 1, Exclusions: &WAFExclusions{
+		Paths: &paths, PathMatchType: "pattern", Rules: &rules, Targets: &targets,
+	}}}
+	var body apiclient.ClusterSecurityConfig
+	in.applyToAPI(&body, nil)
+
+	raw, err := json.Marshal(body.Waf.Exclusions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent["path_match_type"] != "pattern" {
+		t.Fatalf("path_match_type sent as %v", sent["path_match_type"])
+	}
+	tg := sent["targets"].([]any)[0].(map[string]any)
+	if tg["target"] != "ARGS_GET" || tg["name"] != "redirect_uri" || tg["match_type"] != "pattern" {
+		t.Fatalf("target exclusion sent as %v", tg)
+	}
+	if r := sent["rules"].([]any)[0].(map[string]any); r["match_type"] != nil {
+		t.Fatalf("a rule exclusion that gave no match_type sent %v", r["match_type"])
+	}
+
+	got := securityFromAPI(&body).WAF.Exclusions
+	if got.PathMatchType != "pattern" || (*got.Paths)[0] != paths[0] || len(*got.Rules) != 1 {
+		t.Fatalf("exclusions did not round-trip: %+v", got)
+	}
+	if rt := (*got.Rules)[0]; rt.MatchType != "prefix" || rt.RuleIDs[0] != "932160" {
+		t.Fatalf("rule exclusion = %+v, want the default prefix shown", rt)
+	}
+	if tt := (*got.Targets)[0]; tt.Target != "ARGS_GET" || tt.Name != "redirect_uri" || tt.MatchType != "pattern" || len(tt.RuleIDs) != 2 {
+		t.Fatalf("target exclusion = %+v", tt)
+	}
+}
+
+func TestSecurityFromAPIWAFWithoutExclusionsShowsEmptyLists(t *testing.T) {
+	body := apiclient.ClusterSecurityConfig{Waf: &apiclient.WAFConfig{Enabled: true, Mode: "detect", Preset: "full_crs", ParanoiaLevel: 1}}
+	ex := securityFromAPI(&body).WAF.Exclusions
+	if ex == nil || ex.PathMatchType != "prefix" || ex.Paths == nil || ex.Rules == nil || ex.Targets == nil || len(*ex.Targets) != 0 {
+		t.Fatalf("exclusions = %+v, want empty lists and the default match type", ex)
+	}
+}
+
+func TestUpdateClusterSecurityKeepsStoredWAFExclusionsWhenOmitted(t *testing.T) {
+	const stored = `{"waf":{"enabled":true,"mode":"detect","paranoia_level":1,"preset":"full_crs","exclusions":{"paths":["/a"],"path_match_type":"pattern","rules":[{"rule_ids":["1"]}],"targets":[{"rule_ids":["942100"],"target":"ARGS","name":"q"}]}}}`
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSON(w, http.StatusOK, stored)
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+			t.Error(err)
+		}
+		writeJSON(w, http.StatusOK, stored)
+	}))
+	defer srv.Close()
+	c := newTestClient(srv.URL)
+
+	// No exclusions given: everything stored is kept.
+	if _, err := c.UpdateClusterSecurity(t.Context(), cuid, &ClusterSecurity{WAF: &WAF{Enabled: true, Mode: "block", Preset: "full_crs", ParanoiaLevel: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	ex := sent["waf"].(map[string]any)["exclusions"].(map[string]any)
+	if ex["path_match_type"] != "pattern" || len(ex["targets"].([]any)) != 1 || len(ex["rules"].([]any)) != 1 || len(ex["paths"].([]any)) != 1 {
+		t.Fatalf("stored exclusions were not kept: %v", ex)
+	}
+
+	// Only targets given, and empty: targets are cleared, the rest is kept.
+	none := []WAFTargetExclusion{}
+	if _, err := c.UpdateClusterSecurity(t.Context(), cuid, &ClusterSecurity{WAF: &WAF{Enabled: true, Mode: "block", Preset: "full_crs", ParanoiaLevel: 1, Exclusions: &WAFExclusions{Targets: &none}}}); err != nil {
+		t.Fatal(err)
+	}
+	ex = sent["waf"].(map[string]any)["exclusions"].(map[string]any)
+	if t2, ok := ex["targets"].([]any); !ok || len(t2) != 0 {
+		t.Fatalf("an empty targets list must clear the stored one: %v", ex["targets"])
+	}
+	if ex["path_match_type"] != "pattern" || len(ex["rules"].([]any)) != 1 || len(ex["paths"].([]any)) != 1 {
+		t.Fatalf("fields left out were not kept: %v", ex)
+	}
+}

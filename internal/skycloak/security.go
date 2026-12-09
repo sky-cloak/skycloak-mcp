@@ -84,6 +84,35 @@ type WAF struct {
 	Preset        string         `json:"preset" jsonschema:"rule set: full_crs, owasp_top_10, or custom (case-insensitive)"`
 	ParanoiaLevel int64          `json:"paranoia_level"`
 	Categories    *WAFCategories `json:"categories,omitempty"`
+	Exclusions    *WAFExclusions `json:"exclusions,omitempty" jsonschema:"paths and rules the WAF skips. Left out, the stored exclusions are kept"`
+}
+
+// WAFRuleExclusion switches CRS rules off, for every request or only on the
+// given paths.
+type WAFRuleExclusion struct {
+	RuleIDs   []string `json:"rule_ids" jsonschema:"CRS rule IDs to switch off, at least one"`
+	Paths     []string `json:"paths,omitempty" jsonschema:"limit the exclusion to these paths; left out it applies to every path"`
+	MatchType string   `json:"match_type,omitempty" jsonschema:"how paths are matched: prefix (default) or pattern (case-insensitive)"`
+}
+
+// WAFTargetExclusion switches CRS rules off for one named parameter, cookie or
+// header only, so the same rules keep inspecting everything else.
+type WAFTargetExclusion struct {
+	RuleIDs   []string `json:"rule_ids" jsonschema:"single CRS rule IDs, digits only and no ranges, at least one"`
+	Target    string   `json:"target" jsonschema:"part of the request: ARGS, ARGS_GET, ARGS_POST, REQUEST_COOKIES, REQUEST_COOKIES_NAMES or REQUEST_HEADERS (case-insensitive)"`
+	Name      string   `json:"name" jsonschema:"literal name of the parameter, cookie or header; it is not a pattern"`
+	Paths     []string `json:"paths,omitempty" jsonschema:"limit the exclusion to these paths; left out it applies to every path"`
+	MatchType string   `json:"match_type,omitempty" jsonschema:"how paths are matched: prefix (default) or pattern (case-insensitive)"`
+}
+
+// WAFExclusions holds the WAF exclusions. On input a field left out keeps its
+// stored value and a given list replaces the stored one in full; an empty list
+// clears it. On output every field is set.
+type WAFExclusions struct {
+	Paths         *[]string             `json:"paths,omitempty" jsonschema:"URL paths exempt from WAF inspection"`
+	PathMatchType string                `json:"path_match_type,omitempty" jsonschema:"how paths are matched: prefix (default), where a path matches when the request path starts with it, or pattern, where * matches exactly one path segment, everything else is literal and the pattern must match the whole request path, for example /realms/*/protocol/openid-connect/auth (case-insensitive)"`
+	Rules         *[]WAFRuleExclusion   `json:"rules,omitempty" jsonschema:"rule exclusions, optionally limited to paths"`
+	Targets       *[]WAFTargetExclusion `json:"targets,omitempty" jsonschema:"exclusions that switch rules off for one named parameter, cookie or header only, optionally limited to paths"`
 }
 
 // GeoBlocking restricts access by country.
@@ -112,6 +141,108 @@ func derefSlice(p *[]string) []string {
 		return nil
 	}
 	return *p
+}
+
+func matchTypeFromAPI(m *apiclient.WAFPathMatchType) string {
+	if m == nil {
+		return string(apiclient.Prefix)
+	}
+	return string(*m)
+}
+
+func matchTypeToAPI(m string) *apiclient.WAFPathMatchType {
+	if m == "" {
+		return nil
+	}
+	t := apiclient.WAFPathMatchType(m)
+	return &t
+}
+
+func pathsToAPI(p []string) *[]string {
+	if len(p) == 0 {
+		return nil
+	}
+	paths := append([]string{}, p...)
+	return &paths
+}
+
+// wafExclusionsFromAPI answers every field, an empty list for none, so a reader
+// can tell "none" from "not shown".
+func wafExclusionsFromAPI(e *apiclient.WAFExclusions) *WAFExclusions {
+	paths, rules, targets := []string{}, []WAFRuleExclusion{}, []WAFTargetExclusion{}
+	out := &WAFExclusions{PathMatchType: string(apiclient.Prefix)}
+	if e != nil {
+		paths = append(paths, derefSlice(e.Paths)...)
+		out.PathMatchType = matchTypeFromAPI(e.PathMatchType)
+		if e.Rules != nil {
+			for _, r := range *e.Rules {
+				rules = append(rules, WAFRuleExclusion{RuleIDs: r.RuleIds, Paths: derefSlice(r.Paths), MatchType: matchTypeFromAPI(r.MatchType)})
+			}
+		}
+		if e.Targets != nil {
+			for _, t := range *e.Targets {
+				targets = append(targets, WAFTargetExclusion{RuleIDs: t.RuleIds, Target: string(t.Target), Name: t.Name, Paths: derefSlice(t.Paths), MatchType: matchTypeFromAPI(t.MatchType)})
+			}
+		}
+	}
+	out.Paths, out.Rules, out.Targets = &paths, &rules, &targets
+	return out
+}
+
+// toAPI leaves out every field the caller left out, so the update keeps the
+// stored value for it.
+func (e *WAFExclusions) toAPI() *apiclient.WAFExclusions {
+	if e == nil {
+		return nil
+	}
+	out := &apiclient.WAFExclusions{PathMatchType: matchTypeToAPI(e.PathMatchType)}
+	if e.Paths != nil {
+		paths := append([]string{}, *e.Paths...)
+		out.Paths = &paths
+	}
+	if e.Rules != nil {
+		rules := make([]apiclient.WAFRuleExclusion, 0, len(*e.Rules))
+		for _, r := range *e.Rules {
+			rules = append(rules, apiclient.WAFRuleExclusion{RuleIds: append([]string{}, r.RuleIDs...), Paths: pathsToAPI(r.Paths), MatchType: matchTypeToAPI(r.MatchType)})
+		}
+		out.Rules = &rules
+	}
+	if e.Targets != nil {
+		targets := make([]apiclient.WAFTargetExclusion, 0, len(*e.Targets))
+		for _, t := range *e.Targets {
+			targets = append(targets, apiclient.WAFTargetExclusion{
+				RuleIds: append([]string{}, t.RuleIDs...), Target: apiclient.WAFExclusionTarget(t.Target), Name: t.Name,
+				Paths: pathsToAPI(t.Paths), MatchType: matchTypeToAPI(t.MatchType),
+			})
+		}
+		out.Targets = &targets
+	}
+	return out
+}
+
+// keepStoredWAFExclusions fills what the update left out from the stored
+// exclusions. The API replaces the whole waf section, so without this a mode
+// change would drop the exclusions.
+func keepStoredWAFExclusions(sent *apiclient.WAFConfig, stored *apiclient.WAFConfig) {
+	if stored == nil || stored.Exclusions == nil {
+		return
+	}
+	if sent.Exclusions == nil {
+		sent.Exclusions = stored.Exclusions
+		return
+	}
+	if sent.Exclusions.Paths == nil {
+		sent.Exclusions.Paths = stored.Exclusions.Paths
+	}
+	if sent.Exclusions.PathMatchType == nil {
+		sent.Exclusions.PathMatchType = stored.Exclusions.PathMatchType
+	}
+	if sent.Exclusions.Rules == nil {
+		sent.Exclusions.Rules = stored.Exclusions.Rules
+	}
+	if sent.Exclusions.Targets == nil {
+		sent.Exclusions.Targets = stored.Exclusions.Targets
+	}
 }
 
 func securityFromAPI(c *apiclient.ClusterSecurityConfig) *ClusterSecurity {
@@ -158,6 +289,7 @@ func securityFromAPI(c *apiclient.ClusterSecurityConfig) *ClusterSecurity {
 				SessionFixation: cat.SessionFixation, SQLInjection: cat.SqlInjection, WebshellDetection: cat.WebshellDetection,
 			}
 		}
+		w.Exclusions = wafExclusionsFromAPI(c.Waf.Exclusions)
 		out.WAF = w
 	}
 	if c.GeoBlocking != nil {
@@ -266,6 +398,7 @@ func (s *ClusterSecurity) applyToAPI(c *apiclient.ClusterSecurityConfig, stored 
 				SessionFixation: cat.SessionFixation, SqlInjection: cat.SQLInjection, WebshellDetection: cat.WebshellDetection,
 			}
 		}
+		w.Exclusions = s.WAF.Exclusions.toAPI()
 		c.Waf = w
 	}
 	if s.GeoBlocking != nil {
@@ -303,9 +436,12 @@ func (c *Client) UpdateClusterSecurity(ctx context.Context, clusterID string, se
 		return nil, statusError(cur.HTTPResponse, cur.Body)
 	}
 	body := *cur.JSON200
-	stored := body.IpAccessControl
+	stored, storedWAF := body.IpAccessControl, body.Waf
 	body.IpAccessControl, body.RateLimiting, body.Waf, body.GeoBlocking, body.BotManagement = nil, nil, nil, nil, nil
 	sec.applyToAPI(&body, stored)
+	if body.Waf != nil {
+		keepStoredWAFExclusions(body.Waf, storedWAF)
+	}
 	resp, err := c.gen.UpdateClusterSecurityWithResponse(ctx, cid(clusterID), nil, apiclient.UpdateClusterSecurityJSONRequestBody(body))
 	if err != nil {
 		return nil, err
