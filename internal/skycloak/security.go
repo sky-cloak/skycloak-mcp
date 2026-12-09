@@ -25,9 +25,13 @@ type IPPathRule struct {
 	AllowedCIDRs []string `json:"allowed_cidrs,omitempty"`
 }
 
-// IPAccessControl holds per-path IP allow rules.
+// IPAccessControl holds the IP access control switch, per-path IP allow rules
+// and the deny list. On input a field left out keeps its stored value; an empty
+// list clears it. On output every field is set.
 type IPAccessControl struct {
-	PathRules []IPPathRule `json:"path_rules"`
+	Enabled        *bool         `json:"enabled,omitempty" jsonschema:"whether IP access control is on; the path rules and the deny list apply only while it is true. Left out, the stored value is kept. The API keeps it on while any path rules exist, so false sent with path rules is not honored"`
+	PathRules      *[]IPPathRule `json:"path_rules,omitempty" jsonschema:"per-path allow rules; a given list replaces the stored rules in full. Left out, the stored rules are kept"`
+	DenyIPsOrCIDRs *[]string     `json:"deny_ips_or_cidrs,omitempty" jsonschema:"IPv4 and IPv6 addresses and CIDRs blocked on every path, at most 1000; a given list replaces the stored list in full, an empty list clears it, and left out the stored list is kept. Applies only while enabled is true"`
 }
 
 // EndpointLimit caps requests-per-minute on a path. The path is matched
@@ -103,11 +107,13 @@ func derefSlice(p *[]string) []string {
 func securityFromAPI(c *apiclient.ClusterSecurityConfig) *ClusterSecurity {
 	out := &ClusterSecurity{}
 	if c.IpAccessControl != nil {
-		ipc := &IPAccessControl{}
+		enabled := c.IpAccessControl.Enabled != nil && *c.IpAccessControl.Enabled
+		rules := make([]IPPathRule, 0, len(c.IpAccessControl.PathRules))
 		for _, r := range c.IpAccessControl.PathRules {
-			ipc.PathRules = append(ipc.PathRules, IPPathRule{Path: r.Path, Description: strDeref(r.Description), AllowedIPs: derefSlice(r.AllowedIps), AllowedCIDRs: derefSlice(r.AllowedCidrs)})
+			rules = append(rules, IPPathRule{Path: r.Path, Description: strDeref(r.Description), AllowedIPs: derefSlice(r.AllowedIps), AllowedCIDRs: derefSlice(r.AllowedCidrs)})
 		}
-		out.IPAccessControl = ipc
+		deny := append([]string{}, derefSlice(c.IpAccessControl.DenyIpsOrCidrs)...)
+		out.IPAccessControl = &IPAccessControl{Enabled: &enabled, PathRules: &rules, DenyIPsOrCIDRs: &deny}
 	}
 	if c.RateLimiting != nil {
 		rl := &RateLimiting{Enabled: c.RateLimiting.Enabled, GlobalRPM: derefIntStar(c.RateLimiting.GlobalRpm)}
@@ -154,22 +160,46 @@ func sptr(s string) *string {
 	return &s
 }
 
-func (s *ClusterSecurity) applyToAPI(c *apiclient.ClusterSecurityConfig) {
+// applyToAPI writes the sections into c. stored is the IP access control the
+// API holds now: whatever the caller left out of that section is taken from it,
+// so an update never switches IP access control off, or drops rules or denied
+// addresses, by omission.
+func (s *ClusterSecurity) applyToAPI(c *apiclient.ClusterSecurityConfig, stored *apiclient.IPAccessControlConfig) {
 	if s.IPAccessControl != nil {
-		rules := make([]apiclient.IPPathRule, 0, len(s.IPAccessControl.PathRules))
-		for _, r := range s.IPAccessControl.PathRules {
-			rule := apiclient.IPPathRule{Path: r.Path, Description: sptr(r.Description)}
-			if len(r.AllowedIPs) > 0 {
-				ips := r.AllowedIPs
-				rule.AllowedIps = &ips
-			}
-			if len(r.AllowedCIDRs) > 0 {
-				cidrs := r.AllowedCIDRs
-				rule.AllowedCidrs = &cidrs
-			}
-			rules = append(rules, rule)
+		cfg := &apiclient.IPAccessControlConfig{}
+		if stored != nil {
+			cfg.Enabled, cfg.PathRules, cfg.DenyIpsOrCidrs = stored.Enabled, stored.PathRules, stored.DenyIpsOrCidrs
 		}
-		c.IpAccessControl = &apiclient.IPAccessControlConfig{PathRules: rules}
+		if s.IPAccessControl.Enabled != nil {
+			e := *s.IPAccessControl.Enabled
+			cfg.Enabled = &e
+		} else if cfg.Enabled == nil {
+			off := false
+			cfg.Enabled = &off
+		}
+		if s.IPAccessControl.DenyIPsOrCIDRs != nil {
+			deny := append([]string{}, *s.IPAccessControl.DenyIPsOrCIDRs...)
+			cfg.DenyIpsOrCidrs = &deny
+		}
+		if s.IPAccessControl.PathRules != nil {
+			rules := make([]apiclient.IPPathRule, 0, len(*s.IPAccessControl.PathRules))
+			for _, r := range *s.IPAccessControl.PathRules {
+				rule := apiclient.IPPathRule{Path: r.Path, Description: sptr(r.Description)}
+				if len(r.AllowedIPs) > 0 {
+					ips := r.AllowedIPs
+					rule.AllowedIps = &ips
+				}
+				if len(r.AllowedCIDRs) > 0 {
+					cidrs := r.AllowedCIDRs
+					rule.AllowedCidrs = &cidrs
+				}
+				rules = append(rules, rule)
+			}
+			cfg.PathRules = rules
+		} else if cfg.PathRules == nil {
+			cfg.PathRules = []apiclient.IPPathRule{}
+		}
+		c.IpAccessControl = cfg
 	}
 	if s.RateLimiting != nil {
 		rl := &apiclient.RateLimitingConfig{Enabled: s.RateLimiting.Enabled}
@@ -241,8 +271,9 @@ func (c *Client) UpdateClusterSecurity(ctx context.Context, clusterID string, se
 		return nil, statusError(cur.HTTPResponse, cur.Body)
 	}
 	body := *cur.JSON200
+	stored := body.IpAccessControl
 	body.IpAccessControl, body.RateLimiting, body.Waf, body.GeoBlocking, body.BotManagement = nil, nil, nil, nil, nil
-	sec.applyToAPI(&body)
+	sec.applyToAPI(&body, stored)
 	resp, err := c.gen.UpdateClusterSecurityWithResponse(ctx, cid(clusterID), nil, apiclient.UpdateClusterSecurityJSONRequestBody(body))
 	if err != nil {
 		return nil, err
