@@ -7,6 +7,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- `skycloak_get_cluster_security` returns `rate_limiting.login_protection` and `skycloak_update_cluster_security` sets it: `enabled`, `form_rpm` (default 20 per client IP for each of the sign-in, sign-up and reset forms), `authorization_rpm` (default 120 per client IP) and `excluded_realms`. It is part of Advanced Rate Limiting, off until turned on, and enforced only while rate limiting is on. A `rate_limiting` that leaves it out keeps the stored setting.
 - `skycloak_get_cluster_security` now returns `ip_access_control.enabled` and `ip_access_control.deny_ips_or_cidrs`, and its summary says whether IP access control is on and how many deny entries are stored. `skycloak_update_cluster_security` accepts both: `enabled`, `path_rules` and `deny_ips_or_cidrs` are each optional and one left out keeps its stored value, a given list replaces the stored one in full, and `[]` clears the deny list. The deny list applies only while `enabled` is true.
 - A docs page for adding sign-in to an app from Claude Code or Cursor: the setup for each (with the Cursor one-click link) and the order of the tools, from creating a project to the sign-in code prompt.
 - `skycloak_add_github_provider` adds GitHub sign-in to a project the same way as Google: Skycloak dev keys by default, or your own `client_id` and `client_secret` together. Giving only one is refused, the result says which keys are in use, and the secret is never shown.

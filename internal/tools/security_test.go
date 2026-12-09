@@ -109,3 +109,28 @@ func TestUpdateClusterSecurityRefusalNamesBadEntry(t *testing.T) {
 		t.Fatalf("refusal text does not name the entry: %q", text)
 	}
 }
+
+func TestSecurityTextStatesLoginProtection(t *testing.T) {
+	got := securityText(&skycloak.ClusterSecurity{RateLimiting: &skycloak.RateLimiting{Enabled: true, LoginProtection: &skycloak.LoginProtection{Enabled: true}}})
+	if got != "rate_limiting(enabled=true, login_protection=true)" {
+		t.Fatalf("text = %q", got)
+	}
+	got = securityText(&skycloak.ClusterSecurity{RateLimiting: &skycloak.RateLimiting{Enabled: true}})
+	if got != "rate_limiting(enabled=true)" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestUpdateClusterSecurityHandlerPassesLoginProtection(t *testing.T) {
+	api := &captureSecurityAPI{}
+	lp := &skycloak.LoginProtection{Enabled: true, FormRPM: 10}
+	res, _, err := updateClusterSecurityHandler(api)(context.Background(), nil, UpdateClusterSecurityInput{
+		ClusterID: "c1", RateLimiting: &skycloak.RateLimiting{Enabled: true, LoginProtection: lp},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("err=%v res=%v", err, res.IsError)
+	}
+	if api.got.RateLimiting.LoginProtection != lp {
+		t.Fatalf("login_protection did not reach the API layer: %+v", api.got.RateLimiting)
+	}
+}
