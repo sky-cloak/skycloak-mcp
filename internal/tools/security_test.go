@@ -134,3 +134,29 @@ func TestUpdateClusterSecurityHandlerPassesLoginProtection(t *testing.T) {
 		t.Fatalf("login_protection did not reach the API layer: %+v", api.got.RateLimiting)
 	}
 }
+
+func TestSecurityTextStatesWAFExclusions(t *testing.T) {
+	paths, rules, targets := []string{"/a"}, []skycloak.WAFRuleExclusion{{RuleIDs: []string{"1"}}}, []skycloak.WAFTargetExclusion{{RuleIDs: []string{"942100"}, Target: "ARGS", Name: "q"}, {RuleIDs: []string{"942100"}, Target: "ARGS", Name: "r"}}
+	got := securityText(&skycloak.ClusterSecurity{WAF: &skycloak.WAF{Enabled: true, Mode: "block", Preset: "full_crs", Exclusions: &skycloak.WAFExclusions{
+		Paths: &paths, PathMatchType: "pattern", Rules: &rules, Targets: &targets,
+	}}})
+	want := "waf(enabled=true mode=block preset=full_crs, exclusions: 1 paths (pattern), 1 rules, 2 targets)"
+	if got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+}
+
+func TestUpdateClusterSecurityHandlerPassesWAFExclusions(t *testing.T) {
+	api := &captureSecurityAPI{}
+	targets := []skycloak.WAFTargetExclusion{{RuleIDs: []string{"942100"}, Target: "ARGS_GET", Name: "redirect_uri"}}
+	res, _, err := updateClusterSecurityHandler(api)(context.Background(), nil, UpdateClusterSecurityInput{
+		ClusterID: "c1", WAF: &skycloak.WAF{Enabled: true, Mode: "block", Preset: "full_crs", ParanoiaLevel: 1, Exclusions: &skycloak.WAFExclusions{Targets: &targets}},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("err=%v res=%v", err, res.IsError)
+	}
+	ex := api.got.WAF.Exclusions
+	if ex.Paths != nil || ex.Rules != nil || ex.Targets == nil || (*ex.Targets)[0].Name != "redirect_uri" {
+		t.Fatalf("exclusions reached the API layer as %+v", ex)
+	}
+}
