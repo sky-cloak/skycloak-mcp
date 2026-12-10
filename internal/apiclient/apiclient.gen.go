@@ -3340,12 +3340,39 @@ type SecurityLog struct {
 	// AnomalyScore Cumulative WAF anomaly score. Present for `waf` events only.
 	AnomalyScore nullable.Nullable[int] `json:"anomaly_score"`
 
+	// Asn Autonomous system number of the client IP, from the GeoLite2 ASN database. Omitted when the address is not in the database.
+	Asn *int `json:"asn,omitempty"`
+
+	// AsnOrg Network owner of the autonomous system of the client IP. Omitted when unknown.
+	AsnOrg *string `json:"asn_org,omitempty"`
+
 	// AttackType Primary OWASP attack category. Present for `waf` events only.
 	AttackType nullable.Nullable[string] `json:"attack_type"`
 
+	// ClientId OAuth client id of the request, when it carried one. Never a client secret.
+	ClientId *string `json:"client_id,omitempty"`
+
 	// Country ISO 3166-1 alpha-2 country code resolved from the client IP.
 	Country nullable.Nullable[string] `json:"country"`
-	Id      string                    `json:"id"`
+
+	// ForwardedFor X-Forwarded-For chain of IP addresses as the gateway received it.
+	ForwardedFor *string `json:"forwarded_for,omitempty"`
+
+	// HasAuthSessionId Whether the request carried an `AUTH_SESSION_ID` cookie. The cookie value is never stored.
+	HasAuthSessionId *bool `json:"has_auth_session_id,omitempty"`
+
+	// HasKcRestart Whether the request carried a `KC_RESTART` cookie. The cookie value is never stored.
+	HasKcRestart *bool `json:"has_kc_restart,omitempty"`
+
+	// HasKeycloakIdentity Whether the request carried a `KEYCLOAK_IDENTITY` cookie. The cookie value is never stored.
+	HasKeycloakIdentity *bool `json:"has_keycloak_identity,omitempty"`
+
+	// HasKeycloakSession Whether the request carried a `KEYCLOAK_SESSION` cookie. The cookie value is never stored.
+	HasKeycloakSession *bool  `json:"has_keycloak_session,omitempty"`
+	Id                 string `json:"id"`
+
+	// KeycloakStatus HTTP status Keycloak answered with. Omitted when the request did not reach Keycloak, for example when the gateway blocked it.
+	KeycloakStatus *int `json:"keycloak_status,omitempty"`
 
 	// MatchedRules All OWASP CRS rules matched for this request, aggregated from related WAF events.
 	MatchedRules []MatchedSecurityRule `json:"matched_rules"`
@@ -3353,6 +3380,12 @@ type SecurityLog struct {
 
 	// Method HTTP method.
 	Method string `json:"method"`
+
+	// Origin Origin of the request reduced to scheme and host.
+	Origin *string `json:"origin,omitempty"`
+
+	// Referer Referer of the request without its query string or fragment: scheme, host and path.
+	Referer *string `json:"referer,omitempty"`
 
 	// ResponseCode HTTP response code returned to the client.
 	ResponseCode nullable.Nullable[int] `json:"response_code"`
@@ -3369,6 +3402,9 @@ type SecurityLog struct {
 
 	// Uri Request path and query string.
 	Uri string `json:"uri"`
+
+	// UserAgent User-Agent header of the request.
+	UserAgent *string `json:"user_agent,omitempty"`
 }
 
 // SecurityMetrics Authentication security metrics over the requested time window.
