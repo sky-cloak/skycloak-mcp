@@ -28747,6 +28747,49 @@ components:
           nullable: true
           description: ISO 3166-1 alpha-2 country code resolved from the client IP.
           example: US
+        client_id:
+          type: string
+          description: OAuth client id of the request, when it carried one. Never a client secret.
+          example: account-console
+        user_agent:
+          type: string
+          description: User-Agent header of the request.
+        referer:
+          type: string
+          description: 'Referer of the request without its query string or fragment: scheme, host and path.'
+          example: https://app.example.com/login
+        origin:
+          type: string
+          description: Origin of the request reduced to scheme and host.
+          example: https://app.example.com
+        forwarded_for:
+          type: string
+          description: X-Forwarded-For chain of IP addresses as the gateway received it.
+          example: 203.0.113.7, 198.51.100.4
+        has_auth_session_id:
+          type: boolean
+          description: Whether the request carried an `AUTH_SESSION_ID` cookie. The cookie value is never stored.
+        has_keycloak_session:
+          type: boolean
+          description: Whether the request carried a `KEYCLOAK_SESSION` cookie. The cookie value is never stored.
+        has_keycloak_identity:
+          type: boolean
+          description: Whether the request carried a `KEYCLOAK_IDENTITY` cookie. The cookie value is never stored.
+        has_kc_restart:
+          type: boolean
+          description: Whether the request carried a `KC_RESTART` cookie. The cookie value is never stored.
+        keycloak_status:
+          type: integer
+          description: HTTP status Keycloak answered with. Omitted when the request did not reach Keycloak, for example when the gateway blocked it.
+          example: 200
+        asn:
+          type: integer
+          description: Autonomous system number of the client IP, from the GeoLite2 ASN database. Omitted when the address is not in the database.
+          example: 64500
+        asn_org:
+          type: string
+          description: Network owner of the autonomous system of the client IP. Omitted when unknown.
+          example: Example Networks
         matched_rules:
           type: array
           items:

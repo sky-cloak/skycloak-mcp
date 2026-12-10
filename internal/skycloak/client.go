@@ -712,6 +712,22 @@ type SecurityLogEntry struct {
 	Method    string `json:"method,omitempty"`
 	URI       string `json:"uri,omitempty"`
 	Message   string `json:"message,omitempty"`
+
+	// Request context. A flag or number that is nil was not recorded for the
+	// entry, which is different from false or zero. Cookie values and client
+	// secrets are never part of an entry.
+	ClientID            string `json:"client_id,omitempty"`
+	UserAgent           string `json:"user_agent,omitempty"`
+	Referer             string `json:"referer,omitempty"`
+	Origin              string `json:"origin,omitempty"`
+	ForwardedFor        string `json:"forwarded_for,omitempty"`
+	HasAuthSessionID    *bool  `json:"has_auth_session_id,omitempty"`
+	HasKeycloakSession  *bool  `json:"has_keycloak_session,omitempty"`
+	HasKeycloakIdentity *bool  `json:"has_keycloak_identity,omitempty"`
+	HasKCRestart        *bool  `json:"has_kc_restart,omitempty"`
+	KeycloakStatus      *int   `json:"keycloak_status,omitempty"`
+	ASN                 *int   `json:"asn,omitempty"`
+	ASNOrg              string `json:"asn_org,omitempty"`
 }
 
 // GetSecurityLogs returns a page of cluster security (WAF) logs.
@@ -737,6 +753,11 @@ func (c *Client) GetSecurityLogs(ctx context.Context, clusterID string, q Securi
 			Timestamp: s.Timestamp.Format(time.RFC3339), Type: string(s.Type), Action: string(s.Action),
 			SourceIP: s.SourceIp, Country: nstr(s.Country), Severity: nstr(s.Severity),
 			Method: s.Method, URI: s.Uri, Message: s.Message,
+			ClientID: strDeref(s.ClientId), UserAgent: strDeref(s.UserAgent), Referer: strDeref(s.Referer),
+			Origin: strDeref(s.Origin), ForwardedFor: strDeref(s.ForwardedFor),
+			HasAuthSessionID: s.HasAuthSessionId, HasKeycloakSession: s.HasKeycloakSession,
+			HasKeycloakIdentity: s.HasKeycloakIdentity, HasKCRestart: s.HasKcRestart,
+			KeycloakStatus: s.KeycloakStatus, ASN: s.Asn, ASNOrg: strDeref(s.AsnOrg),
 		})
 	}
 	return out, nil
