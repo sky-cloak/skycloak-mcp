@@ -17,7 +17,7 @@ const securityLogRow = `{"id":"1","timestamp":"2026-12-01T10:00:00Z","type":"waf
 "keycloak_status":200,"asn":64500,"asn_org":"Example Networks"}`
 
 func TestGetSecurityLogsMapsRequestContext(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, `[`+securityLogRow+`]`)
 	}))
 	defer srv.Close()
@@ -43,7 +43,7 @@ func TestGetSecurityLogsMapsRequestContext(t *testing.T) {
 // A row the gateway blocked, or one written before the fields existed, has
 // none of them. They must stay absent rather than read as false or zero.
 func TestGetSecurityLogsLeavesMissingRequestContextAbsent(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, `[{"id":"1","timestamp":"2026-12-01T10:00:00Z","type":"waf","action":"blocked",
 "source_ip":"203.0.113.7","uri":"/","method":"GET","message":"m","attack_type":null,"severity":null,
 "anomaly_score":null,"response_code":null,"country":null,"matched_rules":[]}]`)
