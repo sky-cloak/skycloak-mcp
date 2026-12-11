@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -145,7 +146,7 @@ func TestSignInCodeFilePaths(t *testing.T) {
 	}
 }
 
-func TestSignInCodeConfidentialAppNeverGetsASecretInTheText(t *testing.T) {
+func TestSignInCodeConfidentialAppPointsToTheEnvironmentForItsSecret(t *testing.T) {
 	app := signInApp()
 	app.Type = "confidential"
 	text, err := signInPrompt(t, signInStub(app), map[string]string{"framework": "express", "project_id": signInProject, "app_id": "app-1"})
@@ -154,6 +155,38 @@ func TestSignInCodeConfidentialAppNeverGetsASecretInTheText(t *testing.T) {
 	}
 	if !strings.Contains(text, "OIDC_CLIENT_SECRET") || !strings.Contains(text, "confidential") {
 		t.Error("a confidential app should be told where its secret goes")
+	}
+	// The stub app carries no secret, so none may appear: the only way to
+	// the secret is the environment variable the text names.
+	if regexp.MustCompile(`(?i)client_secret\s*[:=]\s*["'][^"']`).MatchString(text) {
+		t.Error("text holds a client secret value")
+	}
+}
+
+func TestSignInCodeTrimsTheProjectID(t *testing.T) {
+	text, err := signInPrompt(t, signInStub(signInApp()), map[string]string{"framework": "express", "project_id": "  " + signInProject + " \n", "app_id": "app-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, signInIssuer) {
+		t.Error("text lacks the issuer")
+	}
+}
+
+func TestSignInCodeWithoutAPortSaysWhereTheAddressIsServed(t *testing.T) {
+	for scheme, port := range map[string]string{"https": "443", "http": "80"} {
+		app := signInApp()
+		app.RedirectURIs = []string{scheme + "://app.example.test/auth/callback"}
+		text, err := signInPrompt(t, signInStub(app), map[string]string{"framework": "express", "project_id": signInProject, "app_id": "app-1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(text, "served on port "+port) || !strings.Contains(text, "behind the host or proxy") {
+			t.Errorf("%s: step 4 does not explain the missing port:\n%s", scheme, text)
+		}
+		if strings.Contains(text, "which the redirect URI uses") {
+			t.Errorf("%s: text claims the redirect URI uses port 3000", scheme)
+		}
 	}
 }
 
@@ -185,7 +218,7 @@ func TestSignInCodeRefusals(t *testing.T) {
 		args map[string]string
 		want string
 	}{
-		{"unknown framework", signInStub(signInApp()), with("framework", "rails"), "framework must be"},
+		{"unknown framework", signInStub(signInApp()), with("framework", "rails"), "framework must be nextjs or express"},
 		{"unknown app", signInStub(signInApp()), with("app_id", "nope"), "not found"},
 		{"redirect not on the app", signInStub(signInApp()), with("redirect_uri", "http://localhost:1/x"), "not one of the app's redirect URIs"},
 		{"no issuer", stubPlatform{projects: []platform.Project{{ID: signInProject}}, apps: []platform.App{signInApp()}}, base, "no issuer"},
@@ -251,18 +284,29 @@ func codeBlocks(t *testing.T, text string) map[string]string {
 	return out
 }
 
+// nodeWithTypeStripping skips the test where node has no way to strip TypeScript
+// types (older than 22.13) and returns the node binary otherwise.
+func nodeWithTypeStripping(t *testing.T) string {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	if err := exec.Command(node, "-e", `if (typeof require("module").stripTypeScriptTypes !== "function") process.exit(1)`).Run(); err != nil {
+		t.Skip("node has no module.stripTypeScriptTypes (needs node 22.13 or newer)")
+	}
+	return node
+}
+
 // stripTypesScript prints the file named by its first argument with the
 // TypeScript types removed.
 const stripTypesScript = `process.stdout.write(require("module").stripTypeScriptTypes(require("fs").readFileSync(process.argv[1], "utf8")))`
 
 // TestSignInCodeTemplatesParse checks the filled code of both templates has
 // no value left unfilled and is valid JavaScript or TypeScript syntax. It
-// needs node and is skipped where node is missing.
+// needs node 22.13 or newer and is skipped, with a message, where it is not.
 func TestSignInCodeTemplatesParse(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
+	node := nodeWithTypeStripping(t)
 	for _, framework := range []string{"express", "nextjs"} {
 		text, err := signInPrompt(t, signInStub(signInApp()), map[string]string{"framework": framework, "project_id": signInProject, "app_id": "app-1"})
 		if err != nil {
@@ -401,6 +445,84 @@ func TestExpressTemplateRefusesATransactionCookieAsASession(t *testing.T) {
 	_ = res.Body.Close()
 	if res.StatusCode != http.StatusBadRequest {
 		t.Errorf("callback with no state = %d, want 400", res.StatusCode)
+	}
+
+	// With the right state, a token response without an access token is a 502
+	// and userinfo is never asked (the stand-in answers every path with the
+	// metadata, which holds no access_token).
+	loc, err := url.Parse(login.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ = http.NewRequest(http.MethodGet, base+"/auth/callback?code=x&state="+url.QueryEscape(loc.Query().Get("state")), nil)
+	req.AddCookie(&http.Cookie{Name: "oidc_tx", Value: tx})
+	res, err = client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusBadGateway {
+		t.Errorf("callback with no access token = %d, want 502", res.StatusCode)
+	}
+}
+
+// sealRoundTripScript imports the filled oidc.ts, as plain JavaScript, and
+// prints what seal and unseal do with two purposes and with an expired value.
+const sealRoundTripScript = `
+const m = await import(process.argv[2]);
+const tx = m.seal("oidc_tx", { state: "s", verifier: "v" }, 600);
+const session = m.seal("session", { sub: "u" }, 600);
+const expired = m.seal("session", { sub: "u" }, -1);
+console.log(JSON.stringify({
+  sameBack: m.unseal("oidc_tx", tx),
+  txAsSession: m.unseal("session", tx),
+  sessionAsTx: m.unseal("oidc_tx", session),
+  session: m.unseal("session", session),
+  expired: m.unseal("session", expired),
+}));
+`
+
+// TestNextTemplateRefusesATransactionCookieAsASession runs the seal and
+// unseal of the filled Next.js code: a value made for one purpose is refused
+// for another, and an expired value is refused.
+func TestNextTemplateRefusesATransactionCookieAsASession(t *testing.T) {
+	node := nodeWithTypeStripping(t)
+	text, err := signInPrompt(t, signInStub(signInApp()), map[string]string{"framework": "nextjs", "project_id": signInProject, "app_id": "app-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "oidc.ts")
+	if err := os.WriteFile(src, []byte(codeBlocks(t, text)["lib/oidc.ts"]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stripped, err := exec.Command(node, "-e", stripTypesScript, src).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod := filepath.Join(dir, "oidc.mjs")
+	if err := os.WriteFile(mod, stripped, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(sealRoundTripScript), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, runner, mod).Output()
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("output %q: %v", out, err)
+	}
+	if got["sameBack"] == nil || got["session"] == nil {
+		t.Errorf("a sealed value did not come back for its own purpose: %s", out)
+	}
+	for _, k := range []string{"txAsSession", "sessionAsTx", "expired"} {
+		if got[k] != nil {
+			t.Errorf("%s was accepted: %s", k, out)
+		}
 	}
 }
 
