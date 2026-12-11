@@ -261,7 +261,8 @@ On the http transport nothing is configured per server: a caller presenting an `
 |---|---|---|
 | `skycloak_list_projects` | lists the projects the key can see | no |
 | `skycloak_get_project` | returns a project's sign-in address and token issuer | no |
-| `skycloak_create_project` | creates a project from a name and a region (`us` or `eu`, which cannot change later) | yes |
+| `skycloak_list_regions` | lists the regions a project can be created in, each with its name and the country its data is kept in | no |
+| `skycloak_create_project` | creates a project from a name and a region code from `skycloak_list_regions` (which cannot change later) | yes |
 | `skycloak_list_project_apps` | lists a project's apps | no |
 | `skycloak_create_app` | adds an app from a name, a type (`confidential` or `public`) and redirect URIs (and optionally post-logout redirect URIs), and prints a connection template with the issuer, client ID and redirect URIs; a confidential app's client secret is shown once | yes |
 | `skycloak_update_app` | changes an app's redirect URIs, post-logout redirect URIs or both; a list left out stays as it is | yes |

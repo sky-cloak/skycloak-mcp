@@ -11,14 +11,11 @@ import (
 	"github.com/sky-cloak/skycloak-mcp/internal/platform"
 )
 
-// projectRegions are the regions a project can be created in.
-var projectRegions = []string{"us", "eu"}
-
 func registerPlatformProjects(s *mcp.Server, api PlatformAPI, allowWrites bool) {
 	if allowWrites {
 		addTool(s, &mcp.Tool{
 			Name:        "skycloak_create_project",
-			Description: "Create a project in one region, us or eu. The region cannot be changed later. The project gets its own permanent sign-in address, which is also its token issuer, and a default app. The result includes the address and issuer.",
+			Description: "Create a project in one region, a code from skycloak_list_regions. The region cannot be changed later. The project gets its own permanent sign-in address, which is also its token issuer, and a default app. The result includes the address and issuer.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), Title: "Create project"},
 		}, createProjectHandler(api))
 	}
@@ -32,7 +29,7 @@ func registerPlatformProjects(s *mcp.Server, api PlatformAPI, allowWrites bool) 
 // CreateProjectInput is the input of skycloak_create_project.
 type CreateProjectInput struct {
 	Name   string `json:"name" jsonschema:"the project's name for people, for example Production"`
-	Region string `json:"region" jsonschema:"the region the project's users live in: us or eu. Permanent."`
+	Region string `json:"region" jsonschema:"the region the project's users live in, a code from skycloak_list_regions. Permanent."`
 }
 
 // GetProjectInput is the input of skycloak_get_project.
@@ -47,8 +44,12 @@ func createProjectHandler(api PlatformAPI) mcp.ToolHandlerFor[CreateProjectInput
 			return errResult("name is required."), platform.Project{}, nil
 		}
 		region := strings.ToLower(strings.TrimSpace(in.Region))
-		if !slices.Contains(projectRegions, region) {
-			return errResult(fmt.Sprintf("region must be one of %s, got %q.", strings.Join(projectRegions, ", "), in.Region)), platform.Project{}, nil
+		regions, err := api.ListRegions(ctx)
+		if err != nil {
+			return platformToolError(err), platform.Project{}, nil
+		}
+		if codes := regionCodes(regions); !slices.Contains(codes, region) {
+			return errResult(fmt.Sprintf("region must be one of %s, got %q. skycloak_list_regions shows each with its data country.", strings.Join(codes, ", "), in.Region)), platform.Project{}, nil
 		}
 		p, err := api.CreateProject(ctx, name, region)
 		if err != nil {

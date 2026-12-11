@@ -491,3 +491,27 @@ func appFromAPI(id *platformclient.Id, name string, oauthID *string, clientType 
 	}
 	return out
 }
+
+// Region is one region a project can be created in, as the tools show it.
+type Region struct {
+	Code        string `json:"code" jsonschema:"the region code to give skycloak_create_project, and the second label of a project's sign-in address"`
+	Name        string `json:"name" jsonschema:"the region's name for people"`
+	DataCountry string `json:"data_country" jsonschema:"the country the region's data is kept in"`
+}
+
+// ListRegions returns the regions a project can be created in, in the order
+// the API offers them.
+func (c *Client) ListRegions(ctx context.Context) ([]Region, error) {
+	resp, err := c.gen.RegionsListWithResponse(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if resp.JSON200 == nil {
+		return nil, c.statusError(resp.HTTPResponse, resp.Body)
+	}
+	out := make([]Region, 0, len(resp.JSON200.Items))
+	for _, r := range resp.JSON200.Items {
+		out = append(out, Region{Code: string(r.Code), Name: r.Name, DataCountry: r.DataCountry})
+	}
+	return out, nil
+}
