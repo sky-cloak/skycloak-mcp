@@ -149,16 +149,17 @@ func TestSignInCodeFilePaths(t *testing.T) {
 func TestSignInCodeConfidentialAppPointsToTheEnvironmentForItsSecret(t *testing.T) {
 	app := signInApp()
 	app.Type = "confidential"
-	text, err := signInPrompt(t, signInStub(app), map[string]string{"framework": "express", "project_id": signInProject, "app_id": "app-1"})
+	const secretSentinel = "test-only-client-secret-sentinel"
+	api := signInStub(app)
+	api.createdApp = platform.CreatedApp{App: app, ClientSecret: secretSentinel}
+	text, err := signInPrompt(t, api, map[string]string{"framework": "express", "project_id": signInProject, "app_id": "app-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(text, "OIDC_CLIENT_SECRET") || !strings.Contains(text, "confidential") {
 		t.Error("a confidential app should be told where its secret goes")
 	}
-	// The stub app carries no secret, so none may appear: the only way to
-	// the secret is the environment variable the text names.
-	if regexp.MustCompile(`(?i)client_secret\s*[:=]\s*["'][^"']`).MatchString(text) {
+	if strings.Contains(text, secretSentinel) || regexp.MustCompile(`(?i)client_secret\s*[:=]\s*["'][^"']`).MatchString(text) {
 		t.Error("text holds a client secret value")
 	}
 }
@@ -525,6 +526,68 @@ func TestNextTemplateRefusesATransactionCookieAsASession(t *testing.T) {
 		}
 	}
 }
+
+func TestNextTemplateRefusesATokenResponseWithoutAnAccessToken(t *testing.T) {
+	node := nodeWithTypeStripping(t)
+	text, err := signInPrompt(t, signInStub(signInApp()), map[string]string{"framework": "nextjs", "project_id": signInProject, "app_id": "app-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := codeBlocks(t, text)
+	// Run the callback with the filled OIDC module and the standard Response
+	// implementation of the JSON response used by the refusal path.
+	callback := strings.NewReplacer(
+		`import { NextRequest, NextResponse } from "next/server";`, `const NextResponse = Response;`,
+		`from "@/lib/oidc"`, `from "./oidc.mjs"`,
+	).Replace(blocks["app/auth/callback/route.ts"])
+	dir := t.TempDir()
+	for name, code := range map[string]string{"oidc": blocks["lib/oidc.ts"], "callback": callback} {
+		src := filepath.Join(dir, name+".ts")
+		if err := os.WriteFile(src, []byte(code), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stripped, err := exec.Command(node, "-e", stripTypesScript, src).Output()
+		if err != nil {
+			t.Fatalf("%s: strip types: %v", name, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name+".mjs"), stripped, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.CommandContext(t.Context(), node, "--input-type=module", "-e", nextMissingAccessTokenScript)
+	cmd.Dir = dir
+	cmd.Env = []string{}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("run callback: %v\n%s", err, out)
+	}
+}
+
+const nextMissingAccessTokenScript = `
+import assert from "node:assert/strict";
+import { GET } from "./callback.mjs";
+import { config, seal } from "./oidc.mjs";
+
+const discovery = new URL(".well-known/openid-configuration", config.issuer).href;
+const token = new URL("token", config.issuer).href;
+const userinfo = new URL("userinfo", config.issuer).href;
+const calls = [];
+globalThis.fetch = async (url) => {
+  calls.push(url);
+  if (url === discovery) {
+    return Response.json({ issuer: config.issuer, token_endpoint: token, userinfo_endpoint: userinfo });
+  }
+  if (url === token) return Response.json({});
+  assert.fail("unexpected fetch: " + url);
+};
+
+const nextUrl = new URL(config.redirectUri);
+nextUrl.search = "code=x&state=s";
+const tx = seal("oidc_tx", { state: "s", verifier: "v" }, 600);
+const result = await GET({ nextUrl, cookies: new Map([["oidc_tx", { value: tx }]]) });
+assert.equal(result.status, 502);
+assert.deepEqual(await result.json(), { error: "the token response had no access token" });
+assert.deepEqual(calls, [discovery, token]);
+`
 
 // expressStub is the part of express the template uses, over node's http.
 const expressStub = `
