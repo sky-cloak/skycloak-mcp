@@ -23,6 +23,22 @@ const (
 	BearerAuthScopes = "BearerAuth.Scopes"
 )
 
+// Defines values for ApiKeyScopeGroup.
+const (
+	ApiKeyScopeGroupApiKeys       ApiKeyScopeGroup = "api_keys"
+	ApiKeyScopeGroupApps          ApiKeyScopeGroup = "apps"
+	ApiKeyScopeGroupDecisions     ApiKeyScopeGroup = "decisions"
+	ApiKeyScopeGroupOrganizations ApiKeyScopeGroup = "organizations"
+	ApiKeyScopeGroupProjects      ApiKeyScopeGroup = "projects"
+	ApiKeyScopeGroupRoutes        ApiKeyScopeGroup = "routes"
+	ApiKeyScopeGroupRules         ApiKeyScopeGroup = "rules"
+	ApiKeyScopeGroupSdkKeys       ApiKeyScopeGroup = "sdk_keys"
+	ApiKeyScopeGroupSettings      ApiKeyScopeGroup = "settings"
+	ApiKeyScopeGroupSigningKeys   ApiKeyScopeGroup = "signing_keys"
+	ApiKeyScopeGroupUsers         ApiKeyScopeGroup = "users"
+	ApiKeyScopeGroupWorkspaces    ApiKeyScopeGroup = "workspaces"
+)
+
 // Defines values for AppProtocol.
 const (
 	AppProtocolOidc AppProtocol = "oidc"
@@ -180,6 +196,33 @@ const (
 	SamlProfileFieldId            SamlProfileField = "id"
 )
 
+// Defines values for Scope.
+const (
+	ScopeApiKeysWrite       Scope = "api_keys:write"
+	ScopeAppsRead           Scope = "apps:read"
+	ScopeAppsWrite          Scope = "apps:write"
+	ScopeDecisionsRead      Scope = "decisions:read"
+	ScopeDecisionsWrite     Scope = "decisions:write"
+	ScopeOrganizationsRead  Scope = "organizations:read"
+	ScopeOrganizationsWrite Scope = "organizations:write"
+	ScopeProjectsDelete     Scope = "projects:delete"
+	ScopeProjectsRead       Scope = "projects:read"
+	ScopeProjectsWrite      Scope = "projects:write"
+	ScopeRoutesRead         Scope = "routes:read"
+	ScopeRoutesWrite        Scope = "routes:write"
+	ScopeRulesRead          Scope = "rules:read"
+	ScopeRulesWrite         Scope = "rules:write"
+	ScopeSdkKeysRead        Scope = "sdk_keys:read"
+	ScopeSdkKeysWrite       Scope = "sdk_keys:write"
+	ScopeSettingsRead       Scope = "settings:read"
+	ScopeSettingsWrite      Scope = "settings:write"
+	ScopeSigningKeysRotate  Scope = "signing_keys:rotate"
+	ScopeUsersRead          Scope = "users:read"
+	ScopeUsersWrite         Scope = "users:write"
+	ScopeWorkspacesRead     Scope = "workspaces:read"
+	ScopeWorkspacesWrite    Scope = "workspaces:write"
+)
+
 // Defines values for SuggestedLogoType.
 const (
 	SuggestedLogoTypeImagejpeg   SuggestedLogoType = "image/jpeg"
@@ -222,6 +265,101 @@ type AcrNames struct {
 
 	// Password The level reached by a single step, such as a password. `password` by default.
 	Password string `json:"password"`
+}
+
+// ApiKey An API key a workspace uses to call this API. Its secret is shown only once.
+type ApiKey struct {
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+
+	// ExpiresAt When the key stops working; absent when it never expires.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	Id        *Id        `json:"id,omitempty"`
+
+	// LastUsedAt When the key last called the API; absent if it never has.
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+
+	// Name What the key is for, as the console shows it.
+	Name string `json:"name"`
+
+	// Prefix The first characters of the secret, to tell keys apart.
+	Prefix *string `json:"prefix,omitempty"`
+
+	// ProjectId The one project the key may act on; absent when it covers the whole workspace.
+	ProjectId *Id `json:"projectId,omitempty"`
+
+	// Scopes What the key may do. Left out when creating a key, it is every read scope; answers always carry it.
+	Scopes      *[]Scope `json:"scopes,omitempty"`
+	WorkspaceId *Id      `json:"workspaceId,omitempty"`
+}
+
+// ApiKeyScope One scope a key may hold, as the console offers it when a key is created.
+type ApiKeyScope struct {
+	// Description What the scope lets a key do, in one sentence.
+	Description string `json:"description"`
+
+	// Group The group the scope belongs to; every scope belongs to exactly one.
+	Group ApiKeyScopeGroup `json:"group"`
+
+	// OwnerOnly Whether only an Owner grants it, when creating a key; no default or write scope holds it.
+	OwnerOnly bool `json:"ownerOnly"`
+
+	// Scope What an API key may do. A write scope never includes `projects:delete`, `signing_keys:rotate` or `api_keys:write`.
+	Scope Scope `json:"scope"`
+}
+
+// ApiKeyScopeGroup The resource a scope belongs to: the read and write scope of one kind of resource sit together.
+type ApiKeyScopeGroup string
+
+// ApiKeyScopeList Every scope an API key may hold, and the templates that fill them.
+type ApiKeyScopeList struct {
+	// Items The scopes, in the order of the Scope enum.
+	Items []ApiKeyScope `json:"items"`
+
+	// Templates The templates, in the order to offer them.
+	Templates []ApiKeyTemplate `json:"templates"`
+}
+
+// ApiKeyTemplate A named set of scopes that fills a key's scopes when the key is created. A key stores the plain list it got; a template added or changed later does not reach keys made from it, and none holds an Owner-only scope.
+type ApiKeyTemplate struct {
+	// Description What a key made from it is for, in one sentence.
+	Description string `json:"description"`
+
+	// Id Names the template, stable across releases.
+	Id string `json:"id"`
+
+	// Name What a person reads.
+	Name string `json:"name"`
+
+	// Scopes The scopes the template fills, in the order of the Scope enum.
+	Scopes []Scope `json:"scopes"`
+}
+
+// ApiKeyWithSecret An API key with its secret, answered only when the key is created or rotated.
+type ApiKeyWithSecret struct {
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+
+	// ExpiresAt When the key stops working; absent when it never expires.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	Id        *Id        `json:"id,omitempty"`
+
+	// LastUsedAt When the key last called the API; absent if it never has.
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+
+	// Name What the key is for, as the console shows it.
+	Name string `json:"name"`
+
+	// Prefix The first characters of the secret, to tell keys apart.
+	Prefix *string `json:"prefix,omitempty"`
+
+	// ProjectId The one project the key may act on; absent when it covers the whole workspace.
+	ProjectId *Id `json:"projectId,omitempty"`
+
+	// Scopes What the key may do. Left out when creating a key, it is every read scope; answers always carry it.
+	Scopes *[]Scope `json:"scopes,omitempty"`
+
+	// Secret The secret, sent as a bearer token. It is never shown again.
+	Secret      *string `json:"secret,omitempty"`
+	WorkspaceId *Id     `json:"workspaceId,omitempty"`
 }
 
 // App An OIDC and OAuth 2.1 application registered in a project, or a SAML 2.0 service provider.
@@ -1156,6 +1294,9 @@ type SamlFieldAttributeMergePatchUpdateReplaceOnly struct {
 // SamlProfileField The profile fields a SAML attribute can be filled from.
 type SamlProfileField string
 
+// Scope What an API key may do. A write scope never includes `projects:delete`, `signing_keys:rotate` or `api_keys:write`.
+type Scope string
+
 // Settings How a project's users sign in and sign up, and how long their tokens and sessions live. At
 // least one way to sign in stays on. A project that never set the lifetimes gets the defaults
 // each one names. A new lifetime applies to the next token or session the project issues, never
@@ -1432,6 +1573,9 @@ type BrokerProvidersListParams struct {
 	// Cursor The `nextCursor` of the previous page; absent for the first page.
 	Cursor *PageParametersCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
+
+// ApiKeysCreateJSONRequestBody defines body for ApiKeysCreate for application/json ContentType.
+type ApiKeysCreateJSONRequestBody = ApiKey
 
 // ProjectsCreateJSONRequestBody defines body for ProjectsCreate for application/json ContentType.
 type ProjectsCreateJSONRequestBody = Project
@@ -1731,6 +1875,14 @@ type ClientInterface interface {
 	// WorkspacesList request
 	WorkspacesList(ctx context.Context, params *WorkspacesListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ApiKeyScopesList request
+	ApiKeyScopesList(ctx context.Context, workspaceId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ApiKeysCreateWithBody request with any body
+	ApiKeysCreateWithBody(ctx context.Context, workspaceId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ApiKeysCreate(ctx context.Context, workspaceId Id, body ApiKeysCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ProjectsList request
 	ProjectsList(ctx context.Context, workspaceId Id, params *ProjectsListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1881,6 +2033,42 @@ type ClientInterface interface {
 
 func (c *Client) WorkspacesList(ctx context.Context, params *WorkspacesListParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewWorkspacesListRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ApiKeyScopesList(ctx context.Context, workspaceId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewApiKeyScopesListRequest(c.Server, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ApiKeysCreateWithBody(ctx context.Context, workspaceId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewApiKeysCreateRequestWithBody(c.Server, workspaceId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ApiKeysCreate(ctx context.Context, workspaceId Id, body ApiKeysCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewApiKeysCreateRequest(c.Server, workspaceId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2588,6 +2776,87 @@ func NewWorkspacesListRequest(server string, params *WorkspacesListParams) (*htt
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewApiKeyScopesListRequest generates requests for ApiKeyScopesList
+func NewApiKeyScopesListRequest(server string, workspaceId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/api-key-scopes", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewApiKeysCreateRequest calls the generic ApiKeysCreate builder with application/json body
+func NewApiKeysCreateRequest(server string, workspaceId Id, body ApiKeysCreateJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewApiKeysCreateRequestWithBody(server, workspaceId, "application/json", bodyReader)
+}
+
+// NewApiKeysCreateRequestWithBody generates requests for ApiKeysCreate with any type of body
+func NewApiKeysCreateRequestWithBody(server string, workspaceId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/api-keys", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -4635,6 +4904,14 @@ type ClientWithResponsesInterface interface {
 	// WorkspacesListWithResponse request
 	WorkspacesListWithResponse(ctx context.Context, params *WorkspacesListParams, reqEditors ...RequestEditorFn) (*WorkspacesListResponse, error)
 
+	// ApiKeyScopesListWithResponse request
+	ApiKeyScopesListWithResponse(ctx context.Context, workspaceId Id, reqEditors ...RequestEditorFn) (*ApiKeyScopesListResponse, error)
+
+	// ApiKeysCreateWithBodyWithResponse request with any body
+	ApiKeysCreateWithBodyWithResponse(ctx context.Context, workspaceId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ApiKeysCreateResponse, error)
+
+	ApiKeysCreateWithResponse(ctx context.Context, workspaceId Id, body ApiKeysCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*ApiKeysCreateResponse, error)
+
 	// ProjectsListWithResponse request
 	ProjectsListWithResponse(ctx context.Context, workspaceId Id, params *ProjectsListParams, reqEditors ...RequestEditorFn) (*ProjectsListResponse, error)
 
@@ -4804,6 +5081,60 @@ func (r WorkspacesListResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r WorkspacesListResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ApiKeyScopesListResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *ApiKeyScopeList
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ApiKeyScopesListResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ApiKeyScopesListResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ApiKeysCreateResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON201                   *ApiKeyWithSecret
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ApiKeysCreateResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ApiKeysCreateResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -5946,6 +6277,32 @@ func (c *ClientWithResponses) WorkspacesListWithResponse(ctx context.Context, pa
 	return ParseWorkspacesListResponse(rsp)
 }
 
+// ApiKeyScopesListWithResponse request returning *ApiKeyScopesListResponse
+func (c *ClientWithResponses) ApiKeyScopesListWithResponse(ctx context.Context, workspaceId Id, reqEditors ...RequestEditorFn) (*ApiKeyScopesListResponse, error) {
+	rsp, err := c.ApiKeyScopesList(ctx, workspaceId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseApiKeyScopesListResponse(rsp)
+}
+
+// ApiKeysCreateWithBodyWithResponse request with arbitrary body returning *ApiKeysCreateResponse
+func (c *ClientWithResponses) ApiKeysCreateWithBodyWithResponse(ctx context.Context, workspaceId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ApiKeysCreateResponse, error) {
+	rsp, err := c.ApiKeysCreateWithBody(ctx, workspaceId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseApiKeysCreateResponse(rsp)
+}
+
+func (c *ClientWithResponses) ApiKeysCreateWithResponse(ctx context.Context, workspaceId Id, body ApiKeysCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*ApiKeysCreateResponse, error) {
+	rsp, err := c.ApiKeysCreate(ctx, workspaceId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseApiKeysCreateResponse(rsp)
+}
+
 // ProjectsListWithResponse request returning *ProjectsListResponse
 func (c *ClientWithResponses) ProjectsListWithResponse(ctx context.Context, workspaceId Id, params *ProjectsListParams, reqEditors ...RequestEditorFn) (*ProjectsListResponse, error) {
 	rsp, err := c.ProjectsList(ctx, workspaceId, params, reqEditors...)
@@ -6431,6 +6788,128 @@ func ParseWorkspacesListResponse(rsp *http.Response) (*WorkspacesListResponse, e
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseApiKeyScopesListResponse parses an HTTP response from a ApiKeyScopesListWithResponse call
+func ParseApiKeyScopesListResponse(rsp *http.Response) (*ApiKeyScopesListResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ApiKeyScopesListResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ApiKeyScopeList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseApiKeysCreateResponse parses an HTTP response from a ApiKeysCreateWithResponse call
+func ParseApiKeysCreateResponse(rsp *http.Response) (*ApiKeysCreateResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ApiKeysCreateResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest ApiKeyWithSecret
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest Error

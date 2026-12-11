@@ -273,6 +273,8 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_set_broker_setting` | turns the broker on or off; the Google button shows either way | yes |
 | `skycloak_get_link_options` | reads whether the project's sign-in page shows its Forgot password link and its passkey recovery link; both are on by default | no |
 | `skycloak_set_link_options` | shows or hides either link; one left out keeps its value. A hidden link still works at its address, so this is not a security setting | yes |
+| `skycloak_list_api_key_templates` | lists the templates an API key can be made from (Read only, Full access and others), each with the scopes it gives, as the Platform API answers them; only an Owner can read it, so an API key gets a 403 | no |
+| `skycloak_create_api_key` | makes an API key from a name and either a template or a list of scopes, not both; a template needs the Owner-only template list, so with an API key give scopes; the key keeps a plain scope list, its secret is returned once, and `projects:delete`, `signing_keys:rotate` and `api_keys:write` only an Owner grants | yes |
 | `skycloak_get_look` | reads the live look of the project's hosted sign-in page and emails: colors, font, layout, corners, product name, links and logo | no |
 | `skycloak_get_look_background_image` | reads the draft's background image: type, size and dimensions | no |
 | `skycloak_get_look_draft` | reads the look draft, how many fields differ from the live look, its light and dark colors and how well they read | no |
