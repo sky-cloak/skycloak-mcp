@@ -41,3 +41,7 @@ ProjectBranding_uploadFavicon
 ProjectBranding_uploadFaviconDark
 ProjectBranding_deleteFavicon
 ProjectBranding_deleteFaviconDark
+UserSessions_list
+UserSessions_end
+ProjectSessions_list
+Users_signOutEverywhere

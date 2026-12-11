@@ -1098,6 +1098,74 @@ type ProjectPage struct {
 	NextCursor *string `json:"nextCursor,omitempty"`
 }
 
+// ProjectSession A live session in the project-wide list: the session and the user who holds it.
+type ProjectSession struct {
+	// Browser The browser, parsed from the user agent, or `unknown`.
+	Browser string `json:"browser"`
+
+	// City The city the address is in, or `unknown`.
+	City string `json:"city"`
+
+	// Country The country the address is in, as a two-letter code, or `unknown`.
+	Country string `json:"country"`
+
+	// CreatedAt When the user signed in, which began the session.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Current True for the user's most recently active session.
+	Current bool `json:"current"`
+
+	// Device The kind of device: `Desktop`, `Mobile` or `Tablet`, or `unknown`.
+	Device string `json:"device"`
+
+	// Email The email address of the user the session belongs to, absent for a user without one.
+	Email *string `json:"email,omitempty"`
+
+	// Id A resource's identifier, assigned by the platform.
+	Id Id `json:"id"`
+
+	// IpAddress The address the user signed in from. Present only for a caller that may manage the project's
+	// users, and absent for a session that began before addresses were kept and once the
+	// retention window after the session ended has passed.
+	IpAddress *string `json:"ipAddress,omitempty"`
+
+	// LastActiveAt When the session was last used, to the minute.
+	LastActiveAt time.Time `json:"lastActiveAt"`
+
+	// OauthIds The apps, by OAuth ID, that hold refresh tokens in the session.
+	OauthIds []string `json:"oauthIds"`
+
+	// Os The operating system, parsed from the user agent, or `unknown`.
+	Os string `json:"os"`
+
+	// SignInMethod How the user signed in: `password`, `passkey`, `federated` or `recovery_code`, or `unknown`.
+	SignInMethod string `json:"signInMethod"`
+
+	// Subdivision The state or province the address is in, or `unknown`.
+	Subdivision string `json:"subdivision"`
+
+	// UserId A resource's identifier, assigned by the platform.
+	UserId Id `json:"userId"`
+}
+
+// ProjectSessionPage A page of a project's live sessions.
+type ProjectSessionPage struct {
+	// Items The sessions on this page, most recently active first.
+	Items []ProjectSession `json:"items"`
+
+	// NextCursor Set when more sessions follow; absent on the last page.
+	NextCursor *string `json:"nextCursor,omitempty"`
+
+	// People How many different users hold the sessions that match the filters and search.
+	People int32 `json:"people"`
+
+	// Regions The countries the project's live sessions are from, whatever the filters, as two-letter codes in lower case or `unknown`.
+	Regions []string `json:"regions"`
+
+	// Total How many live sessions match the filters and search, on every page together.
+	Total int32 `json:"total"`
+}
+
 // ProjectState Whether a project serves sign-in.
 type ProjectState string
 
@@ -1354,6 +1422,56 @@ type SuggestedPart string
 // TwoStep Whether users sign in with a second factor.
 type TwoStep string
 
+// UserSession One live sign-in session of a user. It never carries a token or a cookie.
+type UserSession struct {
+	// Browser The browser, parsed from the user agent, or `unknown`.
+	Browser string `json:"browser"`
+
+	// City The city the address is in, or `unknown`.
+	City string `json:"city"`
+
+	// Country The country the address is in, as a two-letter code, or `unknown`.
+	Country string `json:"country"`
+
+	// CreatedAt When the user signed in, which began the session.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Current True for the user's most recently active session.
+	Current bool `json:"current"`
+
+	// Device The kind of device: `Desktop`, `Mobile` or `Tablet`, or `unknown`.
+	Device string `json:"device"`
+
+	// Id A resource's identifier, assigned by the platform.
+	Id Id `json:"id"`
+
+	// IpAddress The address the user signed in from. Present only for a caller that may manage the project's
+	// users, and absent for a session that began before addresses were kept and once the
+	// retention window after the session ended has passed.
+	IpAddress *string `json:"ipAddress,omitempty"`
+
+	// LastActiveAt When the session was last used, to the minute.
+	LastActiveAt time.Time `json:"lastActiveAt"`
+
+	// OauthIds The apps, by OAuth ID, that hold refresh tokens in the session.
+	OauthIds []string `json:"oauthIds"`
+
+	// Os The operating system, parsed from the user agent, or `unknown`.
+	Os string `json:"os"`
+
+	// SignInMethod How the user signed in: `password`, `passkey`, `federated` or `recovery_code`, or `unknown`.
+	SignInMethod string `json:"signInMethod"`
+
+	// Subdivision The state or province the address is in, or `unknown`.
+	Subdivision string `json:"subdivision"`
+}
+
+// UserSessionList A user's live sessions.
+type UserSessionList struct {
+	// Items The sessions that have not ended or been revoked, most recently active first.
+	Items []UserSession `json:"items"`
+}
+
 // Workspace A customer workspace: the company that signs up. It owns its API keys and its projects, and
 // holds no end-user data.
 type Workspace struct {
@@ -1426,6 +1544,24 @@ type AppsListParams struct {
 
 // BrokerProvidersListParams defines parameters for BrokerProvidersList.
 type BrokerProvidersListParams struct {
+	// Limit The most items to return.
+	Limit *PageParametersLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `nextCursor` of the previous page; absent for the first page.
+	Cursor *PageParametersCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ProjectSessionsListParams defines parameters for ProjectSessionsList.
+type ProjectSessionsListParams struct {
+	// SignInMethod Only the sessions that began with this sign-in method: `password`, `passkey`, `federated`, `recovery_code` or `unknown`.
+	SignInMethod *string `form:"signInMethod,omitempty" json:"signInMethod,omitempty"`
+
+	// Region Only the sessions from this country, as a two-letter code, or `unknown` for those with none found.
+	Region *string `form:"region,omitempty" json:"region,omitempty"`
+
+	// Query Only the sessions of users whose email address contains this, regardless of case.
+	Query *string `form:"query,omitempty" json:"query,omitempty"`
+
 	// Limit The most items to return.
 	Limit *PageParametersLimit `form:"limit,omitempty" json:"limit,omitempty"`
 
@@ -1870,6 +2006,9 @@ type ClientInterface interface {
 
 	ProjectBrokerSettingSet(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrokerSettingSetJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ProjectSessionsList request
+	ProjectSessionsList(ctx context.Context, workspaceId Id, projectId Id, params *ProjectSessionsListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ProjectSettingsRead request
 	ProjectSettingsRead(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1877,6 +2016,15 @@ type ClientInterface interface {
 	ProjectSettingsUpdateWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	ProjectSettingsUpdate(ctx context.Context, workspaceId Id, projectId Id, body ProjectSettingsUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UserSessionsList request
+	UserSessionsList(ctx context.Context, workspaceId Id, projectId Id, userId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UserSessionsEnd request
+	UserSessionsEnd(ctx context.Context, workspaceId Id, projectId Id, userId Id, sessionId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UsersSignOutEverywhere request
+	UsersSignOutEverywhere(ctx context.Context, workspaceId Id, projectId Id, userId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 func (c *Client) WorkspacesList(ctx context.Context, params *WorkspacesListParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -2491,6 +2639,18 @@ func (c *Client) ProjectBrokerSettingSet(ctx context.Context, workspaceId Id, pr
 	return c.Client.Do(req)
 }
 
+func (c *Client) ProjectSessionsList(ctx context.Context, workspaceId Id, projectId Id, params *ProjectSessionsListParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectSessionsListRequest(c.Server, workspaceId, projectId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ProjectSettingsRead(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewProjectSettingsReadRequest(c.Server, workspaceId, projectId)
 	if err != nil {
@@ -2517,6 +2677,42 @@ func (c *Client) ProjectSettingsUpdateWithBody(ctx context.Context, workspaceId 
 
 func (c *Client) ProjectSettingsUpdate(ctx context.Context, workspaceId Id, projectId Id, body ProjectSettingsUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewProjectSettingsUpdateRequest(c.Server, workspaceId, projectId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UserSessionsList(ctx context.Context, workspaceId Id, projectId Id, userId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUserSessionsListRequest(c.Server, workspaceId, projectId, userId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UserSessionsEnd(ctx context.Context, workspaceId Id, projectId Id, userId Id, sessionId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUserSessionsEndRequest(c.Server, workspaceId, projectId, userId, sessionId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UsersSignOutEverywhere(ctx context.Context, workspaceId Id, projectId Id, userId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUsersSignOutEverywhereRequest(c.Server, workspaceId, projectId, userId)
 	if err != nil {
 		return nil, err
 	}
@@ -4494,6 +4690,133 @@ func NewProjectBrokerSettingSetRequestWithBody(server string, workspaceId Id, pr
 	return req, nil
 }
 
+// NewProjectSessionsListRequest generates requests for ProjectSessionsList
+func NewProjectSessionsListRequest(server string, workspaceId Id, projectId Id, params *ProjectSessionsListParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/sessions", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.SignInMethod != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "signInMethod", runtime.ParamLocationQuery, *params.SignInMethod); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Region != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "region", runtime.ParamLocationQuery, *params.Region); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Query != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "query", runtime.ParamLocationQuery, *params.Query); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", false, "limit", runtime.ParamLocationQuery, *params.Limit); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", false, "cursor", runtime.ParamLocationQuery, *params.Cursor); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewProjectSettingsReadRequest generates requests for ProjectSettingsRead
 func NewProjectSettingsReadRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
 	var err error
@@ -4585,6 +4908,157 @@ func NewProjectSettingsUpdateRequestWithBody(server string, workspaceId Id, proj
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewUserSessionsListRequest generates requests for UserSessionsList
+func NewUserSessionsListRequest(server string, workspaceId Id, projectId Id, userId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithLocation("simple", false, "userId", runtime.ParamLocationPath, userId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/users/%s/sessions", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUserSessionsEndRequest generates requests for UserSessionsEnd
+func NewUserSessionsEndRequest(server string, workspaceId Id, projectId Id, userId Id, sessionId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithLocation("simple", false, "userId", runtime.ParamLocationPath, userId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithLocation("simple", false, "sessionId", runtime.ParamLocationPath, sessionId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/users/%s/sessions/%s", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUsersSignOutEverywhereRequest generates requests for UsersSignOutEverywhere
+func NewUsersSignOutEverywhereRequest(server string, workspaceId Id, projectId Id, userId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithLocation("simple", false, "userId", runtime.ParamLocationPath, userId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/users/%s/sign-out", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -4774,6 +5248,9 @@ type ClientWithResponsesInterface interface {
 
 	ProjectBrokerSettingSetWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrokerSettingSetJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrokerSettingSetResponse, error)
 
+	// ProjectSessionsListWithResponse request
+	ProjectSessionsListWithResponse(ctx context.Context, workspaceId Id, projectId Id, params *ProjectSessionsListParams, reqEditors ...RequestEditorFn) (*ProjectSessionsListResponse, error)
+
 	// ProjectSettingsReadWithResponse request
 	ProjectSettingsReadWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectSettingsReadResponse, error)
 
@@ -4781,6 +5258,15 @@ type ClientWithResponsesInterface interface {
 	ProjectSettingsUpdateWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectSettingsUpdateResponse, error)
 
 	ProjectSettingsUpdateWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectSettingsUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectSettingsUpdateResponse, error)
+
+	// UserSessionsListWithResponse request
+	UserSessionsListWithResponse(ctx context.Context, workspaceId Id, projectId Id, userId Id, reqEditors ...RequestEditorFn) (*UserSessionsListResponse, error)
+
+	// UserSessionsEndWithResponse request
+	UserSessionsEndWithResponse(ctx context.Context, workspaceId Id, projectId Id, userId Id, sessionId Id, reqEditors ...RequestEditorFn) (*UserSessionsEndResponse, error)
+
+	// UsersSignOutEverywhereWithResponse request
+	UsersSignOutEverywhereWithResponse(ctx context.Context, workspaceId Id, projectId Id, userId Id, reqEditors ...RequestEditorFn) (*UsersSignOutEverywhereResponse, error)
 }
 
 type WorkspacesListResponse struct {
@@ -5883,6 +6369,33 @@ func (r ProjectBrokerSettingSetResponse) StatusCode() int {
 	return 0
 }
 
+type ProjectSessionsListResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *ProjectSessionPage
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectSessionsListResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectSessionsListResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ProjectSettingsReadResponse struct {
 	Body                      []byte
 	HTTPResponse              *http.Response
@@ -5931,6 +6444,85 @@ func (r ProjectSettingsUpdateResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r ProjectSettingsUpdateResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UserSessionsListResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *UserSessionList
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r UserSessionsListResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UserSessionsListResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UserSessionsEndResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r UserSessionsEndResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UserSessionsEndResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UsersSignOutEverywhereResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r UsersSignOutEverywhereResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UsersSignOutEverywhereResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -6385,6 +6977,15 @@ func (c *ClientWithResponses) ProjectBrokerSettingSetWithResponse(ctx context.Co
 	return ParseProjectBrokerSettingSetResponse(rsp)
 }
 
+// ProjectSessionsListWithResponse request returning *ProjectSessionsListResponse
+func (c *ClientWithResponses) ProjectSessionsListWithResponse(ctx context.Context, workspaceId Id, projectId Id, params *ProjectSessionsListParams, reqEditors ...RequestEditorFn) (*ProjectSessionsListResponse, error) {
+	rsp, err := c.ProjectSessionsList(ctx, workspaceId, projectId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectSessionsListResponse(rsp)
+}
+
 // ProjectSettingsReadWithResponse request returning *ProjectSettingsReadResponse
 func (c *ClientWithResponses) ProjectSettingsReadWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectSettingsReadResponse, error) {
 	rsp, err := c.ProjectSettingsRead(ctx, workspaceId, projectId, reqEditors...)
@@ -6409,6 +7010,33 @@ func (c *ClientWithResponses) ProjectSettingsUpdateWithResponse(ctx context.Cont
 		return nil, err
 	}
 	return ParseProjectSettingsUpdateResponse(rsp)
+}
+
+// UserSessionsListWithResponse request returning *UserSessionsListResponse
+func (c *ClientWithResponses) UserSessionsListWithResponse(ctx context.Context, workspaceId Id, projectId Id, userId Id, reqEditors ...RequestEditorFn) (*UserSessionsListResponse, error) {
+	rsp, err := c.UserSessionsList(ctx, workspaceId, projectId, userId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUserSessionsListResponse(rsp)
+}
+
+// UserSessionsEndWithResponse request returning *UserSessionsEndResponse
+func (c *ClientWithResponses) UserSessionsEndWithResponse(ctx context.Context, workspaceId Id, projectId Id, userId Id, sessionId Id, reqEditors ...RequestEditorFn) (*UserSessionsEndResponse, error) {
+	rsp, err := c.UserSessionsEnd(ctx, workspaceId, projectId, userId, sessionId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUserSessionsEndResponse(rsp)
+}
+
+// UsersSignOutEverywhereWithResponse request returning *UsersSignOutEverywhereResponse
+func (c *ClientWithResponses) UsersSignOutEverywhereWithResponse(ctx context.Context, workspaceId Id, projectId Id, userId Id, reqEditors ...RequestEditorFn) (*UsersSignOutEverywhereResponse, error) {
+	rsp, err := c.UsersSignOutEverywhere(ctx, workspaceId, projectId, userId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUsersSignOutEverywhereResponse(rsp)
 }
 
 // ParseWorkspacesListResponse parses an HTTP response from a WorkspacesListWithResponse call
@@ -8991,6 +9619,67 @@ func ParseProjectBrokerSettingSetResponse(rsp *http.Response) (*ProjectBrokerSet
 	return response, nil
 }
 
+// ParseProjectSessionsListResponse parses an HTTP response from a ProjectSessionsListWithResponse call
+func ParseProjectSessionsListResponse(rsp *http.Response) (*ProjectSessionsListResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectSessionsListResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProjectSessionPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseProjectSettingsReadResponse parses an HTTP response from a ProjectSettingsReadWithResponse call
 func ParseProjectSettingsReadResponse(rsp *http.Response) (*ProjectSettingsReadResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -9073,6 +9762,175 @@ func ParseProjectSettingsUpdateResponse(rsp *http.Response) (*ProjectSettingsUpd
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUserSessionsListResponse parses an HTTP response from a UserSessionsListWithResponse call
+func ParseUserSessionsListResponse(rsp *http.Response) (*UserSessionsListResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UserSessionsListResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UserSessionList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUserSessionsEndResponse parses an HTTP response from a UserSessionsEndWithResponse call
+func ParseUserSessionsEndResponse(rsp *http.Response) (*UserSessionsEndResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UserSessionsEndResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUsersSignOutEverywhereResponse parses an HTTP response from a UsersSignOutEverywhereWithResponse call
+func ParseUsersSignOutEverywhereResponse(rsp *http.Response) (*UsersSignOutEverywhereResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UsersSignOutEverywhereResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
