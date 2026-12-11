@@ -132,6 +132,7 @@ var (
 	enumEndpointLimitScope  = apiEnum{schema: "EndpointRateLimitScope", values: []string{"per_ip", "shared"}}
 	enumWAFPathMatchType    = apiEnum{schema: "WAFPathMatchType", values: []string{"prefix", "pattern"}}
 	enumWAFExclusionTarget  = apiEnum{schema: "WAFExclusionTarget", values: []string{"ARGS", "ARGS_GET", "ARGS_POST", "REQUEST_COOKIES", "REQUEST_COOKIES_NAMES", "REQUEST_HEADERS"}}
+	enumUpgradePathTiming   = apiEnum{schema: "ClusterUpgradePathTiming", values: []string{"now", "maintenance_window"}, closed: true}
 
 	enumProviderID = apiEnum{schema: "SkycloakProviderId", values: []string{
 		"oidc", "saml", "keycloak-oidc", "google", "github", "microsoft", "facebook",
@@ -167,6 +168,7 @@ func (p enumParam) key() string { return p.tool + "." + p.field }
 // missing from it.
 var enumParams = []enumParam{
 	{"skycloak_get_logs", "level", enumLogLevel},
+	{"skycloak_start_cluster_upgrade_path", "timing", enumUpgradePathTiming},
 	{"skycloak_query_events", "category", enumEventCategory},
 	{"skycloak_query_events", "types", enumUserEventType},
 	{"skycloak_query_events", "operation_types", enumAdminOperationType},
