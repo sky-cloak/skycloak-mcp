@@ -273,6 +273,10 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_set_broker_setting` | turns the broker on or off; the Google button shows either way | yes |
 | `skycloak_get_link_options` | reads whether the project's sign-in page shows its Forgot password link and its passkey recovery link; both are on by default | no |
 | `skycloak_set_link_options` | shows or hides either link; one left out keeps its value. A hidden link still works at its address, so this is not a security setting | yes |
+| `skycloak_list_user_sessions` | lists a user's live sessions: device, browser, operating system, sign-in address (when the caller may manage the project's users), city and country, sign-in method, start and last active times, the apps in it, and a marker on the most recently active one; no token is returned | no |
+| `skycloak_list_project_sessions` | lists a page of a project's live sessions with the total, the number of people and the countries; filters by sign-in method, country and part of an email address | no |
+| `skycloak_end_user_session` | ends one session of a user and its refresh tokens at once; needs `confirm=true` | yes |
+| `skycloak_sign_out_user_everywhere` | ends every session and token of a user, who can sign in again; needs `confirm=true` | yes |
 | `skycloak_get_look` | reads the live look of the project's hosted sign-in page and emails: colors, font, layout, corners, product name, links and logo | no |
 | `skycloak_get_look_background_image` | reads the draft's background image: type, size and dimensions | no |
 | `skycloak_get_look_draft` | reads the look draft, how many fields differ from the live look, its light and dark colors and how well they read | no |
