@@ -35,6 +35,11 @@ func (r recAPI) QueryEvents(_ context.Context, _ string, q skycloak.EventQuery) 
 	return nil, nil
 }
 
+func (r recAPI) StartClusterUpgradePath(_ context.Context, _, _, timing string, _ bool) (*skycloak.UpgradePathRun, error) {
+	r.seen["skycloak_start_cluster_upgrade_path.timing"] = timing
+	return &skycloak.UpgradePathRun{ID: "p1"}, nil
+}
+
 func (r recAPI) CreateExport(_ context.Context, _, format string, _ bool, _ string) (*skycloak.Export, error) {
 	r.seen["skycloak_create_export.format"] = format
 	return &skycloak.Export{ID: "e1"}, nil
@@ -212,6 +217,9 @@ var enumProbes = map[string]func(v string) map[string]any{
 	},
 	"skycloak_query_events.order": func(v string) map[string]any {
 		return map[string]any{"cluster_id": "c1", "order": v}
+	},
+	"skycloak_start_cluster_upgrade_path.timing": func(v string) map[string]any {
+		return map[string]any{"cluster_id": "c1", "target_version": "26.0.0", "timing": v}
 	},
 	"skycloak_create_export.format": func(v string) map[string]any {
 		return map[string]any{"cluster_id": "c1", "format": v}
