@@ -27653,6 +27653,27 @@ components:
         secret_access_key: write-only
     RateLimitHeaders:
       type: object
+    LoginProtectionConfig:
+      type: object
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+        form_rpm:
+          type: integer
+          minimum: 1
+          description: Requests per minute per client IP for each of the sign-in, sign-up and reset form posts. Each form counts on its own and the count is shared by all protected realms. Defaults to 20 when omitted.
+        authorization_rpm:
+          type: integer
+          minimum: 1
+          description: Requests per minute per client IP for the authorization endpoint. Defaults to 120 when omitted.
+        excluded_realms:
+          type: array
+          items:
+            type: string
+          description: Realm names that Login protection does not count.
+      description: Per-client-IP limits on the sign-in, sign-up and password reset forms and on the authorization endpoint. Part of Advanced Rate Limiting. It needs the `rate_limiting` plan feature and is enforced only while `rate_limiting.enabled` is true. Off until turned on. Omit the block from a rate limiting update to keep the stored setting.
     RateLimitingConfig:
       type: object
       required:
@@ -27676,6 +27697,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/EndpointRateLimit'
+        trusted_ips_or_cidrs:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          maxItems: 20
+          description: 'IPv4 and IPv6 addresses and CIDRs whose requests skip every rate limit, including the cluster-wide ceiling. Part of Advanced Rate Limiting: it needs the `rate_limiting` plan feature to be set. At most 20 entries. IPv4 CIDRs must be /16 or narrower and IPv6 CIDRs /32 or narrower. A bare address is a single host, and the same host or range may not appear twice. IPv4-mapped IPv6 entries such as `::ffff:192.0.2.1` are rejected; use the IPv4 form. Trusted addresses skip rate limits only; IP access control and geo-blocking still apply. Omit the field to keep the current list; send an empty list to clear it. Send the full list in one call.'
+        login_protection:
+          $ref: '#/components/schemas/LoginProtectionConfig'
     Realm:
       type: object
       required:
@@ -28716,6 +28747,49 @@ components:
           nullable: true
           description: ISO 3166-1 alpha-2 country code resolved from the client IP.
           example: US
+        client_id:
+          type: string
+          description: OAuth client id of the request, when it carried one. Never a client secret.
+          example: account-console
+        user_agent:
+          type: string
+          description: User-Agent header of the request.
+        referer:
+          type: string
+          description: 'Referer of the request without its query string or fragment: scheme, host and path.'
+          example: https://app.example.com/login
+        origin:
+          type: string
+          description: Origin of the request reduced to scheme and host.
+          example: https://app.example.com
+        forwarded_for:
+          type: string
+          description: X-Forwarded-For chain of IP addresses as the gateway received it.
+          example: 203.0.113.7, 198.51.100.4
+        has_auth_session_id:
+          type: boolean
+          description: Whether the request carried an `AUTH_SESSION_ID` cookie. The cookie value is never stored.
+        has_keycloak_session:
+          type: boolean
+          description: Whether the request carried a `KEYCLOAK_SESSION` cookie. The cookie value is never stored.
+        has_keycloak_identity:
+          type: boolean
+          description: Whether the request carried a `KEYCLOAK_IDENTITY` cookie. The cookie value is never stored.
+        has_kc_restart:
+          type: boolean
+          description: Whether the request carried a `KC_RESTART` cookie. The cookie value is never stored.
+        keycloak_status:
+          type: integer
+          description: HTTP status Keycloak answered with. Omitted when the request did not reach Keycloak, for example when the gateway blocked it.
+          example: 200
+        asn:
+          type: integer
+          description: Autonomous system number of the client IP, from the GeoLite2 ASN database. Omitted when the address is not in the database.
+          example: 64500
+        asn_org:
+          type: string
+          description: Network owner of the autonomous system of the client IP. Omitted when unknown.
+          example: Example Networks
         matched_rules:
           type: array
           items:
@@ -30057,6 +30131,16 @@ components:
           description: Active rule categories. Required when `preset` is `custom`.
         exclusions:
           $ref: '#/components/schemas/WAFExclusions'
+    WAFExclusionTarget:
+      type: string
+      enum:
+        - ARGS
+        - ARGS_GET
+        - ARGS_POST
+        - REQUEST_COOKIES
+        - REQUEST_COOKIES_NAMES
+        - REQUEST_HEADERS
+      description: The part of a request a per-target exclusion applies to.
     WAFExclusions:
       type: object
       properties:
@@ -30067,10 +30151,25 @@ components:
             x-oapi-codegen-extra-tags:
               validate: omitnil,max=500
           description: URL paths exempt from WAF inspection.
+        path_match_type:
+          allOf:
+            - $ref: '#/components/schemas/WAFPathMatchType'
+          description: How `paths` are matched. Defaults to `prefix`. Omit the field to keep the current value.
         rules:
           type: array
           items:
             $ref: '#/components/schemas/WAFRuleExclusion'
+        targets:
+          type: array
+          items:
+            $ref: '#/components/schemas/WAFTargetExclusion'
+          description: Exclusions that remove rule IDs from one named parameter, cookie or header only. Omit the field to keep the current list; send an empty list to clear it.
+    WAFPathMatchType:
+      type: string
+      enum:
+        - prefix
+        - pattern
+      description: How exclusion paths are matched against the request path.
     WAFPreset:
       type: string
       enum:
@@ -30097,6 +30196,45 @@ components:
             x-oapi-codegen-extra-tags:
               validate: omitnil,max=500
           description: Restrict this exclusion to specific URL paths. Applies globally when omitted.
+        match_type:
+          allOf:
+            - $ref: '#/components/schemas/WAFPathMatchType'
+          description: How `paths` are matched. Defaults to `prefix`.
+    WAFTargetExclusion:
+      type: object
+      required:
+        - rule_ids
+        - target
+        - name
+      properties:
+        rule_ids:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          minItems: 1
+          description: Single OWASP CRS rule identifiers (digits only, no ranges) to remove from the named target.
+        target:
+          allOf:
+            - $ref: '#/components/schemas/WAFExclusionTarget'
+          description: The part of the request the rules stop inspecting.
+        name:
+          type: string
+          x-oapi-codegen-extra-tags:
+            validate: omitnil,max=500
+          description: Literal name of the parameter, cookie or header. It is not a pattern.
+        paths:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          description: Restrict this exclusion to specific URL paths. Applies to every path when omitted.
+        match_type:
+          allOf:
+            - $ref: '#/components/schemas/WAFPathMatchType'
+          description: How `paths` are matched. Defaults to `prefix`.
     WebhookAuthorizationHeader:
       type: string
       maxLength: 2048

@@ -26,6 +26,7 @@ func registerObservabilityReadTools(s *mcp.Server, api API) {
 	addTool(s, &mcp.Tool{
 		Name: "skycloak_get_security_logs",
 		Description: "Read one cluster's recent WAF and edge-security log entries: the action taken, attack type, source IP, HTTP method and message for requests the edge inspected or blocked (limit defaults to 50). " +
+			"Entries also carry the request context when recorded: client_id, user_agent, referer (no query), origin, forwarded_for, a has_* flag for each of four session cookies (values are never stored), keycloak_status (absent when the edge blocked the request), and asn with asn_org. " +
 			"Not Keycloak's own server logs; use skycloak_get_logs. Not login or admin events; use skycloak_query_events. For the rules producing these entries, see skycloak_get_cluster_security.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get security logs"},
 	}, getSecurityLogsHandler(api))

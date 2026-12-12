@@ -221,3 +221,197 @@ func TestUpdateClusterSecuritySendsOffAndNoRulesWhenNothingStored(t *testing.T) 
 		t.Fatalf("path_rules = %v, want an empty list", ip["path_rules"])
 	}
 }
+
+func TestLoginProtectionRoundTrip(t *testing.T) {
+	realms := []string{"staging"}
+	in := &ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true, LoginProtection: &LoginProtection{
+		Enabled: true, FormRPM: 30, AuthorizationRPM: 200, ExcludedRealms: &realms,
+	}}}
+	var body apiclient.ClusterSecurityConfig
+	in.applyToAPI(&body, nil)
+
+	raw, err := json.Marshal(body.RateLimiting)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		t.Fatal(err)
+	}
+	lp := sent["login_protection"].(map[string]any)
+	if lp["enabled"] != true || lp["form_rpm"] != float64(30) || lp["authorization_rpm"] != float64(200) {
+		t.Fatalf("login_protection sent as %v", lp)
+	}
+	if r := lp["excluded_realms"].([]any); len(r) != 1 || r[0] != "staging" {
+		t.Fatalf("excluded_realms sent as %v", r)
+	}
+
+	got := securityFromAPI(&body).RateLimiting.LoginProtection
+	if got == nil || !got.Enabled || got.FormRPM != 30 || got.AuthorizationRPM != 200 || len(*got.ExcludedRealms) != 1 {
+		t.Fatalf("login_protection did not round-trip: %+v", got)
+	}
+}
+
+func TestLoginProtectionLeftOutOrDefaultsAreNotSent(t *testing.T) {
+	var body apiclient.ClusterSecurityConfig
+	(&ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true}}).applyToAPI(&body, nil)
+	if body.RateLimiting.LoginProtection != nil {
+		t.Fatal("login_protection was sent although the caller left it out")
+	}
+
+	body = apiclient.ClusterSecurityConfig{}
+	empty := []string{}
+	(&ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true, LoginProtection: &LoginProtection{ExcludedRealms: &empty}}}).applyToAPI(&body, nil)
+	lp := body.RateLimiting.LoginProtection
+	if lp.Enabled || lp.FormRpm != nil || lp.AuthorizationRpm != nil {
+		t.Fatalf("unset limits were sent: %+v", lp)
+	}
+	if lp.ExcludedRealms == nil || len(*lp.ExcludedRealms) != 0 {
+		t.Fatalf("an empty excluded_realms must be sent to clear the list: %v", lp.ExcludedRealms)
+	}
+}
+
+func TestSecurityFromAPIWithoutLoginProtection(t *testing.T) {
+	body := apiclient.ClusterSecurityConfig{RateLimiting: &apiclient.RateLimitingConfig{Enabled: true}}
+	if securityFromAPI(&body).RateLimiting.LoginProtection != nil {
+		t.Fatal("login_protection appeared although the API returned none")
+	}
+}
+
+func TestWAFExclusionsRoundTrip(t *testing.T) {
+	paths := []string{"/realms/*/protocol/openid-connect/auth"}
+	targets := []WAFTargetExclusion{{RuleIDs: []string{"942100", "942540"}, Target: "ARGS_GET", Name: "redirect_uri", Paths: []string{"/auth"}, MatchType: "pattern"}}
+	rules := []WAFRuleExclusion{{RuleIDs: []string{"932160"}, Paths: []string{"/token"}}}
+	in := &ClusterSecurity{WAF: &WAF{Enabled: true, Mode: "block", Preset: "full_crs", ParanoiaLevel: 1, Exclusions: &WAFExclusions{
+		Paths: &paths, PathMatchType: "pattern", Rules: &rules, Targets: &targets,
+	}}}
+	var body apiclient.ClusterSecurityConfig
+	in.applyToAPI(&body, nil)
+
+	raw, err := json.Marshal(body.Waf.Exclusions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent["path_match_type"] != "pattern" {
+		t.Fatalf("path_match_type sent as %v", sent["path_match_type"])
+	}
+	tg := sent["targets"].([]any)[0].(map[string]any)
+	if tg["target"] != "ARGS_GET" || tg["name"] != "redirect_uri" || tg["match_type"] != "pattern" {
+		t.Fatalf("target exclusion sent as %v", tg)
+	}
+	if r := sent["rules"].([]any)[0].(map[string]any); r["match_type"] != nil {
+		t.Fatalf("a rule exclusion that gave no match_type sent %v", r["match_type"])
+	}
+
+	got := securityFromAPI(&body).WAF.Exclusions
+	if got.PathMatchType != "pattern" || (*got.Paths)[0] != paths[0] || len(*got.Rules) != 1 {
+		t.Fatalf("exclusions did not round-trip: %+v", got)
+	}
+	if rt := (*got.Rules)[0]; rt.MatchType != "prefix" || rt.RuleIDs[0] != "932160" {
+		t.Fatalf("rule exclusion = %+v, want the default prefix shown", rt)
+	}
+	if tt := (*got.Targets)[0]; tt.Target != "ARGS_GET" || tt.Name != "redirect_uri" || tt.MatchType != "pattern" || len(tt.RuleIDs) != 2 {
+		t.Fatalf("target exclusion = %+v", tt)
+	}
+}
+
+func TestSecurityFromAPIWAFWithoutExclusionsShowsEmptyLists(t *testing.T) {
+	body := apiclient.ClusterSecurityConfig{Waf: &apiclient.WAFConfig{Enabled: true, Mode: "detect", Preset: "full_crs", ParanoiaLevel: 1}}
+	ex := securityFromAPI(&body).WAF.Exclusions
+	if ex == nil || ex.PathMatchType != "prefix" || ex.Paths == nil || ex.Rules == nil || ex.Targets == nil || len(*ex.Targets) != 0 {
+		t.Fatalf("exclusions = %+v, want empty lists and the default match type", ex)
+	}
+}
+
+func TestUpdateClusterSecurityKeepsStoredWAFExclusionsWhenOmitted(t *testing.T) {
+	const stored = `{"waf":{"enabled":true,"mode":"detect","paranoia_level":1,"preset":"full_crs","exclusions":{"paths":["/a"],"path_match_type":"pattern","rules":[{"rule_ids":["1"]}],"targets":[{"rule_ids":["942100"],"target":"ARGS","name":"q"}]}}}`
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSON(w, http.StatusOK, stored)
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+			t.Error(err)
+		}
+		writeJSON(w, http.StatusOK, stored)
+	}))
+	defer srv.Close()
+	c := newTestClient(srv.URL)
+
+	// No exclusions given: everything stored is kept.
+	if _, err := c.UpdateClusterSecurity(t.Context(), cuid, &ClusterSecurity{WAF: &WAF{Enabled: true, Mode: "block", Preset: "full_crs", ParanoiaLevel: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	ex := sent["waf"].(map[string]any)["exclusions"].(map[string]any)
+	if ex["path_match_type"] != "pattern" || len(ex["targets"].([]any)) != 1 || len(ex["rules"].([]any)) != 1 || len(ex["paths"].([]any)) != 1 {
+		t.Fatalf("stored exclusions were not kept: %v", ex)
+	}
+
+	// Only targets given, and empty: targets are cleared, the rest is kept.
+	none := []WAFTargetExclusion{}
+	if _, err := c.UpdateClusterSecurity(t.Context(), cuid, &ClusterSecurity{WAF: &WAF{Enabled: true, Mode: "block", Preset: "full_crs", ParanoiaLevel: 1, Exclusions: &WAFExclusions{Targets: &none}}}); err != nil {
+		t.Fatal(err)
+	}
+	ex = sent["waf"].(map[string]any)["exclusions"].(map[string]any)
+	if t2, ok := ex["targets"].([]any); !ok || len(t2) != 0 {
+		t.Fatalf("an empty targets list must clear the stored one: %v", ex["targets"])
+	}
+	if ex["path_match_type"] != "pattern" || len(ex["rules"].([]any)) != 1 || len(ex["paths"].([]any)) != 1 {
+		t.Fatalf("fields left out were not kept: %v", ex)
+	}
+}
+
+func TestTrustedIPsRoundTrip(t *testing.T) {
+	trusted := []string{"192.0.2.10", "198.51.100.0/24", "2001:db8::/32"}
+	var body apiclient.ClusterSecurityConfig
+	(&ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true, TrustedIPsOrCIDRs: &trusted}}).applyToAPI(&body, nil)
+
+	raw, err := json.Marshal(body.RateLimiting)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := sent["trusted_ips_or_cidrs"].([]any)
+	if len(list) != 3 || list[0] != "192.0.2.10" || list[2] != "2001:db8::/32" {
+		t.Fatalf("trusted_ips_or_cidrs sent as %v", sent["trusted_ips_or_cidrs"])
+	}
+
+	got := securityFromAPI(&body).RateLimiting.TrustedIPsOrCIDRs
+	if got == nil || len(*got) != 3 || (*got)[1] != "198.51.100.0/24" {
+		t.Fatalf("trusted list did not round-trip: %v", got)
+	}
+}
+
+func TestTrustedIPsLeftOutIsNotSentAndEmptyClears(t *testing.T) {
+	var body apiclient.ClusterSecurityConfig
+	(&ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true}}).applyToAPI(&body, nil)
+	if body.RateLimiting.TrustedIpsOrCidrs != nil {
+		t.Fatal("trusted_ips_or_cidrs was sent although the caller left it out")
+	}
+
+	body = apiclient.ClusterSecurityConfig{}
+	empty := []string{}
+	(&ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true, TrustedIPsOrCIDRs: &empty}}).applyToAPI(&body, nil)
+	if body.RateLimiting.TrustedIpsOrCidrs == nil || len(*body.RateLimiting.TrustedIpsOrCidrs) != 0 {
+		t.Fatalf("an empty list must be sent to clear the stored one: %v", body.RateLimiting.TrustedIpsOrCidrs)
+	}
+	raw, _ := json.Marshal(body.RateLimiting)
+	if !strings.Contains(string(raw), `"trusted_ips_or_cidrs":[]`) {
+		t.Fatalf("empty list not on the wire: %s", raw)
+	}
+}
+
+func TestSecurityFromAPIWithoutTrustedIPs(t *testing.T) {
+	body := apiclient.ClusterSecurityConfig{RateLimiting: &apiclient.RateLimitingConfig{Enabled: true}}
+	if securityFromAPI(&body).RateLimiting.TrustedIPsOrCIDRs != nil {
+		t.Fatal("a trusted list appeared although the API returned none")
+	}
+}

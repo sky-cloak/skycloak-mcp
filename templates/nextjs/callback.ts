@@ -29,7 +29,8 @@ export async function GET(request: NextRequest) {
     body: form,
   });
   if (!tokenRes.ok) return fail("the code was not accepted", 502);
-  const tokens = (await tokenRes.json()) as { access_token: string };
+  const tokens = (await tokenRes.json()) as { access_token?: unknown };
+  if (typeof tokens?.access_token !== "string" || !tokens.access_token) return fail("the token response had no access token", 502);
 
   const userRes = await fetch(meta.userinfo_endpoint, {
     headers: { authorization: `Bearer ${tokens.access_token}` },

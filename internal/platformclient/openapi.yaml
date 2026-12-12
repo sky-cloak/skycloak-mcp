@@ -3099,6 +3099,294 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/SettingsUpdate'
+  /v1/workspaces/{workspaceId}/projects/{projectId}/sessions:
+    get:
+      operationId: ProjectSessions_list
+      description: |-
+        Lists the live sessions of every user of a project, most recently active first, with their
+        total. Ended and expired sessions are not listed. The address is answered only to a caller
+        that may manage the project's users. `current` marks each user's most recently active session.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: signInMethod
+          in: query
+          required: false
+          description: 'Only the sessions that began with this sign-in method: `password`, `passkey`, `federated`, `recovery_code` or `unknown`.'
+          schema:
+            type: string
+        - name: region
+          in: query
+          required: false
+          description: Only the sessions from this country, as a two-letter code, or `unknown` for those with none found.
+          schema:
+            type: string
+        - name: query
+          in: query
+          required: false
+          description: Only the sessions of users whose email address contains this, regardless of case.
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageParameters.limit'
+        - $ref: '#/components/parameters/PageParameters.cursor'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectSessionPage'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Users
+  /v1/workspaces/{workspaceId}/projects/{projectId}/users/{userId}/sessions:
+    get:
+      operationId: UserSessions_list
+      description: Lists a user's live sessions.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: userId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSessionList'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Users
+  /v1/workspaces/{workspaceId}/projects/{projectId}/users/{userId}/sessions/{sessionId}:
+    delete:
+      operationId: UserSessions_end
+      description: |-
+        Ends one of a user's sessions and the refresh tokens that live in it, at once: the next
+        refresh is refused. The user's other sessions and their offline tokens are left as they are.
+        A session of another user, or of another project, answers 404.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: userId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '204':
+          description: 'Answered by a delete: the resource is gone.'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Users
+  /v1/workspaces/{workspaceId}/projects/{projectId}/users/{userId}/sign-out:
+    post:
+      operationId: Users_signOutEverywhere
+      description: |-
+        Signs a user out everywhere: ends every session of theirs and every token issued to them,
+        offline ones included. Their credentials stay, so they can sign in again.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: userId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '204':
+          description: 'Answered by an action with nothing to return: it is done.'
+        '400':
+          description: The request is malformed or a field is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The API key is missing, unknown, expired or revoked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The API key may not act on this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such resource, or the caller may not see it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The caller sent more requests than its API key's or its workspace's limit allows.
+          headers:
+            Retry-After:
+              required: true
+              description: Whole seconds to wait before the next request can succeed.
+              schema:
+                type: integer
+                format: int32
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - Users
 security:
   - BearerAuth: []
 components:
@@ -4602,6 +4890,104 @@ components:
           type: string
           description: Set when more items follow; absent on the last page.
       description: A page of a list. Pass `nextCursor` back as `cursor` to read the next page.
+    ProjectSession:
+      type: object
+      required:
+        - id
+        - device
+        - browser
+        - os
+        - city
+        - subdivision
+        - country
+        - signInMethod
+        - createdAt
+        - lastActiveAt
+        - oauthIds
+        - current
+        - userId
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        device:
+          type: string
+          description: 'The kind of device: `Desktop`, `Mobile` or `Tablet`, or `unknown`.'
+        browser:
+          type: string
+          description: The browser, parsed from the user agent, or `unknown`.
+        os:
+          type: string
+          description: The operating system, parsed from the user agent, or `unknown`.
+        ipAddress:
+          type: string
+          description: |-
+            The address the user signed in from. Present only for a caller that may manage the project's
+            users, and absent for a session that began before addresses were kept and once the
+            retention window after the session ended has passed.
+        city:
+          type: string
+          description: The city the address is in, or `unknown`.
+        subdivision:
+          type: string
+          description: The state or province the address is in, or `unknown`.
+        country:
+          type: string
+          description: The country the address is in, as a two-letter code, or `unknown`.
+        signInMethod:
+          type: string
+          description: 'How the user signed in: `password`, `passkey`, `federated` or `recovery_code`, or `unknown`.'
+        createdAt:
+          type: string
+          format: date-time
+          description: When the user signed in, which began the session.
+        lastActiveAt:
+          type: string
+          format: date-time
+          description: When the session was last used, to the minute.
+        oauthIds:
+          type: array
+          items:
+            type: string
+          description: The apps, by OAuth ID, that hold refresh tokens in the session.
+        current:
+          type: boolean
+          description: True for the user's most recently active session.
+        userId:
+          $ref: '#/components/schemas/Id'
+        email:
+          type: string
+          description: The email address of the user the session belongs to, absent for a user without one.
+      description: 'A live session in the project-wide list: the session and the user who holds it.'
+    ProjectSessionPage:
+      type: object
+      required:
+        - items
+        - total
+        - people
+        - regions
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectSession'
+          description: The sessions on this page, most recently active first.
+        total:
+          type: integer
+          format: int32
+          description: How many live sessions match the filters and search, on every page together.
+        people:
+          type: integer
+          format: int32
+          description: How many different users hold the sessions that match the filters and search.
+        regions:
+          type: array
+          items:
+            type: string
+          description: The countries the project's live sessions are from, whatever the filters, as two-letter codes in lower case or `unknown`.
+        nextCursor:
+          type: string
+          description: Set when more sessions follow; absent on the last page.
+      description: A page of a project's live sessions.
     ProjectState:
       type: string
       enum:
@@ -5093,6 +5479,79 @@ components:
       anyOf:
         - $ref: '#/components/schemas/LogoStorageNotSetUpError'
         - $ref: '#/components/schemas/BackgroundImageUnavailableError'
+    UserSession:
+      type: object
+      required:
+        - id
+        - device
+        - browser
+        - os
+        - city
+        - subdivision
+        - country
+        - signInMethod
+        - createdAt
+        - lastActiveAt
+        - oauthIds
+        - current
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        device:
+          type: string
+          description: 'The kind of device: `Desktop`, `Mobile` or `Tablet`, or `unknown`.'
+        browser:
+          type: string
+          description: The browser, parsed from the user agent, or `unknown`.
+        os:
+          type: string
+          description: The operating system, parsed from the user agent, or `unknown`.
+        ipAddress:
+          type: string
+          description: |-
+            The address the user signed in from. Present only for a caller that may manage the project's
+            users, and absent for a session that began before addresses were kept and once the
+            retention window after the session ended has passed.
+        city:
+          type: string
+          description: The city the address is in, or `unknown`.
+        subdivision:
+          type: string
+          description: The state or province the address is in, or `unknown`.
+        country:
+          type: string
+          description: The country the address is in, as a two-letter code, or `unknown`.
+        signInMethod:
+          type: string
+          description: 'How the user signed in: `password`, `passkey`, `federated` or `recovery_code`, or `unknown`.'
+        createdAt:
+          type: string
+          format: date-time
+          description: When the user signed in, which began the session.
+        lastActiveAt:
+          type: string
+          format: date-time
+          description: When the session was last used, to the minute.
+        oauthIds:
+          type: array
+          items:
+            type: string
+          description: The apps, by OAuth ID, that hold refresh tokens in the session.
+        current:
+          type: boolean
+          description: True for the user's most recently active session.
+      description: One live sign-in session of a user. It never carries a token or a cookie.
+    UserSessionList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserSession'
+          description: The sessions that have not ended or been revoked, most recently active first.
+      description: A user's live sessions.
   securitySchemes:
     BearerAuth:
       type: http
