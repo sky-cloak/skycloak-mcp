@@ -5065,8 +5065,7 @@ components:
         - dataCountry
       properties:
         code:
-          allOf:
-            - $ref: '#/components/schemas/Region'
+          type: string
           description: The region as it appears in a project's address and in the `region` field of a project.
         name:
           type: string

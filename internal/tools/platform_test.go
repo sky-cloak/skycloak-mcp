@@ -72,7 +72,7 @@ func (s stubPlatform) ListRegions(context.Context) ([]platform.Region, error) {
 	if s.regions != nil {
 		return s.regions, nil
 	}
-	return sampleRegions, s.err
+	return sampleRegions, nil
 }
 
 func (s stubPlatform) ListProjects(context.Context) ([]platform.Project, error) {

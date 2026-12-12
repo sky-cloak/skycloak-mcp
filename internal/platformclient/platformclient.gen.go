@@ -1175,7 +1175,7 @@ type Region string
 // RegionInfo One region a project can be created in.
 type RegionInfo struct {
 	// Code The region as it appears in a project's address and in the `region` field of a project.
-	Code Region `json:"code"`
+	Code string `json:"code"`
 
 	// DataCountry The country the region's data is kept in, for example "Germany".
 	DataCountry string `json:"dataCountry"`

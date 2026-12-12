@@ -61,3 +61,15 @@ func TestCreateProjectFailsWhenRegionsCannotBeRead(t *testing.T) {
 		t.Fatalf("res=%+v err=%v name=%q", res, err, name)
 	}
 }
+
+func TestCreateProjectRefusesWhenNoRegionsAreOffered(t *testing.T) {
+	var name, region, id string
+	api := stubPlatform{regions: []platform.Region{}, gotName: &name, gotRegion: &region, gotID: &id}
+	res, _, err := createProjectHandler(api)(t.Context(), nil, CreateProjectInput{Name: "Acme", Region: "us"})
+	if err != nil || !res.IsError || name != "" {
+		t.Fatalf("res=%+v err=%v name=%q", res, err, name)
+	}
+	if txt := resultText(res); !strings.Contains(txt, "no regions are available") || strings.Contains(txt, "one of") {
+		t.Errorf("text = %q", txt)
+	}
+}

@@ -48,6 +48,9 @@ func createProjectHandler(api PlatformAPI) mcp.ToolHandlerFor[CreateProjectInput
 		if err != nil {
 			return platformToolError(err), platform.Project{}, nil
 		}
+		if len(regions) == 0 {
+			return errResult("no regions are available to create a project in right now."), platform.Project{}, nil
+		}
 		if codes := regionCodes(regions); !slices.Contains(codes, region) {
 			return errResult(fmt.Sprintf("region must be one of %s, got %q. skycloak_list_regions shows each with its data country.", strings.Join(codes, ", "), in.Region)), platform.Project{}, nil
 		}
