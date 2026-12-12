@@ -1172,6 +1172,24 @@ type ProjectState string
 // Region A region the engine runs in. A project's region is fixed when it is created.
 type Region string
 
+// RegionInfo One region a project can be created in.
+type RegionInfo struct {
+	// Code The region as it appears in a project's address and in the `region` field of a project.
+	Code string `json:"code"`
+
+	// DataCountry The country the region's data is kept in, for example "Germany".
+	DataCountry string `json:"dataCountry"`
+
+	// Name What a person sees when choosing the region, for example "Europe".
+	Name string `json:"name"`
+}
+
+// RegionList The regions a project can be created in.
+type RegionList struct {
+	// Items The regions, in the order to offer them.
+	Items []RegionInfo `json:"items"`
+}
+
 // Role A person's role in a workspace, from most to least power.
 type Role string
 
@@ -1864,6 +1882,9 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 
 // The interface specification for the client above.
 type ClientInterface interface {
+	// RegionsList request
+	RegionsList(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// WorkspacesList request
 	WorkspacesList(ctx context.Context, params *WorkspacesListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -2025,6 +2046,18 @@ type ClientInterface interface {
 
 	// UsersSignOutEverywhere request
 	UsersSignOutEverywhere(ctx context.Context, workspaceId Id, projectId Id, userId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+func (c *Client) RegionsList(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRegionsListRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 func (c *Client) WorkspacesList(ctx context.Context, params *WorkspacesListParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -2721,6 +2754,33 @@ func (c *Client) UsersSignOutEverywhere(ctx context.Context, workspaceId Id, pro
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewRegionsListRequest generates requests for RegionsList
+func NewRegionsListRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/regions")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
 }
 
 // NewWorkspacesListRequest generates requests for WorkspacesList
@@ -5106,6 +5166,9 @@ func WithBaseURL(baseURL string) ClientOption {
 
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
+	// RegionsListWithResponse request
+	RegionsListWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RegionsListResponse, error)
+
 	// WorkspacesListWithResponse request
 	WorkspacesListWithResponse(ctx context.Context, params *WorkspacesListParams, reqEditors ...RequestEditorFn) (*WorkspacesListResponse, error)
 
@@ -5267,6 +5330,33 @@ type ClientWithResponsesInterface interface {
 
 	// UsersSignOutEverywhereWithResponse request
 	UsersSignOutEverywhereWithResponse(ctx context.Context, workspaceId Id, projectId Id, userId Id, reqEditors ...RequestEditorFn) (*UsersSignOutEverywhereResponse, error)
+}
+
+type RegionsListResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *RegionList
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r RegionsListResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RegionsListResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
 }
 
 type WorkspacesListResponse struct {
@@ -6529,6 +6619,15 @@ func (r UsersSignOutEverywhereResponse) StatusCode() int {
 	return 0
 }
 
+// RegionsListWithResponse request returning *RegionsListResponse
+func (c *ClientWithResponses) RegionsListWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RegionsListResponse, error) {
+	rsp, err := c.RegionsList(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRegionsListResponse(rsp)
+}
+
 // WorkspacesListWithResponse request returning *WorkspacesListResponse
 func (c *ClientWithResponses) WorkspacesListWithResponse(ctx context.Context, params *WorkspacesListParams, reqEditors ...RequestEditorFn) (*WorkspacesListResponse, error) {
 	rsp, err := c.WorkspacesList(ctx, params, reqEditors...)
@@ -7037,6 +7136,67 @@ func (c *ClientWithResponses) UsersSignOutEverywhereWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseUsersSignOutEverywhereResponse(rsp)
+}
+
+// ParseRegionsListResponse parses an HTTP response from a RegionsListWithResponse call
+func ParseRegionsListResponse(rsp *http.Response) (*RegionsListResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RegionsListResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RegionList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseWorkspacesListResponse parses an HTTP response from a WorkspacesListWithResponse call

@@ -14,8 +14,11 @@ import (
 
 type stubPlatform struct {
 	projects []platform.Project
-	project  platform.Project
-	err      error
+	// the regions the API offers; sampleRegions when nil
+	regions    []platform.Region
+	regionsErr error
+	project    platform.Project
+	err        error
 	// Nil in the registration tests, which never call a broker method; the
 	// broker handlers are tested against a stubBroker of their own.
 	*stubBroker
@@ -54,6 +57,22 @@ func (s stubPlatform) GetProject(_ context.Context, id string) (platform.Project
 		*s.gotID = id
 	}
 	return s.project, s.err
+}
+
+// sampleRegions are the regions a stub offers unless a test sets its own.
+var sampleRegions = []platform.Region{
+	{Code: "us", Name: "United States", DataCountry: "United States"},
+	{Code: "eu", Name: "Europe", DataCountry: "Germany"},
+}
+
+func (s stubPlatform) ListRegions(context.Context) ([]platform.Region, error) {
+	if s.regionsErr != nil {
+		return nil, s.regionsErr
+	}
+	if s.regions != nil {
+		return s.regions, nil
+	}
+	return sampleRegions, nil
 }
 
 func (s stubPlatform) ListProjects(context.Context) ([]platform.Project, error) {
@@ -170,8 +189,8 @@ func (s stubPlatform) UpdateApp(_ context.Context, projectID, appID string, uris
 
 // The tools the second API client registers, sorted, without and with writes.
 var (
-	platformReadTools  = []string{"skycloak_get_broker_setting", "skycloak_get_link_options", "skycloak_get_look", "skycloak_get_look_background_image", "skycloak_get_look_draft", "skycloak_get_project", "skycloak_list_look_changes", "skycloak_list_look_presets", "skycloak_list_project_apps", "skycloak_list_project_sessions", "skycloak_list_projects", "skycloak_list_providers", "skycloak_list_user_sessions", "skycloak_match_look"}
-	platformWriteTools = []string{"skycloak_add_github_provider", "skycloak_add_google_provider", "skycloak_apply_look_preset", "skycloak_create_app", "skycloak_create_project", "skycloak_delete_look_background_image", "skycloak_delete_provider", "skycloak_discard_look_draft", "skycloak_end_user_session", "skycloak_get_broker_setting", "skycloak_get_link_options", "skycloak_get_look", "skycloak_get_look_background_image", "skycloak_get_look_draft", "skycloak_get_project", "skycloak_list_look_changes", "skycloak_list_look_presets", "skycloak_list_project_apps", "skycloak_list_project_sessions", "skycloak_list_projects", "skycloak_list_providers", "skycloak_list_user_sessions", "skycloak_match_look", "skycloak_preview_look", "skycloak_publish_look", "skycloak_remove_project_logo", "skycloak_restore_previous_look", "skycloak_revert_look_field", "skycloak_save_look_draft", "skycloak_set_broker_setting", "skycloak_set_link_options", "skycloak_sign_out_user_everywhere", "skycloak_update_app", "skycloak_upload_look_background_image"}
+	platformReadTools  = []string{"skycloak_get_broker_setting", "skycloak_get_link_options", "skycloak_get_look", "skycloak_get_look_background_image", "skycloak_get_look_draft", "skycloak_get_project", "skycloak_list_look_changes", "skycloak_list_look_presets", "skycloak_list_project_apps", "skycloak_list_project_sessions", "skycloak_list_projects", "skycloak_list_providers", "skycloak_list_regions", "skycloak_list_user_sessions", "skycloak_match_look"}
+	platformWriteTools = []string{"skycloak_add_github_provider", "skycloak_add_google_provider", "skycloak_apply_look_preset", "skycloak_create_app", "skycloak_create_project", "skycloak_delete_look_background_image", "skycloak_delete_provider", "skycloak_discard_look_draft", "skycloak_end_user_session", "skycloak_get_broker_setting", "skycloak_get_link_options", "skycloak_get_look", "skycloak_get_look_background_image", "skycloak_get_look_draft", "skycloak_get_project", "skycloak_list_look_changes", "skycloak_list_look_presets", "skycloak_list_project_apps", "skycloak_list_project_sessions", "skycloak_list_projects", "skycloak_list_providers", "skycloak_list_regions", "skycloak_list_user_sessions", "skycloak_match_look", "skycloak_preview_look", "skycloak_publish_look", "skycloak_remove_project_logo", "skycloak_restore_previous_look", "skycloak_revert_look_field", "skycloak_save_look_draft", "skycloak_set_broker_setting", "skycloak_set_link_options", "skycloak_sign_out_user_everywhere", "skycloak_update_app", "skycloak_upload_look_background_image"}
 )
 
 func TestRegisterPlatformGatesWrites(t *testing.T) {
