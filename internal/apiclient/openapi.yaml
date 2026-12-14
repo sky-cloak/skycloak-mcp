@@ -27048,6 +27048,29 @@ components:
         language_selection_mode:
           $ref: '#/components/schemas/LanguageSelectionMode'
       description: Login page internationalization settings.
+    LoginProtectionConfig:
+      type: object
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+        form_rpm:
+          type: integer
+          minimum: 1
+          description: Requests per minute per client IP for each of the sign-in, sign-up and reset form posts. Each form counts on its own and the count is shared by all protected realms. Defaults to 20 when omitted.
+        authorization_rpm:
+          type: integer
+          minimum: 1
+          description: Requests per minute per client IP for the authorization endpoint. Defaults to 120 when omitted.
+        excluded_realms:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          description: Realm names that Login protection does not count.
+      description: 'Per-client-IP limits on the sign-in, sign-up and password reset forms and on the authorization endpoint. Part of Advanced Rate Limiting: it needs the `rate_limiting` plan feature and is enforced only while `rate_limiting.enabled` is true. Off until turned on. Omit the block from a rate limiting update to keep the stored setting.'
     MachineToMachineAnalytics:
       type: object
       required:
@@ -27154,6 +27177,12 @@ components:
           example: sqli
         message:
           type: string
+        matched_variable:
+          type: string
+          description: |-
+            Name of the request variable the rule matched, for example `ARGS:redirect_uri`.
+            Never the matched value. Omitted when the log pipeline did not record a variable name.
+          example: ARGS:redirect_uri
       description: An OWASP CRS rule that matched an incoming request.
     McpSessionsCountResponse:
       type: object
@@ -27653,27 +27682,6 @@ components:
         secret_access_key: write-only
     RateLimitHeaders:
       type: object
-    LoginProtectionConfig:
-      type: object
-      required:
-        - enabled
-      properties:
-        enabled:
-          type: boolean
-        form_rpm:
-          type: integer
-          minimum: 1
-          description: Requests per minute per client IP for each of the sign-in, sign-up and reset form posts. Each form counts on its own and the count is shared by all protected realms. Defaults to 20 when omitted.
-        authorization_rpm:
-          type: integer
-          minimum: 1
-          description: Requests per minute per client IP for the authorization endpoint. Defaults to 120 when omitted.
-        excluded_realms:
-          type: array
-          items:
-            type: string
-          description: Realm names that Login protection does not count.
-      description: Per-client-IP limits on the sign-in, sign-up and password reset forms and on the authorization endpoint. Part of Advanced Rate Limiting. It needs the `rate_limiting` plan feature and is enforced only while `rate_limiting.enabled` is true. Off until turned on. Omit the block from a rate limiting update to keep the stored setting.
     RateLimitingConfig:
       type: object
       required:
@@ -28719,13 +28727,25 @@ components:
           description: Client IP address.
         uri:
           type: string
-          description: Request path and query string.
+          description: Request path. The query string is not stored.
         method:
           type: string
-          description: HTTP method.
+          description: HTTP method. Empty for WAF `detect` events, whose log lines do not carry it.
           example: POST
         message:
           type: string
+        rule_id:
+          type: string
+          description: |-
+            OWASP CRS ID of the primary rule that matched (see `matched_rules` for every rule).
+            Present for `waf` events only.
+          example: '930130'
+        matched_variable:
+          type: string
+          description: |-
+            Name of the request variable the primary rule matched, for example `ARGS:redirect_uri`.
+            Never the matched value. Omitted when the log pipeline did not record a variable name.
+          example: ARGS:redirect_uri
         attack_type:
           type: string
           nullable: true
@@ -28765,7 +28785,7 @@ components:
         forwarded_for:
           type: string
           description: X-Forwarded-For chain of IP addresses as the gateway received it.
-          example: 203.0.113.7, 198.51.100.4
+          example: 203.0.113.7, 10.0.0.1
         has_auth_session_id:
           type: boolean
           description: Whether the request carried an `AUTH_SESSION_ID` cookie. The cookie value is never stored.
@@ -30221,8 +30241,6 @@ components:
           description: The part of the request the rules stop inspecting.
         name:
           type: string
-          x-oapi-codegen-extra-tags:
-            validate: omitnil,max=500
           description: Literal name of the parameter, cookie or header. It is not a pattern.
         paths:
           type: array

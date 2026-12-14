@@ -2548,7 +2548,7 @@ type LoginInternationalizationConfig struct {
 	SupportedLocales []string `json:"supported_locales" validate:"dive,bcp47_language_tag"`
 }
 
-// LoginProtectionConfig Per-client-IP limits on the sign-in, sign-up and password reset forms and on the authorization endpoint. Part of Advanced Rate Limiting. It needs the `rate_limiting` plan feature and is enforced only while `rate_limiting.enabled` is true. Off until turned on. Omit the block from a rate limiting update to keep the stored setting.
+// LoginProtectionConfig Per-client-IP limits on the sign-in, sign-up and password reset forms and on the authorization endpoint. Part of Advanced Rate Limiting: it needs the `rate_limiting` plan feature and is enforced only while `rate_limiting.enabled` is true. Off until turned on. Omit the block from a rate limiting update to keep the stored setting.
 type LoginProtectionConfig struct {
 	// AuthorizationRpm Requests per minute per client IP for the authorization endpoint. Defaults to 120 when omitted.
 	AuthorizationRpm *int `json:"authorization_rpm,omitempty"`
@@ -2611,7 +2611,11 @@ type ManagementMode string
 type MatchedSecurityRule struct {
 	// AttackType OWASP attack category.
 	AttackType string `json:"attack_type"`
-	Message    string `json:"message"`
+
+	// MatchedVariable Name of the request variable the rule matched, for example `ARGS:redirect_uri`.
+	// Never the matched value. Omitted when the log pipeline did not record a variable name.
+	MatchedVariable *string `json:"matched_variable,omitempty"`
+	Message         string  `json:"message"`
 
 	// RuleId OWASP CRS rule identifier.
 	RuleId string `json:"rule_id"`
@@ -2878,7 +2882,7 @@ type RateLimitingConfig struct {
 	// GlobalRpm Global requests-per-minute ceiling across all clients.
 	GlobalRpm *int `json:"global_rpm,omitempty"`
 
-	// LoginProtection Per-client-IP limits on the sign-in, sign-up and password reset forms and on the authorization endpoint. Part of Advanced Rate Limiting. It needs the `rate_limiting` plan feature and is enforced only while `rate_limiting.enabled` is true. Off until turned on. Omit the block from a rate limiting update to keep the stored setting.
+	// LoginProtection Per-client-IP limits on the sign-in, sign-up and password reset forms and on the authorization endpoint. Part of Advanced Rate Limiting: it needs the `rate_limiting` plan feature and is enforced only while `rate_limiting.enabled` is true. Off until turned on. Omit the block from a rate limiting update to keep the stored setting.
 	LoginProtection *LoginProtectionConfig `json:"login_protection,omitempty"`
 
 	// PerIpRpm Per-source-IP requests-per-minute ceiling. Must be 0 (disabled) or at least 60.
@@ -3376,9 +3380,13 @@ type SecurityLog struct {
 
 	// MatchedRules All OWASP CRS rules matched for this request, aggregated from related WAF events.
 	MatchedRules []MatchedSecurityRule `json:"matched_rules"`
-	Message      string                `json:"message"`
 
-	// Method HTTP method.
+	// MatchedVariable Name of the request variable the primary rule matched, for example `ARGS:redirect_uri`.
+	// Never the matched value. Omitted when the log pipeline did not record a variable name.
+	MatchedVariable *string `json:"matched_variable,omitempty"`
+	Message         string  `json:"message"`
+
+	// Method HTTP method. Empty for WAF `detect` events, whose log lines do not carry it.
 	Method string `json:"method"`
 
 	// Origin Origin of the request reduced to scheme and host.
@@ -3390,6 +3398,10 @@ type SecurityLog struct {
 	// ResponseCode HTTP response code returned to the client.
 	ResponseCode nullable.Nullable[int] `json:"response_code"`
 
+	// RuleId OWASP CRS ID of the primary rule that matched (see `matched_rules` for every rule).
+	// Present for `waf` events only.
+	RuleId *string `json:"rule_id,omitempty"`
+
 	// Severity OWASP CRS severity level (e.g. `CRITICAL`, `ERROR`, `WARNING`, `NOTICE`). Present for `waf` events only.
 	Severity nullable.Nullable[string] `json:"severity"`
 
@@ -3400,7 +3412,7 @@ type SecurityLog struct {
 	// Type Category of security event.
 	Type SecurityEventType `json:"type"`
 
-	// Uri Request path and query string.
+	// Uri Request path. The query string is not stored.
 	Uri string `json:"uri"`
 
 	// UserAgent User-Agent header of the request.
@@ -4091,7 +4103,7 @@ type WAFTargetExclusion struct {
 	MatchType *WAFPathMatchType `json:"match_type,omitempty"`
 
 	// Name Literal name of the parameter, cookie or header. It is not a pattern.
-	Name string `json:"name" validate:"omitnil,max=500"`
+	Name string `json:"name"`
 
 	// Paths Restrict this exclusion to specific URL paths. Applies to every path when omitted.
 	Paths *[]string `json:"paths,omitempty"`
