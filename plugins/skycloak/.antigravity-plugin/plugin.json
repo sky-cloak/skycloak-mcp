@@ -4,7 +4,7 @@
   "displayName": "Skycloak",
   "version": "0.34.0",
   "description": "Skycloak is identity-as-a-service, delivered today as managed Keycloak. Run clusters, realms, applications, SSO, users, domains and audit events.",
-  "logo": "assets/logo.png",
+  "logo": ".claude-plugin/icon.png",
   "suggestedPrompts": [
     "List my Skycloak clusters and the realms on each one",
     "Create an application in my production realm and connect Google as an identity provider",

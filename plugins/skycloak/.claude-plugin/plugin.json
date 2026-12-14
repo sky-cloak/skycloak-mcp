@@ -26,5 +26,5 @@
       "url": "https://mcp.skycloak.io"
     }
   },
-  "icon": "assets/logo.png"
+  "icon": ".claude-plugin/icon.png"
 }
