@@ -479,3 +479,30 @@ func TestUpdateAppRefusal(t *testing.T) {
 		t.Fatal("a malformed project ID was accepted")
 	}
 }
+
+func TestListRegions(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/regions" {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, 200, `{"items":[{"code":"us","name":"United States","dataCountry":"United States"},{"code":"eu","name":"Europe","dataCountry":"Germany"}]}`)
+	})
+	got, err := c.ListRegions(context.Background())
+	if err != nil {
+		t.Fatalf("ListRegions: %v", err)
+	}
+	want := []Region{{Code: "us", Name: "United States", DataCountry: "United States"}, {Code: "eu", Name: "Europe", DataCountry: "Germany"}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestListRegionsRefusal(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 401, `{"status":401,"code":"unauthorized","message":"The API key is invalid."}`)
+	})
+	if _, err := c.ListRegions(context.Background()); err == nil {
+		t.Fatal("want an error")
+	}
+}
