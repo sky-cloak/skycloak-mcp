@@ -120,3 +120,60 @@ func TestGetSecurityLogsHandlerReturnsRequestContext(t *testing.T) {
 		}
 	}
 }
+
+func securityLogRows(n int) []skycloak.SecurityLogEntry {
+	rows := make([]skycloak.SecurityLogEntry, n)
+	for i := range rows {
+		rows[i] = skycloak.SecurityLogEntry{Timestamp: "t", Type: "waf", Action: "blocked"}
+	}
+	return rows
+}
+
+func TestGetSecurityLogsHandlerPassesPagingAndRange(t *testing.T) {
+	var got skycloak.SecurityLogQuery
+	api := stubAPI{gotSecLogQuery: &got}
+	in := GetSecurityLogsInput{ClusterID: "c1", Limit: 10, Offset: 30, StartTime: "2026-12-01T00:00:00Z", EndTime: "2026-12-02T00:00:00Z"}
+	if res, _, err := getSecurityLogsHandler(api)(context.Background(), nil, in); err != nil || res.IsError {
+		t.Fatalf("unexpected: err=%v res=%v", err, res)
+	}
+	if got.Offset != 30 || got.StartTime != in.StartTime || got.EndTime != in.EndTime || got.Limit != 11 {
+		t.Fatalf("query not passed on: %+v", got)
+	}
+}
+
+func TestGetSecurityLogsHandlerReportsMore(t *testing.T) {
+	api := stubAPI{secLogs: securityLogRows(3)}
+	res, out, err := getSecurityLogsHandler(api)(context.Background(), nil, GetSecurityLogsInput{ClusterID: "c1", Limit: 2, Offset: 4})
+	if err != nil || res.IsError {
+		t.Fatalf("unexpected: err=%v res=%v", err, res)
+	}
+	if out.Count != 2 || !out.HasMore || out.NextOffset != 6 {
+		t.Fatalf("want 2 entries, more, next 6: %+v", out)
+	}
+	if !strings.Contains(renderedText(res), "offset=6") {
+		t.Errorf("text does not name the next offset: %q", renderedText(res))
+	}
+}
+
+func TestGetSecurityLogsHandlerLastPage(t *testing.T) {
+	api := stubAPI{secLogs: securityLogRows(2)}
+	_, out, err := getSecurityLogsHandler(api)(context.Background(), nil, GetSecurityLogsInput{ClusterID: "c1", Limit: 2})
+	if err != nil || out.HasMore || out.NextOffset != 0 || out.Count != 2 {
+		t.Fatalf("unexpected: err=%v out=%+v", err, out)
+	}
+}
+
+func TestGetSecurityLogsHandlerFullPageAtMaximumCountsAsMore(t *testing.T) {
+	api := stubAPI{secLogs: securityLogRows(maxSecurityLogLimit)}
+	_, out, err := getSecurityLogsHandler(api)(context.Background(), nil, GetSecurityLogsInput{ClusterID: "c1", Limit: maxSecurityLogLimit})
+	if err != nil || !out.HasMore || out.NextOffset != maxSecurityLogLimit {
+		t.Fatalf("unexpected: err=%v more=%v next=%d", err, out.HasMore, out.NextOffset)
+	}
+}
+
+func TestGetSecurityLogsHandlerRefusesOverLimit(t *testing.T) {
+	res, _, err := getSecurityLogsHandler(stubAPI{})(context.Background(), nil, GetSecurityLogsInput{ClusterID: "c1", Limit: maxSecurityLogLimit + 1})
+	if err != nil || !res.IsError {
+		t.Fatalf("expected IsError for an over-limit request (err=%v)", err)
+	}
+}
