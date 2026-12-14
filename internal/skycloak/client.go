@@ -698,7 +698,13 @@ func (c *Client) GetLogs(ctx context.Context, clusterID string, q LogQuery) ([]L
 // SecurityLogQuery filters a security log query.
 type SecurityLogQuery struct {
 	Limit  int
+	Offset int
 	Search string
+
+	// StartTime and EndTime are RFC3339. The API defaults to the last hour when
+	// StartTime is empty.
+	StartTime string
+	EndTime   string
 }
 
 // SecurityLogEntry is one WAF/security log line.
@@ -739,6 +745,23 @@ func (c *Client) GetSecurityLogs(ctx context.Context, clusterID string, q Securi
 	}
 	if q.Search != "" {
 		params.Search = &q.Search
+	}
+	if q.Offset < 0 {
+		return nil, fmt.Errorf("offset must not be negative, got %d", q.Offset)
+	}
+	if q.Offset > 0 {
+		o := apiclient.PageOffset(q.Offset)
+		params.Offset = &o
+	}
+	if t, ok, err := parseEventTime("start_time", q.StartTime); err != nil {
+		return nil, err
+	} else if ok {
+		params.StartTime = &t
+	}
+	if t, ok, err := parseEventTime("end_time", q.EndTime); err != nil {
+		return nil, err
+	} else if ok {
+		params.EndTime = &t
 	}
 	resp, err := c.gen.ListClusterSecurityLogsWithResponse(ctx, cid(clusterID), params)
 	if err != nil {

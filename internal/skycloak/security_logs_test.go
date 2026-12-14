@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -69,5 +70,33 @@ func TestSecurityLogEntryJSONOmitsAbsentContext(t *testing.T) {
 	s := string(b)
 	if !strings.Contains(s, `"has_kc_restart":false`) || strings.Contains(s, "client_id") || strings.Contains(s, "asn") {
 		t.Fatalf("unexpected json: %s", s)
+	}
+}
+
+func TestGetSecurityLogsSendsPagingAndRange(t *testing.T) {
+	var q url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q = r.URL.Query()
+		writeJSON(w, http.StatusOK, `[]`)
+	}))
+	defer srv.Close()
+
+	_, err := newTestClient(srv.URL).GetSecurityLogs(t.Context(), cuid, SecurityLogQuery{
+		Limit: 5, Offset: 20, StartTime: "2026-12-01T00:00:00Z", EndTime: "2026-12-02T00:00:00Z",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.Get("offset") != "20" || q.Get("limit") != "5" || q.Get("start_time") != "2026-12-01T00:00:00Z" || q.Get("end_time") != "2026-12-02T00:00:00Z" {
+		t.Fatalf("query = %v", q)
+	}
+}
+
+func TestGetSecurityLogsRefusesBadRangeAndOffset(t *testing.T) {
+	c := newTestClient("http://127.0.0.1:0")
+	for _, qy := range []SecurityLogQuery{{StartTime: "2026-12-01"}, {EndTime: "yesterday"}, {Offset: -1}} {
+		if _, err := c.GetSecurityLogs(t.Context(), cuid, qy); err == nil {
+			t.Errorf("%+v: expected an error", qy)
+		}
 	}
 }
