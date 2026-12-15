@@ -1,5 +1,6 @@
 // Command genversion writes DefaultAPIVersion, the API version the server asks
-// for unless told otherwise, from the Versions enum in openapi.yaml.
+// for unless told otherwise. It reads the version enum behind the API-Version
+// header parameter in openapi.yaml and chooses the newest entry.
 //
 // Usage: genversion <openapi.yaml> <output.go>
 package main
@@ -9,35 +10,71 @@ import (
 	"fmt"
 	"go/format"
 	"os"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
 
+const (
+	versionHeader = "API-Version"
+	schemaPrefix  = "#/components/schemas/"
+)
+
+type schema struct {
+	Ref  string   `yaml:"$ref"`
+	Enum []string `yaml:"enum"`
+}
+
 type spec struct {
 	Components struct {
-		Schemas struct {
-			Versions struct {
-				Enum []string `yaml:"enum"`
-			} `yaml:"Versions"`
-		} `yaml:"schemas"`
+		Parameters map[string]struct {
+			Name   string `yaml:"name"`
+			In     string `yaml:"in"`
+			Schema schema `yaml:"schema"`
+		} `yaml:"parameters"`
+		Schemas map[string]schema `yaml:"schemas"`
 	} `yaml:"components"`
 }
 
-// pick returns the version the spec declares. It refuses a spec with no version
-// or with several, so a change to the enum is decided on purpose and never
-// silently moves the default.
-func pick(enum []string) (string, error) {
-	switch len(enum) {
-	case 0:
-		return "", fmt.Errorf("the Versions enum is empty or missing")
-	case 1:
-		if enum[0] == "" {
-			return "", fmt.Errorf("the Versions enum holds an empty value")
+// enumOf returns the version enum of the API-Version header parameter,
+// following the parameter's schema reference into components.schemas.
+func (s *spec) enumOf() ([]string, error) {
+	for _, p := range s.Components.Parameters {
+		if p.In != "header" || p.Name != versionHeader {
+			continue
 		}
-		return enum[0], nil
-	default:
-		return "", fmt.Errorf("the Versions enum has %d entries (%v); choose the default version here first", len(enum), enum)
+		if p.Schema.Ref == "" {
+			return p.Schema.Enum, nil
+		}
+		name, ok := strings.CutPrefix(p.Schema.Ref, schemaPrefix)
+		if !ok {
+			return nil, fmt.Errorf("the %s header schema reference %q is not under %s", versionHeader, p.Schema.Ref, schemaPrefix)
+		}
+		target, ok := s.Components.Schemas[name]
+		if !ok {
+			return nil, fmt.Errorf("the %s header refers to schema %q, which is not in components.schemas", versionHeader, name)
+		}
+		return target.Enum, nil
 	}
+	return nil, fmt.Errorf("no %s header parameter under components.parameters", versionHeader)
+}
+
+// pick returns the newest entry of the enum. Versions begin with a date, so the
+// greatest string is the newest one.
+func pick(enum []string) (string, error) {
+	if len(enum) == 0 {
+		return "", fmt.Errorf("the %s version enum is empty or missing", versionHeader)
+	}
+	newest := ""
+	for _, v := range enum {
+		if v == "" {
+			return "", fmt.Errorf("the %s version enum holds an empty value", versionHeader)
+		}
+		if v > newest {
+			newest = v
+		}
+	}
+	return newest, nil
 }
 
 func render(version string) ([]byte, error) {
@@ -58,9 +95,13 @@ func run(specPath, outPath string) error {
 	if err := yaml.Unmarshal(raw, &s); err != nil {
 		return fmt.Errorf("parse %s: %w", specPath, err)
 	}
-	v, err := pick(s.Components.Schemas.Versions.Enum)
+	enum, err := s.enumOf()
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: %w", specPath, err)
+	}
+	v, err := pick(enum)
+	if err != nil {
+		return fmt.Errorf("%s: %w", specPath, err)
 	}
 	out, err := render(v)
 	if err != nil {
