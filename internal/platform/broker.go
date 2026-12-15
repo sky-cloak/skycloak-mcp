@@ -22,7 +22,7 @@ type Provider struct {
 	ID        string `json:"id,omitempty" jsonschema:"the provider ID"`
 	Name      string `json:"name,omitempty" jsonschema:"the provider's name for the project's admins"`
 	Type      string `json:"type,omitempty" jsonschema:"the kind of provider: oidc, google or github"`
-	OAuthID   string `json:"oauth_id,omitempty" jsonschema:"the OAuth ID the project holds at the provider"`
+	ClientID  string `json:"client_id,omitempty" jsonschema:"the client ID the project holds at the provider"`
 	Issuer    string `json:"issuer,omitempty" jsonschema:"the provider's issuer"`
 	CreatedAt string `json:"created_at,omitempty" jsonschema:"when the provider was added"`
 	DevKeys   bool   `json:"dev_keys,omitempty" jsonschema:"whether the provider uses Skycloak dev keys instead of the project's own OAuth client"`
@@ -59,10 +59,10 @@ func CallbackURL(address string) string {
 
 func providerFromAPI(p *platformclient.BrokerProvider) Provider {
 	out := Provider{
-		Name:    deref(p.Name),
-		OAuthID: deref(p.OauthId),
-		Issuer:  deref(p.Issuer),
-		DevKeys: p.DevKeys != nil && *p.DevKeys,
+		Name:     deref(p.Name),
+		ClientID: deref(p.ClientId),
+		Issuer:   deref(p.Issuer),
+		DevKeys:  p.DevKeys != nil && *p.DevKeys,
 	}
 	if p.Id != nil {
 		out.ID = p.Id.String()
@@ -112,17 +112,17 @@ func (c *Client) ListProviders(ctx context.Context, projectID string) ([]Provide
 // the address to register at Google. The API does not answer that address, so
 // it is built from the project's sign-in address; the project is read first so
 // a project that does not exist is refused before a secret is sent.
-func (c *Client) AddGoogleProvider(ctx context.Context, projectID, oauthID, clientSecret string) (Provider, string, error) {
-	return c.addProvider(ctx, projectID, platformclient.BrokerProviderTypeGoogle, oauthID, clientSecret)
+func (c *Client) AddGoogleProvider(ctx context.Context, projectID, clientID, clientSecret string) (Provider, string, error) {
+	return c.addProvider(ctx, projectID, platformclient.BrokerProviderTypeGoogle, clientID, clientSecret)
 }
 
 // AddGithubProvider adds the GitHub provider to a project and returns it with
 // the address to register at GitHub, built the same way as for Google.
-func (c *Client) AddGithubProvider(ctx context.Context, projectID, oauthID, clientSecret string) (Provider, string, error) {
-	return c.addProvider(ctx, projectID, platformclient.BrokerProviderTypeGithub, oauthID, clientSecret)
+func (c *Client) AddGithubProvider(ctx context.Context, projectID, clientID, clientSecret string) (Provider, string, error) {
+	return c.addProvider(ctx, projectID, platformclient.BrokerProviderTypeGithub, clientID, clientSecret)
 }
 
-func (c *Client) addProvider(ctx context.Context, projectID string, typ platformclient.BrokerProviderType, oauthID, clientSecret string) (Provider, string, error) {
+func (c *Client) addProvider(ctx context.Context, projectID string, typ platformclient.BrokerProviderType, clientID, clientSecret string) (Provider, string, error) {
 	pid, err := parseID("project_id", projectID)
 	if err != nil {
 		return Provider{}, "", err
@@ -144,7 +144,7 @@ func (c *Client) addProvider(ctx context.Context, projectID string, typ platform
 	}
 	resp, err := c.gen.BrokerProvidersCreateWithResponse(ctx, ws, pid, platformclient.BrokerProviderCreate{
 		Type:         &typ,
-		OauthId:      &oauthID,
+		ClientId:     &clientID,
 		ClientSecret: &clientSecret,
 	})
 	if err != nil {

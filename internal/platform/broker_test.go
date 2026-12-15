@@ -23,9 +23,9 @@ func brokerHandler(onCreate func(body string)) http.HandlerFunc {
 		case "POST " + base + "/broker/providers":
 			b, _ := io.ReadAll(r.Body)
 			onCreate(string(b))
-			writeJSON(w, 201, `{"id":"`+provID+`","name":"Google","type":"google","oauthId":"cid","issuer":"https://accounts.example.test"}`)
+			writeJSON(w, 201, `{"id":"`+provID+`","name":"Google","type":"google","clientId":"cid","issuer":"https://accounts.example.test"}`)
 		case "GET " + base + "/broker/providers":
-			writeJSON(w, 200, `{"items":[{"id":"`+provID+`","name":"Google","type":"google","oauthId":"cid"}]}`)
+			writeJSON(w, 200, `{"items":[{"id":"`+provID+`","name":"Google","type":"google","clientId":"cid"}]}`)
 		case "DELETE " + base + "/broker/providers/" + provID:
 			w.WriteHeader(204)
 		case "GET " + base + "/broker/setting":
@@ -49,10 +49,10 @@ func TestAddGoogleProvider(t *testing.T) {
 	if callback != "https://acme.example.test/broker/callback" {
 		t.Fatalf("callback = %q", callback)
 	}
-	if p.ID != provID || p.Type != "google" || p.OAuthID != "cid" {
+	if p.ID != provID || p.Type != "google" || p.ClientID != "cid" {
 		t.Fatalf("provider = %+v", p)
 	}
-	for _, want := range []string{`"type":"google"`, `"oauthId":"cid"`, `"clientSecret":"csecret"`} {
+	for _, want := range []string{`"type":"google"`, `"clientId":"cid"`, `"clientSecret":"csecret"`} {
 		if !strings.Contains(sent, want) {
 			t.Errorf("request %s lacks %s", sent, want)
 		}
@@ -73,7 +73,7 @@ func TestAddGoogleDevKeysProvider(t *testing.T) {
 			t.Errorf("request %s lacks %s", sent, want)
 		}
 	}
-	if strings.Contains(sent, "oauthId") || strings.Contains(sent, "clientSecret") {
+	if strings.Contains(sent, "clientId") || strings.Contains(sent, "clientSecret") {
 		t.Errorf("dev keys send no ID and no secret: %s", sent)
 	}
 }
@@ -88,7 +88,7 @@ func TestAddGithubProvider(t *testing.T) {
 	if callback != "https://acme.example.test/broker/callback" {
 		t.Fatalf("callback = %q", callback)
 	}
-	for _, want := range []string{`"type":"github"`, `"oauthId":"cid"`, `"clientSecret":"csecret"`} {
+	for _, want := range []string{`"type":"github"`, `"clientId":"cid"`, `"clientSecret":"csecret"`} {
 		if !strings.Contains(sent, want) {
 			t.Errorf("request %s lacks %s", sent, want)
 		}
@@ -106,7 +106,7 @@ func TestAddGithubDevKeysProvider(t *testing.T) {
 			t.Errorf("request %s lacks %s", sent, want)
 		}
 	}
-	if strings.Contains(sent, "oauthId") || strings.Contains(sent, "clientSecret") {
+	if strings.Contains(sent, "clientId") || strings.Contains(sent, "clientSecret") {
 		t.Errorf("dev keys send no ID and no secret: %s", sent)
 	}
 }

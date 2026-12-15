@@ -47,7 +47,7 @@ func sampleSession(ip string) platform.UserSession {
 	return platform.UserSession{
 		ID: "s1", Device: "Desktop", Browser: "Firefox", OS: "Linux", IPAddress: ip,
 		City: "Berlin", Subdivision: "Berlin", Country: "DE", SignInMethod: "passkey",
-		CreatedAt: at, LastActiveAt: at.Add(time.Hour), OAuthIDs: []string{"web"}, Current: true,
+		CreatedAt: at, LastActiveAt: at.Add(time.Hour), ClientIDs: []string{"web"}, Current: true,
 	}
 }
 

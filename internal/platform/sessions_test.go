@@ -9,7 +9,7 @@ import (
 const (
 	sessUser    = "33333333-3333-4333-8333-333333333333"
 	sessID      = "44444444-4444-4444-8444-444444444444"
-	sessionBody = `{"id":"` + sessID + `","device":"Desktop","browser":"Firefox","os":"Linux","ipAddress":"203.0.113.9","city":"Berlin","subdivision":"Berlin","country":"DE","signInMethod":"passkey","createdAt":"2026-12-01T09:30:00Z","lastActiveAt":"2026-12-01T10:30:00Z","oauthIds":["web"],"current":true}`
+	sessionBody = `{"id":"` + sessID + `","device":"Desktop","browser":"Firefox","os":"Linux","ipAddress":"203.0.113.9","city":"Berlin","subdivision":"Berlin","country":"DE","signInMethod":"passkey","createdAt":"2026-12-01T09:30:00Z","lastActiveAt":"2026-12-01T10:30:00Z","clientIds":["web"],"current":true}`
 )
 
 func sessionsHandler(onRequest func(r *http.Request)) http.HandlerFunc {
@@ -47,7 +47,7 @@ func TestListUserSessions(t *testing.T) {
 	}
 	s := got[0]
 	if s.ID != sessID || s.Browser != "Firefox" || s.OS != "Linux" || s.IPAddress != "203.0.113.9" || s.Country != "DE" ||
-		s.SignInMethod != "passkey" || !s.Current || len(s.OAuthIDs) != 1 || s.LastActiveAt.Sub(s.CreatedAt).Hours() != 1 {
+		s.SignInMethod != "passkey" || !s.Current || len(s.ClientIDs) != 1 || s.LastActiveAt.Sub(s.CreatedAt).Hours() != 1 {
 		t.Fatalf("session = %+v", s)
 	}
 }

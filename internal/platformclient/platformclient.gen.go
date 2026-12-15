@@ -244,6 +244,9 @@ type App struct {
 	// BackchannelLogoutUri The https address the project POSTs a logout token to when a session of the app ends (OpenID Connect Back-Channel Logout 1.0). Absolute, with a host and no fragment or credentials; any other address is refused with a 400 naming `backchannelLogoutUri`. Absent when the app has none; send `null` in an update to remove it.
 	BackchannelLogoutUri *string `json:"backchannelLogoutUri,omitempty"`
 
+	// ClientId The OAuth client ID the app sends to the project's address.
+	ClientId *string `json:"clientId,omitempty"`
+
 	// ClientType Whether the app holds a client secret. Fixed when the app is created.
 	ClientType ClientType `json:"clientType"`
 	CreatedAt  *time.Time `json:"createdAt,omitempty"`
@@ -269,9 +272,6 @@ type App struct {
 
 	// NameIdFormat SAML apps only: the NameID format.
 	NameIdFormat *string `json:"nameIdFormat,omitempty"`
-
-	// OauthId The OAuth ID the app sends as `client_id` at sign-in.
-	OauthId *string `json:"oauthId,omitempty"`
 
 	// PostLogoutRedirectUris The exact addresses the project may send users back to after sign-out.
 	PostLogoutRedirectUris *[]string `json:"postLogoutRedirectUris,omitempty"`
@@ -433,6 +433,9 @@ type AppWithSecret struct {
 	// BackchannelLogoutUri The https address the project POSTs a logout token to when a session of the app ends (OpenID Connect Back-Channel Logout 1.0). Absolute, with a host and no fragment or credentials; any other address is refused with a 400 naming `backchannelLogoutUri`. Absent when the app has none; send `null` in an update to remove it.
 	BackchannelLogoutUri *string `json:"backchannelLogoutUri,omitempty"`
 
+	// ClientId The OAuth client ID the app sends to the project's address.
+	ClientId *string `json:"clientId,omitempty"`
+
 	// ClientSecret The client secret, absent for a public app. It is never shown again.
 	ClientSecret *string `json:"clientSecret,omitempty"`
 
@@ -461,9 +464,6 @@ type AppWithSecret struct {
 
 	// NameIdFormat SAML apps only: the NameID format.
 	NameIdFormat *string `json:"nameIdFormat,omitempty"`
-
-	// OauthId The OAuth ID the app sends as `client_id` at sign-in.
-	OauthId *string `json:"oauthId,omitempty"`
 
 	// PostLogoutRedirectUris The exact addresses the project may send users back to after sign-out.
 	PostLogoutRedirectUris *[]string `json:"postLogoutRedirectUris,omitempty"`
@@ -867,14 +867,17 @@ type BrandingSuggestion struct {
 
 // BrokerProvider A sign-in provider a project's sign-in can send people to. An `oidc` provider finds its
 // endpoints from the issuer's discovery document, so the issuer must serve one over HTTPS. A
-// `google` or `github` provider needs only an OAuth ID and a client secret: the
+// `google` or `github` provider needs only a client ID and a client secret: the
 // issuer and endpoints are fixed, and a project holds at most one provider of each. A `google` or `github`
-// provider of a development project may use Skycloak dev keys instead of its own OAuth ID and
+// provider of a development project may use Skycloak dev keys instead of its own client ID and
 // client secret.
 type BrokerProvider struct {
 	// AuthorizationEndpoint The provider's authorization endpoint, from discovery or fixed by its type.
-	AuthorizationEndpoint *string    `json:"authorizationEndpoint,omitempty"`
-	CreatedAt             *time.Time `json:"createdAt,omitempty"`
+	AuthorizationEndpoint *string `json:"authorizationEndpoint,omitempty"`
+
+	// ClientId The client ID the project holds at the provider. It is empty when `devKeys` is true.
+	ClientId  *string    `json:"clientId,omitempty"`
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
 
 	// DevKeys Whether the provider signs people in with Skycloak dev keys instead of the project's own OAuth
 	// ID and client secret.
@@ -899,9 +902,6 @@ type BrokerProvider struct {
 	// Name A name for the provider, 1 to 100 characters, for the project's admins.
 	Name *string `json:"name,omitempty"`
 
-	// OauthId The OAuth ID the project holds at the provider. It is empty when `devKeys` is true.
-	OauthId *string `json:"oauthId,omitempty"`
-
 	// TokenEndpoint The provider's token endpoint, from discovery or fixed by its type.
 	TokenEndpoint *string `json:"tokenEndpoint,omitempty"`
 
@@ -910,19 +910,23 @@ type BrokerProvider struct {
 }
 
 // BrokerProviderCreate What a project sends to add a provider. Without a `type` the provider is `oidc`, and it needs
-// a name and an issuer. A `google`, `microsoft` or `github` provider sends an OAuth ID and a
+// a name and an issuer. A `google`, `microsoft` or `github` provider sends a client ID and a
 // client secret only; sending an issuer is refused, and a project holds at most one provider
-// of each. A `google` or `github` provider of a development project may send `devKeys` instead of an OAuth ID
+// of each. A `google` or `github` provider of a development project may send `devKeys` instead of a client ID
 // and a client secret.
 type BrokerProviderCreate struct {
+	// ClientId The client ID the project holds at the provider, 1 to 512 characters. Required unless `devKeys`
+	// is true, and then left out.
+	ClientId *string `json:"clientId,omitempty"`
+
 	// ClientSecret The client secret the project holds at the provider. It is kept sealed and never answered.
 	// Required unless `devKeys` is true, and then left out. For an `apple` provider it is the app's
 	// signing key as JSON with `team_id` and `key_id` (ten letters and digits each) and `private_key`
 	// (the PEM text of the `.p8` file, a P-256 key), checked when it is sent.
 	ClientSecret *string `json:"clientSecret,omitempty"`
 
-	// DevKeys Sign people in with Skycloak dev keys instead of the project's own OAuth ID and client secret.
-	// Only a `google` or `github` provider of a development project may, and it sends no `oauthId` and no
+	// DevKeys Sign people in with Skycloak dev keys instead of the project's own client ID and client secret.
+	// Only a `google` or `github` provider of a development project may, and it sends no `clientId` and no
 	// `clientSecret`. Dev keys are for testing: a project that is not a development project signs in
 	// with its own keys.
 	DevKeys *bool `json:"devKeys,omitempty"`
@@ -939,10 +943,6 @@ type BrokerProviderCreate struct {
 	// Name A name for the provider, 1 to 100 characters, for the project's admins. Required for an
 	// `oidc` provider; left out on a preset provider, it is `Google`, `Microsoft` or `GitHub`.
 	Name *string `json:"name,omitempty"`
-
-	// OauthId The OAuth ID the project holds at the provider, 1 to 512 characters. Required unless `devKeys`
-	// is true, and then left out.
-	OauthId *string `json:"oauthId,omitempty"`
 
 	// Type The kind of provider. Left out, it is `oidc`.
 	Type *BrokerProviderType `json:"type,omitempty"`
@@ -1106,6 +1106,9 @@ type ProjectSession struct {
 	// City The city the address is in, or `unknown`.
 	City string `json:"city"`
 
+	// ClientIds The apps, by client ID, that hold refresh tokens in the session.
+	ClientIds []string `json:"clientIds"`
+
 	// Country The country the address is in, as a two-letter code, or `unknown`.
 	Country string `json:"country"`
 
@@ -1131,9 +1134,6 @@ type ProjectSession struct {
 
 	// LastActiveAt When the session was last used, to the minute.
 	LastActiveAt time.Time `json:"lastActiveAt"`
-
-	// OauthIds The apps, by OAuth ID, that hold refresh tokens in the session.
-	OauthIds []string `json:"oauthIds"`
 
 	// Os The operating system, parsed from the user agent, or `unknown`.
 	Os string `json:"os"`
@@ -1430,6 +1430,9 @@ type UserSession struct {
 	// City The city the address is in, or `unknown`.
 	City string `json:"city"`
 
+	// ClientIds The apps, by client ID, that hold refresh tokens in the session.
+	ClientIds []string `json:"clientIds"`
+
 	// Country The country the address is in, as a two-letter code, or `unknown`.
 	Country string `json:"country"`
 
@@ -1452,9 +1455,6 @@ type UserSession struct {
 
 	// LastActiveAt When the session was last used, to the minute.
 	LastActiveAt time.Time `json:"lastActiveAt"`
-
-	// OauthIds The apps, by OAuth ID, that hold refresh tokens in the session.
-	OauthIds []string `json:"oauthIds"`
 
 	// Os The operating system, parsed from the user agent, or `unknown`.
 	Os string `json:"os"`

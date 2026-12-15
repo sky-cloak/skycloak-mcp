@@ -2689,7 +2689,7 @@ paths:
       operationId: BrokerProviders_create
       description: |-
         Adds a provider. An `oidc` issuer that does not serve a usable discovery document, or a field that
-        is out of bounds, answers 400; an issuer and OAuth ID the project already has, a second
+        is out of bounds, answers 400; an issuer and client ID the project already has, a second
         `google` or `github` provider, or `devKeys` on a project that is not a development project,
         answers 409.
       parameters:
@@ -3454,7 +3454,7 @@ components:
         - id
         - projectId
         - name
-        - oauthId
+        - clientId
         - protocol
         - clientType
         - grantTypes
@@ -3474,9 +3474,9 @@ components:
           minLength: 1
           maxLength: 100
           description: The app's name, shown to users on the sign-in page.
-        oauthId:
+        clientId:
           type: string
-          description: The OAuth ID the app sends as `client_id` at sign-in.
+          description: The OAuth client ID the app sends to the project's address.
           readOnly: true
         protocol:
           allOf:
@@ -3771,7 +3771,7 @@ components:
         - id
         - projectId
         - name
-        - oauthId
+        - clientId
         - protocol
         - clientType
         - grantTypes
@@ -3791,9 +3791,9 @@ components:
           minLength: 1
           maxLength: 100
           description: The app's name, shown to users on the sign-in page.
-        oauthId:
+        clientId:
           type: string
-          description: The OAuth ID the app sends as `client_id` at sign-in.
+          description: The OAuth client ID the app sends to the project's address.
           readOnly: true
         protocol:
           allOf:
@@ -4503,7 +4503,7 @@ components:
         - type
         - name
         - issuer
-        - oauthId
+        - clientId
         - authorizationEndpoint
         - tokenEndpoint
         - devKeys
@@ -4534,9 +4534,9 @@ components:
             Only for a `microsoft` provider limited to one directory: the ID of that directory. Left out,
             people of every organization may sign in.
           readOnly: true
-        oauthId:
+        clientId:
           type: string
-          description: The OAuth ID the project holds at the provider. It is empty when `devKeys` is true.
+          description: The client ID the project holds at the provider. It is empty when `devKeys` is true.
           readOnly: true
         authorizationEndpoint:
           type: string
@@ -4573,9 +4573,9 @@ components:
       description: |-
         A sign-in provider a project's sign-in can send people to. An `oidc` provider finds its
         endpoints from the issuer's discovery document, so the issuer must serve one over HTTPS. A
-        `google` or `github` provider needs only an OAuth ID and a client secret: the
+        `google` or `github` provider needs only a client ID and a client secret: the
         issuer and endpoints are fixed, and a project holds at most one provider of each. A `google` or `github`
-        provider of a development project may use Skycloak dev keys instead of its own OAuth ID and
+        provider of a development project may use Skycloak dev keys instead of its own client ID and
         client secret.
     BrokerProviderCreate:
       type: object
@@ -4598,12 +4598,12 @@ components:
           description: |-
             The provider's issuer: an `https` address without a query or fragment, at most 2048
             characters. Required for an `oidc` provider and left out on a preset one.
-        oauthId:
+        clientId:
           type: string
           minLength: 1
           maxLength: 512
           description: |-
-            The OAuth ID the project holds at the provider, 1 to 512 characters. Required unless `devKeys`
+            The client ID the project holds at the provider, 1 to 512 characters. Required unless `devKeys`
             is true, and then left out.
         clientSecret:
           type: string
@@ -4617,8 +4617,8 @@ components:
         devKeys:
           type: boolean
           description: |-
-            Sign people in with Skycloak dev keys instead of the project's own OAuth ID and client secret.
-            Only a `google` or `github` provider of a development project may, and it sends no `oauthId` and no
+            Sign people in with Skycloak dev keys instead of the project's own client ID and client secret.
+            Only a `google` or `github` provider of a development project may, and it sends no `clientId` and no
             `clientSecret`. Dev keys are for testing: a project that is not a development project signs in
             with its own keys.
         directoryId:
@@ -4630,9 +4630,9 @@ components:
             on another type, answers 400.
       description: |-
         What a project sends to add a provider. Without a `type` the provider is `oidc`, and it needs
-        a name and an issuer. A `google`, `microsoft` or `github` provider sends an OAuth ID and a
+        a name and an issuer. A `google`, `microsoft` or `github` provider sends a client ID and a
         client secret only; sending an issuer is refused, and a project holds at most one provider
-        of each. A `google` or `github` provider of a development project may send `devKeys` instead of an OAuth ID
+        of each. A `google` or `github` provider of a development project may send `devKeys` instead of a client ID
         and a client secret.
     BrokerProviderPage:
       type: object
@@ -4903,7 +4903,7 @@ components:
         - signInMethod
         - createdAt
         - lastActiveAt
-        - oauthIds
+        - clientIds
         - current
         - userId
       properties:
@@ -4944,11 +4944,11 @@ components:
           type: string
           format: date-time
           description: When the session was last used, to the minute.
-        oauthIds:
+        clientIds:
           type: array
           items:
             type: string
-          description: The apps, by OAuth ID, that hold refresh tokens in the session.
+          description: The apps, by client ID, that hold refresh tokens in the session.
         current:
           type: boolean
           description: True for the user's most recently active session.
@@ -5492,7 +5492,7 @@ components:
         - signInMethod
         - createdAt
         - lastActiveAt
-        - oauthIds
+        - clientIds
         - current
       properties:
         id:
@@ -5532,11 +5532,11 @@ components:
           type: string
           format: date-time
           description: When the session was last used, to the minute.
-        oauthIds:
+        clientIds:
           type: array
           items:
             type: string
-          description: The apps, by OAuth ID, that hold refresh tokens in the session.
+          description: The apps, by client ID, that hold refresh tokens in the session.
         current:
           type: boolean
           description: True for the user's most recently active session.
