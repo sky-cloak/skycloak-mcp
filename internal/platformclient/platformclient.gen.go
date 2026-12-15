@@ -879,7 +879,7 @@ type BrokerProvider struct {
 	ClientId  *string    `json:"clientId,omitempty"`
 	CreatedAt *time.Time `json:"createdAt,omitempty"`
 
-	// DevKeys Whether the provider signs people in with Skycloak dev keys instead of the project's own OAuth
+	// DevKeys Whether the provider signs people in with Skycloak dev keys instead of the project's own client
 	// ID and client secret.
 	DevKeys *bool `json:"devKeys,omitempty"`
 

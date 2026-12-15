@@ -4556,7 +4556,7 @@ components:
         devKeys:
           type: boolean
           description: |-
-            Whether the provider signs people in with Skycloak dev keys instead of the project's own OAuth
+            Whether the provider signs people in with Skycloak dev keys instead of the project's own client
             ID and client secret.
           readOnly: true
         enabled:

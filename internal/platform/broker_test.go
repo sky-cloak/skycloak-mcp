@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -11,6 +12,21 @@ import (
 )
 
 const provID = "33333333-3333-3333-3333-333333333333"
+
+// marshalledKeys is v as a tool result puts it on the wire, so a wrong JSON
+// tag fails a test that the Go struct fields alone would pass.
+func marshalledKeys(t *testing.T, v any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
 
 func brokerHandler(onCreate func(body string)) http.HandlerFunc {
 	base := "/v1/workspaces/" + wsID + "/projects/" + projID
@@ -51,6 +67,13 @@ func TestAddGoogleProvider(t *testing.T) {
 	}
 	if p.ID != provID || p.Type != "google" || p.ClientID != "cid" {
 		t.Fatalf("provider = %+v", p)
+	}
+	keys := marshalledKeys(t, p)
+	if keys["client_id"] != "cid" {
+		t.Errorf("tool output = %v, want client_id %q", keys, "cid")
+	}
+	if _, ok := keys["oauth_id"]; ok {
+		t.Errorf("tool output still carries oauth_id: %v", keys)
 	}
 	for _, want := range []string{`"type":"google"`, `"clientId":"cid"`, `"clientSecret":"csecret"`} {
 		if !strings.Contains(sent, want) {

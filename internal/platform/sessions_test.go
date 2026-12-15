@@ -50,6 +50,13 @@ func TestListUserSessions(t *testing.T) {
 		s.SignInMethod != "passkey" || !s.Current || len(s.ClientIDs) != 1 || s.LastActiveAt.Sub(s.CreatedAt).Hours() != 1 {
 		t.Fatalf("session = %+v", s)
 	}
+	keys := marshalledKeys(t, s)
+	if ids, ok := keys["client_ids"].([]any); !ok || len(ids) != 1 || ids[0] != "web" {
+		t.Errorf("tool output = %v, want client_ids [web]", keys)
+	}
+	if _, ok := keys["oauth_ids"]; ok {
+		t.Errorf("tool output still carries oauth_ids: %v", keys)
+	}
 }
 
 func TestListProjectSessionsSendsFiltersAndReadsThePage(t *testing.T) {
@@ -69,6 +76,13 @@ func TestListProjectSessionsSendsFiltersAndReadsThePage(t *testing.T) {
 	}
 	if got := page.Sessions[0]; got.UserID != sessUser || got.Email != "a@example.test" || got.ID != sessID {
 		t.Fatalf("session = %+v", got)
+	}
+	keys := marshalledKeys(t, page.Sessions[0])
+	if ids, ok := keys["client_ids"].([]any); !ok || len(ids) != 1 || ids[0] != "web" {
+		t.Errorf("tool output = %v, want client_ids [web]", keys)
+	}
+	if _, ok := keys["oauth_ids"]; ok {
+		t.Errorf("tool output still carries oauth_ids: %v", keys)
 	}
 }
 
