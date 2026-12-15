@@ -1428,14 +1428,21 @@ type ClusterExtension struct {
 	AvailableVersion string `json:"available_version,omitempty"`
 	Status           string `json:"status"`
 	UpgradeAvailable bool   `json:"upgrade_available"`
+	Error            string `json:"error,omitempty"`
 }
 
+// clusterExtensionFromAPI also maps the install and upgrade results; the API
+// sets the error line only on a failed list row, so it stays empty there.
 func clusterExtensionFromAPI(e *apiclient.ClusterExtension) ClusterExtension {
-	return ClusterExtension{
+	out := ClusterExtension{
 		ExtensionID: uuidString(e.ExtensionId), ExtensionName: e.ExtensionName, Source: string(e.ExtensionSource),
 		InstalledVersion: e.InstalledVersion, AvailableVersion: nstrN(e.AvailableVersion),
 		Status: string(e.Status), UpgradeAvailable: e.UpgradeAvailable,
 	}
+	if e.Error != nil {
+		out.Error = *e.Error
+	}
+	return out
 }
 
 // ListClusterExtensions returns the extensions installed on a cluster.
