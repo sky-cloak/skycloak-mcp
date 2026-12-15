@@ -91,11 +91,13 @@ func listClusterExtensionsHandler(api API) mcp.ToolHandlerFor[ListDomainsInput, 
 			return toolError(err), ClusterExtensionsOutput{}, nil
 		}
 		var b strings.Builder
-		for _, e := range exts {
+		for i := range exts {
+			e := &exts[i]
+			e.Error = errorLine(e.Error)
 			fmt.Fprintf(&b, "- %s (%s): installed=%s available=%s status=%s upgrade_available=%t\n",
 				e.ExtensionName, e.ExtensionID, versionLabel(e.InstalledVersion), versionLabel(e.AvailableVersion), e.Status, e.UpgradeAvailable)
 			if e.Error != "" {
-				fmt.Fprintf(&b, "  error: %s\n", errorLine(e.Error))
+				fmt.Fprintf(&b, "  error: %s\n", e.Error)
 			}
 		}
 		if len(exts) == 0 {

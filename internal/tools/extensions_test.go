@@ -138,3 +138,15 @@ func TestErrorLineFoldsAndCaps(t *testing.T) {
 		t.Errorf("errorLine length = %d, want %d", len([]rune(got)), maxErrorLine)
 	}
 }
+
+// The structured error is folded and cut the same way as the text line.
+func TestListClusterExtensionsBoundsStructuredError(t *testing.T) {
+	api := stubAPI{clusExts: []skycloak.ClusterExtension{
+		{ExtensionID: "e1", ExtensionName: "Broken", Status: "failed", Error: "first\nsecond " + strings.Repeat("x", 800)},
+	}}
+	_, out, _ := listClusterExtensionsHandler(api)(context.Background(), nil, ListDomainsInput{ClusterID: "c1"})
+	got := out.Extensions[0].Error
+	if strings.Contains(got, "\n") || len([]rune(got)) != maxErrorLine {
+		t.Errorf("structured error = %d chars, newline=%v", len([]rune(got)), strings.Contains(got, "\n"))
+	}
+}
