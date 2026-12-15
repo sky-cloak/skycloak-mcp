@@ -39,6 +39,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/term"
 
+	"github.com/sky-cloak/skycloak-mcp/internal/apiclient"
 	"github.com/sky-cloak/skycloak-mcp/internal/auth"
 	"github.com/sky-cloak/skycloak-mcp/internal/platform"
 	"github.com/sky-cloak/skycloak-mcp/internal/skycloak"
@@ -125,7 +126,7 @@ func runServer(ctx context.Context, args []string) {
 	}
 
 	endpoint := getenv("SKYCLOAK_ENDPOINT", "https://api.skycloak.io")
-	apiVersion := getenv("SKYCLOAK_API_VERSION", "2026-06-01.beta")
+	apiVersion := defaultAPIVersion()
 	userAgent := "skycloak-mcp/" + version
 
 	switch *transport {
@@ -699,4 +700,13 @@ func getenv(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// envAPIVersion overrides the API version the server asks for.
+const envAPIVersion = "SKYCLOAK_API_VERSION"
+
+// defaultAPIVersion is the version both transports send: the environment
+// override when set, otherwise the version the committed spec declares.
+func defaultAPIVersion() string {
+	return getenv(envAPIVersion, apiclient.DefaultAPIVersion)
 }
