@@ -21,7 +21,7 @@ func registerExtensionReadTools(s *mcp.Server, api API) {
 	addTool(s, &mcp.Tool{
 		Name: "skycloak_list_cluster_extensions",
 		Description: "List the extensions installed on one cluster, each with its installed version, the version available for that cluster's Keycloak, its status and upgrade_available. " +
-			"This is the installed set, while skycloak_list_extensions is the catalog to install from. Poll it after installing, upgrading or uninstalling, since those are asynchronous.",
+			"This is the installed set, while skycloak_list_extensions is the catalog to install from. Poll it after installing, upgrading or uninstalling, since those are asynchronous. A failed extension carries the build's error line in its error field.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List installed extensions"},
 	}, listClusterExtensionsHandler(api))
 }
@@ -94,6 +94,9 @@ func listClusterExtensionsHandler(api API) mcp.ToolHandlerFor[ListDomainsInput, 
 		for _, e := range exts {
 			fmt.Fprintf(&b, "- %s (%s): installed=%s available=%s status=%s upgrade_available=%t\n",
 				e.ExtensionName, e.ExtensionID, versionLabel(e.InstalledVersion), versionLabel(e.AvailableVersion), e.Status, e.UpgradeAvailable)
+			if e.Error != "" {
+				fmt.Fprintf(&b, "  error: %s\n", e.Error)
+			}
 		}
 		if len(exts) == 0 {
 			b.WriteString("No extensions installed on this cluster.")

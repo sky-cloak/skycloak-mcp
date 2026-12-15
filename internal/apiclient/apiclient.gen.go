@@ -1066,10 +1066,13 @@ type ClusterCredentials struct {
 type ClusterExtension struct {
 	// AvailableVersion Version the cluster would get by upgrading now. For `platform` extensions it is the build published for the cluster's Keycloak version (`unknown` when that build states no version), and `null` when no build supports the cluster's Keycloak version. For `custom` extensions it is the latest uploaded version.
 	AvailableVersion nullable.Nullable[string] `json:"available_version" validate:"omitnil,max=500"`
-	ExtensionId      ExtensionId               `json:"extension_id"`
-	ExtensionName    string                    `json:"extension_name" validate:"omitnil,max=500"`
-	ExtensionSource  ExtensionSource           `json:"extension_source"`
-	InstalledAt      time.Time                 `json:"installed_at"`
+
+	// Error The build's error line when `status` is `failed` because the image build gave up. Absent otherwise.
+	Error           *string         `json:"error,omitempty"`
+	ExtensionId     ExtensionId     `json:"extension_id"`
+	ExtensionName   string          `json:"extension_name" validate:"omitnil,max=500"`
+	ExtensionSource ExtensionSource `json:"extension_source"`
+	InstalledAt     time.Time       `json:"installed_at"`
 
 	// InstalledVersion Version currently running on the cluster. For `platform` extensions this is the upstream release string of the installed build (not necessarily semver, for example `1.4.1-SNAPSHOT`), or `unknown` when it cannot be determined. For `custom` extensions it is the uploader-supplied version.
 	InstalledVersion string `json:"installed_version" validate:"omitnil,max=500"`

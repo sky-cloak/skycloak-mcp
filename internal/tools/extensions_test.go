@@ -108,3 +108,24 @@ func TestUninstallExtensionConfirmed(t *testing.T) {
 		t.Fatalf("uninstall confirmed: err=%v res=%v", err, res.IsError)
 	}
 }
+
+// A failed extension shows the build's error line under its row; rows that
+// did not fail print no error line.
+func TestListClusterExtensionsPrintsErrorLine(t *testing.T) {
+	api := stubAPI{clusExts: []skycloak.ClusterExtension{
+		{ExtensionID: "e1", ExtensionName: "Broken", InstalledVersion: "1.0.0", Status: "failed", Error: "provider class not found"},
+		{ExtensionID: "e2", ExtensionName: "Fine", InstalledVersion: "1.0.0", Status: "active"},
+	}}
+	res, out, _ := listClusterExtensionsHandler(api)(context.Background(), nil, ListDomainsInput{ClusterID: "c1"})
+	txt := res.Content[0].(*mcp.TextContent).Text
+	if !strings.Contains(txt, "status=failed upgrade_available=false\n  error: provider class not found\n") {
+		t.Errorf("missing error line in:\n%s", txt)
+	}
+	if strings.Count(txt, "error:") != 1 {
+		t.Errorf("want one error line in:\n%s", txt)
+	}
+	if out.Extensions[0].Error != "provider class not found" {
+		t.Errorf("structured error = %q", out.Extensions[0].Error)
+	}
+	assertNoDashes(t, txt)
+}

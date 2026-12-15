@@ -24286,6 +24286,9 @@ components:
           format: date-time
           nullable: true
           description: When the installation status last changed.
+        error:
+          type: string
+          description: The build's error line when `status` is `failed` because the image build gave up. Absent otherwise.
       example:
         extension_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
         extension_name: Social Login Bundle
