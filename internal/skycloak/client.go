@@ -1431,6 +1431,8 @@ type ClusterExtension struct {
 	Error            string `json:"error,omitempty"`
 }
 
+// clusterExtensionFromAPI also maps the install and upgrade results; the API
+// sets the error line only on a failed list row, so it stays empty there.
 func clusterExtensionFromAPI(e *apiclient.ClusterExtension) ClusterExtension {
 	out := ClusterExtension{
 		ExtensionID: uuidString(e.ExtensionId), ExtensionName: e.ExtensionName, Source: string(e.ExtensionSource),

@@ -129,3 +129,12 @@ func TestListClusterExtensionsPrintsErrorLine(t *testing.T) {
 	}
 	assertNoDashes(t, txt)
 }
+
+func TestErrorLineFoldsAndCaps(t *testing.T) {
+	if got := errorLine("first\n  second\r\n\tthird "); got != "first second third" {
+		t.Errorf("errorLine folded = %q", got)
+	}
+	if got := errorLine(strings.Repeat("x", 800)); len([]rune(got)) != maxErrorLine {
+		t.Errorf("errorLine length = %d, want %d", len([]rune(got)), maxErrorLine)
+	}
+}

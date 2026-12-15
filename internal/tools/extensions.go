@@ -95,7 +95,7 @@ func listClusterExtensionsHandler(api API) mcp.ToolHandlerFor[ListDomainsInput, 
 			fmt.Fprintf(&b, "- %s (%s): installed=%s available=%s status=%s upgrade_available=%t\n",
 				e.ExtensionName, e.ExtensionID, versionLabel(e.InstalledVersion), versionLabel(e.AvailableVersion), e.Status, e.UpgradeAvailable)
 			if e.Error != "" {
-				fmt.Fprintf(&b, "  error: %s\n", e.Error)
+				fmt.Fprintf(&b, "  error: %s\n", errorLine(e.Error))
 			}
 		}
 		if len(exts) == 0 {
@@ -177,4 +177,17 @@ func uninstallExtensionHandler(api API) mcp.ToolHandlerFor[UninstallExtensionInp
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("Uninstalled extension %s.", in.ExtensionID)}}}, struct{}{}, nil
 	}
+}
+
+// maxErrorLine caps the error text printed under an extension row.
+const maxErrorLine = 500
+
+// errorLine folds free text onto one line, so a multi-line value cannot read
+// as extra rows, and cuts it to maxErrorLine characters.
+func errorLine(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > maxErrorLine {
+		s = string(r[:maxErrorLine])
+	}
+	return s
 }
