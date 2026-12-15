@@ -26,7 +26,7 @@ func (s *stubBroker) ListProviders(_ context.Context, project string) ([]platfor
 
 func (s *stubBroker) AddGoogleProvider(_ context.Context, project, id, secret string) (platform.Provider, string, error) {
 	s.calls = append(s.calls, "add "+project+" "+id+" "+secret)
-	return platform.Provider{ID: "prov-1", Name: "Google", Type: "google", OAuthID: id}, s.callback, s.err
+	return platform.Provider{ID: "prov-1", Name: "Google", Type: "google", ClientID: id}, s.callback, s.err
 }
 
 func (s *stubBroker) AddGoogleDevKeysProvider(_ context.Context, project string) (platform.Provider, error) {
@@ -36,7 +36,7 @@ func (s *stubBroker) AddGoogleDevKeysProvider(_ context.Context, project string)
 
 func (s *stubBroker) AddGithubProvider(_ context.Context, project, id, secret string) (platform.Provider, string, error) {
 	s.calls = append(s.calls, "add-github "+project+" "+id+" "+secret)
-	return platform.Provider{ID: "prov-2", Name: "GitHub", Type: "github", OAuthID: id}, s.callback, s.err
+	return platform.Provider{ID: "prov-2", Name: "GitHub", Type: "github", ClientID: id}, s.callback, s.err
 }
 
 func (s *stubBroker) AddGithubDevKeysProvider(_ context.Context, project string) (platform.Provider, error) {
@@ -141,7 +141,7 @@ func TestAddGoogleProviderOneKeyIsRefused(t *testing.T) {
 
 func TestAddGoogleProviderDevKeysConflict(t *testing.T) {
 	for _, msg := range []string{
-		"Skycloak dev keys are for development projects only: use the project's own OAuth ID and client secret.",
+		"Skycloak dev keys are for development projects only: use the project's own client ID and client secret.",
 		"The project already has a provider of this type.",
 	} {
 		b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "conflict", Message: msg}}
@@ -295,7 +295,7 @@ func TestAddGithubProviderOwnKeys(t *testing.T) {
 	if strings.Contains(txt, "topsecret") {
 		t.Fatalf("the secret appears in the result: %q", txt)
 	}
-	if out.CallbackURL != b.callback || out.Provider.Type != "github" || out.Provider.OAuthID != "cid" {
+	if out.CallbackURL != b.callback || out.Provider.Type != "github" || out.Provider.ClientID != "cid" {
 		t.Fatalf("out = %+v", out)
 	}
 }

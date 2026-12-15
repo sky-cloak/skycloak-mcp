@@ -21,7 +21,7 @@ type SessionsAPI interface {
 func registerPlatformSessions(s *mcp.Server, api SessionsAPI, allowWrites bool) {
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_list_user_sessions",
-		Description: "List a user's live sessions in a project, most recently active first. Each has an id, device, browser, operating system, the address it signed in from (shown only when the caller may manage the project's users), city, subdivision, country, sign-in method, when it began, when it was last active, the apps (OAuth IDs) that hold refresh tokens in it, and a marker on the most recently active one. Ended and expired sessions are not listed, and no token is returned.",
+		Description: "List a user's live sessions in a project, most recently active first. Each has an id, device, browser, operating system, the address it signed in from (shown only when the caller may manage the project's users), city, subdivision, country, sign-in method, when it began, when it was last active, the apps (client IDs) that hold refresh tokens in it, and a marker on the most recently active one. Ended and expired sessions are not listed, and no token is returned.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List user sessions"},
 	}, listUserSessionsHandler(api))
 	addTool(s, &mcp.Tool{
@@ -183,8 +183,8 @@ func sessionLine(s platform.UserSession) string {
 	fmt.Fprintf(&b, ", %s, %s, %s", s.City, s.Subdivision, s.Country)
 	fmt.Fprintf(&b, ", signed in by %s at %s, last active %s",
 		s.SignInMethod, s.CreatedAt.UTC().Format("2006-01-02 15:04Z"), s.LastActiveAt.UTC().Format("2006-01-02 15:04Z"))
-	if len(s.OAuthIDs) > 0 {
-		fmt.Fprintf(&b, ", apps %s", strings.Join(s.OAuthIDs, " "))
+	if len(s.ClientIDs) > 0 {
+		fmt.Fprintf(&b, ", apps %s", strings.Join(s.ClientIDs, " "))
 	}
 	if s.Current {
 		b.WriteString(", most recently active")

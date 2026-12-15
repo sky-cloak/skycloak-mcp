@@ -22,7 +22,7 @@ type UserSession struct {
 	SignInMethod string    `json:"sign_in_method" jsonschema:"password, passkey, federated or recovery_code, or unknown"`
 	CreatedAt    time.Time `json:"created_at" jsonschema:"when the user signed in"`
 	LastActiveAt time.Time `json:"last_active_at" jsonschema:"when the session was last used, to the minute"`
-	OAuthIDs     []string  `json:"oauth_ids" jsonschema:"the apps, by OAuth ID, that hold refresh tokens in the session"`
+	ClientIDs    []string  `json:"client_ids" jsonschema:"the apps, by client ID, that hold refresh tokens in the session"`
 	Current      bool      `json:"current" jsonschema:"true for the user's most recently active session"`
 }
 
@@ -64,11 +64,11 @@ func sessionFromAPI(s *platformclient.UserSession) UserSession {
 		SignInMethod: s.SignInMethod,
 		CreatedAt:    s.CreatedAt,
 		LastActiveAt: s.LastActiveAt,
-		OAuthIDs:     s.OauthIds,
+		ClientIDs:    s.ClientIds,
 		Current:      s.Current,
 	}
-	if out.OAuthIDs == nil {
-		out.OAuthIDs = []string{}
+	if out.ClientIDs == nil {
+		out.ClientIDs = []string{}
 	}
 	if s.IpAddress != nil {
 		out.IPAddress = *s.IpAddress
@@ -80,7 +80,7 @@ func projectSessionFromAPI(s *platformclient.ProjectSession) ProjectSession {
 	base := sessionFromAPI(&platformclient.UserSession{
 		Browser: s.Browser, City: s.City, Country: s.Country, CreatedAt: s.CreatedAt,
 		Current: s.Current, Device: s.Device, Id: s.Id, IpAddress: s.IpAddress,
-		LastActiveAt: s.LastActiveAt, OauthIds: s.OauthIds, Os: s.Os,
+		LastActiveAt: s.LastActiveAt, ClientIds: s.ClientIds, Os: s.Os,
 		SignInMethod: s.SignInMethod, Subdivision: s.Subdivision,
 	})
 	out := ProjectSession{UserSession: base, UserID: s.UserId.String()}

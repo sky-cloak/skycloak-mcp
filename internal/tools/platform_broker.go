@@ -13,9 +13,9 @@ import (
 // BrokerAPI is the part of the Platform client the sign-in provider tools use.
 type BrokerAPI interface {
 	ListProviders(ctx context.Context, projectID string) ([]platform.Provider, error)
-	AddGoogleProvider(ctx context.Context, projectID, oauthID, clientSecret string) (platform.Provider, string, error)
+	AddGoogleProvider(ctx context.Context, projectID, clientID, clientSecret string) (platform.Provider, string, error)
 	AddGoogleDevKeysProvider(ctx context.Context, projectID string) (platform.Provider, error)
-	AddGithubProvider(ctx context.Context, projectID, oauthID, clientSecret string) (platform.Provider, string, error)
+	AddGithubProvider(ctx context.Context, projectID, clientID, clientSecret string) (platform.Provider, string, error)
 	AddGithubDevKeysProvider(ctx context.Context, projectID string) (platform.Provider, error)
 	DeleteProvider(ctx context.Context, projectID, providerID string) error
 	GetBrokerSetting(ctx context.Context, projectID string) (platform.BrokerSetting, error)
@@ -128,7 +128,7 @@ type AddGithubProviderOutput struct {
 type socialProvider struct {
 	name         string // as shown to people: Google, GitHub
 	callbackKind string // what the provider calls the registered address
-	addOwn       func(ctx context.Context, projectID, oauthID, clientSecret string) (platform.Provider, string, error)
+	addOwn       func(ctx context.Context, projectID, clientID, clientSecret string) (platform.Provider, string, error)
 	addDev       func(ctx context.Context, projectID string) (platform.Provider, error)
 }
 

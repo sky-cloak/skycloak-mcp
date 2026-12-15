@@ -22,6 +22,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `skycloak_add_github_provider` adds GitHub sign-in to a project the same way as Google: Skycloak dev keys by default, or your own `client_id` and `client_secret` together. Giving only one is refused, the result says which keys are in use, and the secret is never shown.
 
 ### Changed
+- **Breaking:** the provider result field `oauth_id` is now `client_id` (`skycloak_list_providers`, `skycloak_add_google_provider`, `skycloak_add_github_provider`), and the session result field `oauth_ids` is now `client_ids` (`skycloak_list_user_sessions`, `skycloak_list_project_sessions`). Callers that read the old names must switch.
 - `skycloak_add_google_provider` now uses dev keys by default: with no `client_id` and `client_secret` it adds Google sign-in with dev keys, and with both it uses them. Giving only one is refused. The `use_dev_keys` argument is gone, and the result says which keys are in use.
 
 ### Changed
