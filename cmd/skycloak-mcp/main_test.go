@@ -1,9 +1,13 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/sky-cloak/skycloak-mcp/internal/apiclient"
+	"github.com/sky-cloak/skycloak-mcp/internal/skycloak"
 )
 
 func TestReadonlyModeDefaultsToFalse(t *testing.T) {
@@ -115,5 +119,35 @@ func TestOpenAIChallengeAbsentWhenUnset(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/.well-known/openai-apps-challenge", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404 when OPENAI_APPS_CHALLENGE_TOKEN is unset", rec.Code)
+	}
+}
+
+// apiVersionSent builds a client with the version the server would use and
+// returns the API-Version header its first request carries.
+func apiVersionSent(t *testing.T) string {
+	t.Helper()
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("API-Version")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer srv.Close()
+	client := skycloak.New(srv.URL, "key", defaultAPIVersion())
+	_, _ = client.ListClusters(context.Background(), skycloak.ListClustersParams{})
+	return got
+}
+
+func TestAPIVersionDefaultsToGeneratedConstant(t *testing.T) {
+	t.Setenv("SKYCLOAK_API_VERSION", "")
+	if got := apiVersionSent(t); got != apiclient.DefaultAPIVersion {
+		t.Fatalf("API-Version = %q, want %q", got, apiclient.DefaultAPIVersion)
+	}
+}
+
+func TestAPIVersionEnvOverridesDefault(t *testing.T) {
+	t.Setenv("SKYCLOAK_API_VERSION", "2099-01-01")
+	if got := apiVersionSent(t); got != "2099-01-01" {
+		t.Fatalf("API-Version = %q, want the override", got)
 	}
 }
