@@ -64,7 +64,7 @@ func TestListClusterExtensionsCarriesAvailableVersion(t *testing.T) {
 }
 
 func TestListClusterExtensionsCarriesErrorLine(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, 200, `[
 			{"extension_id":"`+extID+`","extension_name":"Broken","extension_source":"custom",
 			 "installed_version":"1.0.0","available_version":null,"status":"failed","upgrade_available":false,
