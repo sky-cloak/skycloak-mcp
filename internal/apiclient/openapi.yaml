@@ -24288,6 +24288,8 @@ components:
           description: When the installation status last changed.
         error:
           type: string
+          x-oapi-codegen-extra-tags:
+            validate: omitnil,max=500
           description: The build's error line when `status` is `failed` because the image build gave up. Absent otherwise.
       example:
         extension_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890

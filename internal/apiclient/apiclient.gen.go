@@ -1068,7 +1068,7 @@ type ClusterExtension struct {
 	AvailableVersion nullable.Nullable[string] `json:"available_version" validate:"omitnil,max=500"`
 
 	// Error The build's error line when `status` is `failed` because the image build gave up. Absent otherwise.
-	Error           *string         `json:"error,omitempty"`
+	Error           *string         `json:"error,omitempty" validate:"omitnil,max=500"`
 	ExtensionId     ExtensionId     `json:"extension_id"`
 	ExtensionName   string          `json:"extension_name" validate:"omitnil,max=500"`
 	ExtensionSource ExtensionSource `json:"extension_source"`
