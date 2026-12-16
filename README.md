@@ -295,7 +295,7 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_revert_look_field` | sets one draft field back to its live value | yes |
 | `skycloak_discard_look_draft` | drops the draft, so it is the live look again | yes |
 | `skycloak_apply_look_preset` | writes a preset's colors and font into the draft | yes |
-| `skycloak_preview_look` | returns a link to the project's Look tab in the console (when a console address is set) and a one-line summary of the draft: draft or live, layout and contrast result; no HTML, saves nothing | yes |
+| `skycloak_preview_look` | returns a link to the project's Look tab in the console (when a console address is set), a signed draft preview link for the target with its expiry (read-only, shareable, works for 15 minutes), and a one-line summary of the draft: draft or live, layout and contrast result; no HTML, saves nothing | yes |
 | `skycloak_publish_look` | makes the draft the live look at once; needs `confirm=true`, given only after the person agrees | yes |
 | `skycloak_restore_previous_look` | puts back the look that was live before the last change; needs `confirm=true` | yes |
 | `skycloak_remove_project_logo` | removes the project's logo at once, so the hosted pages and emails show the product name or nothing; the stored file is kept; leaves the draft alone; needs `confirm=true`, given only after the person agrees | yes |

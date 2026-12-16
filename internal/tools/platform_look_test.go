@@ -18,6 +18,8 @@ type stubLook struct {
 	changes platform.LookChanges
 	presets []platform.LookPreset
 	err     error
+	linkErr error
+	linked  platform.Look
 
 	calls    []string
 	saved    platform.Look
@@ -34,6 +36,15 @@ func (s *stubLook) GetLook(_ context.Context, p string) (platform.Look, error) {
 func (s *stubLook) GetLookDraft(_ context.Context, p string) (platform.LookDraft, error) {
 	s.calls = append(s.calls, "draft "+p)
 	return s.draft, s.err
+}
+
+func (s *stubLook) CreateLookPreviewLink(_ context.Context, p string, l platform.Look, screen string) (platform.LookPreviewLink, error) {
+	s.calls = append(s.calls, "preview-link "+p+" "+screen)
+	s.linked = l
+	if s.linkErr != nil {
+		return platform.LookPreviewLink{}, s.linkErr
+	}
+	return platform.LookPreviewLink{URL: "https://api.example.test/preview-link/" + screen + "/signed", ExpiresAt: "2026-12-16T10:15:00Z"}, nil
 }
 
 func (s *stubLook) SaveLookDraft(_ context.Context, p string, l platform.Look) (platform.LookDraft, error) {
@@ -353,7 +364,7 @@ func TestPreviewLookReadsTheDraftOnly(t *testing.T) {
 	if err != nil || res.IsError {
 		t.Fatalf("res=%q err=%v", resultText(res), err)
 	}
-	if !slices.Equal(l.calls, []string{"draft p1"}) {
+	if !slices.Equal(l.calls, []string{"draft p1", "preview-link p1 page"}) {
 		t.Fatalf("calls = %v", l.calls)
 	}
 	if out.Target != "page" || out.Scheme != "dark" || !strings.Contains(resultText(res), "Nothing is live") {
