@@ -132,6 +132,17 @@ const (
 	LogoStorageNotSetUpErrorCodeLogoStorageNotSetUp LogoStorageNotSetUpErrorCode = "logo_storage_not_set_up"
 )
 
+// Defines values for PreviewLinkScreen.
+const (
+	PreviewLinkScreenEmailCode     PreviewLinkScreen = "email_code"
+	PreviewLinkScreenEmailInvite   PreviewLinkScreen = "email_invite"
+	PreviewLinkScreenEmailReset    PreviewLinkScreen = "email_reset"
+	PreviewLinkScreenPage          PreviewLinkScreen = "page"
+	PreviewLinkScreenPasswordReset PreviewLinkScreen = "password_reset"
+	PreviewLinkScreenSignUp        PreviewLinkScreen = "sign_up"
+	PreviewLinkScreenTwoStepCode   PreviewLinkScreen = "two_step_code"
+)
+
 // Defines values for PreviewScheme.
 const (
 	PreviewSchemeDark  PreviewScheme = "dark"
@@ -844,6 +855,24 @@ type BrandingPreview struct {
 	Target PreviewTarget `json:"target"`
 }
 
+// BrandingPreviewLink A link to a draft look.
+type BrandingPreviewLink struct {
+	// ExpiresAt When the link stops working, 15 minutes after it was made.
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Url The address that opens the draft, on the API. Anyone who has it can see the draft until it expires.
+	Url string `json:"url"`
+}
+
+// BrandingPreviewLinkRequest A draft look and the screen to show it on.
+type BrandingPreviewLinkRequest struct {
+	// Branding The draft: every field a replacement takes, as it takes them.
+	Branding Branding `json:"branding"`
+
+	// Screen The screens a preview link shows: the pages and the emails of a project's sign-in.
+	Screen PreviewLinkScreen `json:"screen"`
+}
+
 // BrandingRevert The field of the draft to set back to its live value.
 type BrandingRevert struct {
 	// Field The fields of a look a draft can differ in.
@@ -1038,6 +1067,9 @@ type LogoStorageNotSetUpError struct {
 
 // LogoStorageNotSetUpErrorCode Sending again does not help until the region is set up.
 type LogoStorageNotSetUpErrorCode string
+
+// PreviewLinkScreen The screens a preview link shows: the pages and the emails of a project's sign-in.
+type PreviewLinkScreen string
 
 // PreviewScheme The color scheme a preview is drawn in.
 type PreviewScheme string
@@ -1596,6 +1628,9 @@ type ProjectBrandingPresetsApplyJSONRequestBody = BrandingPresetApply
 // ProjectBrandingPreviewJSONRequestBody defines body for ProjectBrandingPreview for application/json ContentType.
 type ProjectBrandingPreviewJSONRequestBody = BrandingPreview
 
+// ProjectBrandingCreatePreviewLinkJSONRequestBody defines body for ProjectBrandingCreatePreviewLink for application/json ContentType.
+type ProjectBrandingCreatePreviewLinkJSONRequestBody = BrandingPreviewLinkRequest
+
 // BrokerProvidersCreateJSONRequestBody defines body for BrokerProvidersCreate for application/json ContentType.
 type BrokerProvidersCreateJSONRequestBody = BrokerProviderCreate
 
@@ -1980,6 +2015,11 @@ type ClientInterface interface {
 	ProjectBrandingPreviewWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	ProjectBrandingPreview(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProjectBrandingCreatePreviewLinkWithBody request with any body
+	ProjectBrandingCreatePreviewLinkWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ProjectBrandingCreatePreviewLink(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingCreatePreviewLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ProjectBrandingPublish request
 	ProjectBrandingPublish(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2521,6 +2561,30 @@ func (c *Client) ProjectBrandingPreviewWithBody(ctx context.Context, workspaceId
 
 func (c *Client) ProjectBrandingPreview(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewProjectBrandingPreviewRequest(c.Server, workspaceId, projectId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingCreatePreviewLinkWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingCreatePreviewLinkRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectBrandingCreatePreviewLink(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingCreatePreviewLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectBrandingCreatePreviewLinkRequest(c.Server, workspaceId, projectId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4332,6 +4396,60 @@ func NewProjectBrandingPreviewRequestWithBody(server string, workspaceId Id, pro
 	return req, nil
 }
 
+// NewProjectBrandingCreatePreviewLinkRequest calls the generic ProjectBrandingCreatePreviewLink builder with application/json body
+func NewProjectBrandingCreatePreviewLinkRequest(server string, workspaceId Id, projectId Id, body ProjectBrandingCreatePreviewLinkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProjectBrandingCreatePreviewLinkRequestWithBody(server, workspaceId, projectId, "application/json", bodyReader)
+}
+
+// NewProjectBrandingCreatePreviewLinkRequestWithBody generates requests for ProjectBrandingCreatePreviewLink with any type of body
+func NewProjectBrandingCreatePreviewLinkRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/branding/preview-link", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewProjectBrandingPublishRequest generates requests for ProjectBrandingPublish
 func NewProjectBrandingPublishRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
 	var err error
@@ -5222,6 +5340,11 @@ type ClientWithResponsesInterface interface {
 	ProjectBrandingPreviewWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingPreviewResponse, error)
 
 	ProjectBrandingPreviewWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingPreviewResponse, error)
+
+	// ProjectBrandingCreatePreviewLinkWithBodyWithResponse request with any body
+	ProjectBrandingCreatePreviewLinkWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingCreatePreviewLinkResponse, error)
+
+	ProjectBrandingCreatePreviewLinkWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingCreatePreviewLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingCreatePreviewLinkResponse, error)
 
 	// ProjectBrandingPublishWithResponse request
 	ProjectBrandingPublishWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectBrandingPublishResponse, error)
@@ -6178,6 +6301,33 @@ func (r ProjectBrandingPreviewResponse) StatusCode() int {
 	return 0
 }
 
+type ProjectBrandingCreatePreviewLinkResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *BrandingPreviewLink
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectBrandingCreatePreviewLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectBrandingCreatePreviewLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ProjectBrandingPublishResponse struct {
 	Body                      []byte
 	HTTPResponse              *http.Response
@@ -6896,6 +7046,23 @@ func (c *ClientWithResponses) ProjectBrandingPreviewWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseProjectBrandingPreviewResponse(rsp)
+}
+
+// ProjectBrandingCreatePreviewLinkWithBodyWithResponse request with arbitrary body returning *ProjectBrandingCreatePreviewLinkResponse
+func (c *ClientWithResponses) ProjectBrandingCreatePreviewLinkWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProjectBrandingCreatePreviewLinkResponse, error) {
+	rsp, err := c.ProjectBrandingCreatePreviewLinkWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingCreatePreviewLinkResponse(rsp)
+}
+
+func (c *ClientWithResponses) ProjectBrandingCreatePreviewLinkWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrandingCreatePreviewLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrandingCreatePreviewLinkResponse, error) {
+	rsp, err := c.ProjectBrandingCreatePreviewLink(ctx, workspaceId, projectId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectBrandingCreatePreviewLinkResponse(rsp)
 }
 
 // ProjectBrandingPublishWithResponse request returning *ProjectBrandingPublishResponse
@@ -9172,6 +9339,67 @@ func ParseProjectBrandingPreviewResponse(rsp *http.Response) (*ProjectBrandingPr
 			return nil, err
 		}
 		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectBrandingCreatePreviewLinkResponse parses an HTTP response from a ProjectBrandingCreatePreviewLinkWithResponse call
+func ParseProjectBrandingCreatePreviewLinkResponse(rsp *http.Response) (*ProjectBrandingCreatePreviewLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectBrandingCreatePreviewLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BrandingPreviewLink
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
 
 	}
 
