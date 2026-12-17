@@ -25021,6 +25021,7 @@ type UpdateClusterSecurityResponse struct {
 	ApplicationproblemJSON429 *ErrorBody
 	ApplicationproblemJSON500 *ErrorBody
 	ApplicationproblemJSON501 *ErrorBody
+	ApplicationproblemJSON503 *ErrorBody
 }
 
 // Status returns HTTPResponse.Status
@@ -38287,6 +38288,13 @@ func ParseUpdateClusterSecurityResponse(rsp *http.Response) (*UpdateClusterSecur
 			return nil, err
 		}
 		response.ApplicationproblemJSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
 
 	}
 
