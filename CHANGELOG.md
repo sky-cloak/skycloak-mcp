@@ -7,6 +7,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Tools never return a secret. `skycloak_create_app` always asks the API for a reveal link and returns the IDs, client ID, URLs and that link, in its text and its structured result; a confidential app's client secret is shown once at the link, in the console, and never in the chat, and the tool description says so. A secret passed in, such as a provider's client secret, is never echoed. A test runs every registered project tool against a fake API that plants secrets and fails if any result holds one. The API client is regenerated for the link option.
 - `skycloak_list_cluster_extensions` returns the build's error line beside a failed extension: an `error` field in the structured result and an indented `error:` line under the extension in the text, both folded onto one line and cut to 500 characters. Install and upgrade results share the shape and carry the field when the API sets it. The API client is regenerated for the new field.
 - `skycloak_get_security_logs` takes `offset`, `start_time` and `end_time` (RFC 3339) and passes them to the API, and `limit` may be up to 1000. The result carries `has_more` and `next_offset`, and the tool description tells agents to page with `offset` to read a full range. A start or end time that is not RFC 3339 is refused rather than dropped.
 - The HTTP transport can trust a second token issuer. With `SKYCLOAK_BROKER_URL` set, `SKYCLOAK_TRUST_HUB_ISSUER=true` also accepts tokens of the realm issuer (Managed Keycloak only), and `SKYCLOAK_ADVERTISE_HUB_ISSUER=true` makes the metadata name the realm instead of the broker while both stay trusted. Tokens of any other issuer get a `401`. Both are off by default.
@@ -22,6 +23,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `skycloak_add_github_provider` adds GitHub sign-in to a project the same way as Google: Skycloak dev keys by default, or your own `client_id` and `client_secret` together. Giving only one is refused, the result says which keys are in use, and the secret is never shown.
 
 ### Changed
+- **Breaking:** the `client_secret` field of the `skycloak_create_app` result is removed and replaced by `reveal_link` and `reveal_expires_at`. A confidential app's secret is shown once at the reveal link, so callers that read it from the result must open the link instead.
 - **Breaking:** the provider result field `oauth_id` is now `client_id` (`skycloak_list_providers`, `skycloak_add_google_provider`, `skycloak_add_github_provider`), and the session result field `oauth_ids` is now `client_ids` (`skycloak_list_user_sessions`, `skycloak_list_project_sessions`). Callers that read the old names must switch.
 - `skycloak_add_google_provider` now uses dev keys by default: with no `client_id` and `client_secret` it adds Google sign-in with dev keys, and with both it uses them. Giving only one is refused. The `use_dev_keys` argument is gone, and the result says which keys are in use.
 

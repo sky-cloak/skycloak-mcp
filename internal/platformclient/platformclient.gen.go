@@ -165,6 +165,11 @@ const (
 	RegionUs Region = "us"
 )
 
+// Defines values for RevealLinksNotAvailableErrorCode.
+const (
+	RevealLinksNotAvailableErrorCodeNotAvailableYet RevealLinksNotAvailableErrorCode = "not_available_yet"
+)
+
 // Defines values for Role.
 const (
 	RoleAdmin  Role = "admin"
@@ -178,6 +183,12 @@ const (
 	SamlProfileFieldEmail         SamlProfileField = "email"
 	SamlProfileFieldEmailVerified SamlProfileField = "emailVerified"
 	SamlProfileFieldId            SamlProfileField = "id"
+)
+
+// Defines values for SecretDelivery.
+const (
+	SecretDeliveryInline SecretDelivery = "inline"
+	SecretDeliveryLink   SecretDelivery = "link"
 )
 
 // Defines values for SuggestedLogoType.
@@ -413,6 +424,78 @@ type AppPage struct {
 // AppProtocol How an app signs its users in.
 type AppProtocol string
 
+// AppWithRevealLink An app and the reveal link that holds its client secret, answered when a create or a rotation asks for a link. A public app has no secret and no link.
+type AppWithRevealLink struct {
+	// AcsUrls SAML apps only: the https addresses a response may be posted to. A change replaces the list.
+	AcsUrls *[]string `json:"acsUrls,omitempty"`
+
+	// AllowedOrigins The exact origins a browser may call the project's embedded sign-in API from for this app, such as `https://app.example.com`: https, or http on `localhost` for development, with a lowercase host, an optional port and nothing else. No wildcards or paths, and each listed once; any other entry is refused with a 400 naming `allowedOrigins`. Empty allows none.
+	AllowedOrigins *[]string `json:"allowedOrigins,omitempty"`
+
+	// AllowedResources The resource indicators (RFC 8707) the app may ask tokens for: absolute URIs with no fragment, each listed once. Empty allows none.
+	AllowedResources *[]string `json:"allowedResources,omitempty"`
+
+	// AttributeMapping SAML apps only: the attributes an assertion carries. A change replaces the list.
+	AttributeMapping *[]SamlAttribute `json:"attributeMapping,omitempty"`
+
+	// BackchannelLogoutSessionRequired Whether the logout token always carries the `sid` claim. Only meaningful with a `backchannelLogoutUri`.
+	BackchannelLogoutSessionRequired *bool `json:"backchannelLogoutSessionRequired,omitempty"`
+
+	// BackchannelLogoutUri The https address the project POSTs a logout token to when a session of the app ends (OpenID Connect Back-Channel Logout 1.0). Absolute, with a host and no fragment or credentials; any other address is refused with a 400 naming `backchannelLogoutUri`. Absent when the app has none; send `null` in an update to remove it.
+	BackchannelLogoutUri *string `json:"backchannelLogoutUri,omitempty"`
+
+	// ClientType Whether the app holds a client secret. Fixed when the app is created.
+	ClientType ClientType `json:"clientType"`
+	CreatedAt  *time.Time `json:"createdAt,omitempty"`
+
+	// EntityId SAML apps only: the entity ID the service provider is known by.
+	EntityId *string `json:"entityId,omitempty"`
+
+	// GrantTypes The grants the app may use.
+	GrantTypes []GrantType `json:"grantTypes"`
+	Id         *Id         `json:"id,omitempty"`
+
+	// IdpInitiated SAML apps only: whether the service provider may start a sign-in at the project's address.
+	IdpInitiated *bool `json:"idpInitiated,omitempty"`
+
+	// JwtBearer Whether the app may exchange a signed assertion from one of the project's trusted assertion issuers for an access token (JWT bearer grant, RFC 7523 section 2.1). Off by default; only a confidential app may turn it on, and any other app is refused with a 400 naming `jwtBearer`.
+	JwtBearer *bool `json:"jwtBearer,omitempty"`
+
+	// LandingUrl SAML apps only: the https address an IdP-initiated sign-in lands on. Absent when there is none; send `null` in an update to remove it.
+	LandingUrl *string `json:"landingUrl,omitempty"`
+
+	// Name The app's name, shown to users on the sign-in page.
+	Name string `json:"name"`
+
+	// NameIdFormat SAML apps only: the NameID format.
+	NameIdFormat *string `json:"nameIdFormat,omitempty"`
+
+	// OauthId The OAuth ID the app sends as `client_id` at sign-in.
+	OauthId *string `json:"oauthId,omitempty"`
+
+	// PostLogoutRedirectUris The exact addresses the project may send users back to after sign-out.
+	PostLogoutRedirectUris *[]string `json:"postLogoutRedirectUris,omitempty"`
+	ProjectId              *Id       `json:"projectId,omitempty"`
+
+	// Protocol How the app signs in; fixed when the app is created. A `saml` app has no grants, redirect addresses or client secret, and answers `public` as its client type.
+	Protocol *AppProtocol `json:"protocol,omitempty"`
+
+	// RedirectUris The exact addresses the project may send users back to after sign-in.
+	RedirectUris []string `json:"redirectUris"`
+
+	// RequireDpop Whether the project refuses a token request from the app without a DPoP proof (RFC 9449), so its tokens are bound to the proof's key.
+	RequireDpop *bool `json:"requireDpop,omitempty"`
+
+	// RequirePar Whether the project refuses an authorization request the app did not first push to its pushed authorization request endpoint (RFC 9126).
+	RequirePar *bool `json:"requirePar,omitempty"`
+
+	// RevealExpiresAt When the link stops opening; absent for a public app.
+	RevealExpiresAt *time.Time `json:"revealExpiresAt,omitempty"`
+
+	// RevealLink The link that shows the client secret once; absent for a public app.
+	RevealLink *string `json:"revealLink,omitempty"`
+}
+
 // AppWithSecret An app with its client secret, answered only when it is created or its secret rotated.
 type AppWithSecret struct {
 	// AcsUrls SAML apps only: the https addresses a response may be posted to. A change replaces the list.
@@ -480,6 +563,11 @@ type AppWithSecret struct {
 
 	// RequirePar Whether the project refuses an authorization request the app did not first push to its pushed authorization request endpoint (RFC 9126).
 	RequirePar *bool `json:"requirePar,omitempty"`
+}
+
+// AppsCreate201Response defines model for AppsCreate201Response.
+type AppsCreate201Response struct {
+	union json.RawMessage
 }
 
 // BackgroundImageReadNotSetUpError The project's region has no logo storage to read the image from. Nothing is changed.
@@ -1172,6 +1260,29 @@ type ProjectState string
 // Region A region the engine runs in. A project's region is fixed when it is created.
 type Region string
 
+// RevealLinksNotAvailableError The server cannot make reveal links, so a request for one is not served and nothing is changed. Asking for the secret in the answer instead, without `secretDelivery` set to `link`, still works.
+type RevealLinksNotAvailableError struct {
+	Code RevealLinksNotAvailableErrorCode `json:"code"`
+
+	// Detail A sentence for people, which may change; the same as `message`.
+	Detail string `json:"detail"`
+
+	// Message The same sentence as `detail`.
+	Message string `json:"message"`
+
+	// Status The HTTP status.
+	Status int32 `json:"status"`
+
+	// Title The HTTP status's phrase, for example `Bad Request`.
+	Title string `json:"title"`
+
+	// Type `about:blank`: `code` gives the reason and `title` is the status's own phrase.
+	Type string `json:"type"`
+}
+
+// RevealLinksNotAvailableErrorCode defines model for RevealLinksNotAvailableError.Code.
+type RevealLinksNotAvailableErrorCode string
+
 // Role A person's role in a workspace, from most to least power.
 type Role string
 
@@ -1223,6 +1334,9 @@ type SamlFieldAttributeMergePatchUpdateReplaceOnly struct {
 
 // SamlProfileField The profile fields a SAML attribute can be filled from.
 type SamlProfileField string
+
+// SecretDelivery How a create or a rotation answers the secret it makes.
+type SecretDelivery string
 
 // Settings How a project's users sign in and sign up, and how long their tokens and sessions live. At
 // least one way to sign in stays on. A project that never set the lifetimes gets the defaults
@@ -1542,6 +1656,11 @@ type AppsListParams struct {
 	Cursor *PageParametersCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// AppsCreateParams defines parameters for AppsCreate.
+type AppsCreateParams struct {
+	SecretDelivery *SecretDelivery `form:"secretDelivery,omitempty" json:"secretDelivery,omitempty"`
+}
+
 // BrokerProvidersListParams defines parameters for BrokerProvidersList.
 type BrokerProvidersListParams struct {
 	// Limit The most items to return.
@@ -1604,6 +1723,68 @@ type ProjectBrokerSettingSetJSONRequestBody = BrokerSetting
 
 // ProjectSettingsUpdateJSONRequestBody defines body for ProjectSettingsUpdate for application/json ContentType.
 type ProjectSettingsUpdateJSONRequestBody = SettingsUpdate
+
+// AsAppWithSecret returns the union data inside the AppsCreate201Response as a AppWithSecret
+func (t AppsCreate201Response) AsAppWithSecret() (AppWithSecret, error) {
+	var body AppWithSecret
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAppWithSecret overwrites any union data inside the AppsCreate201Response as the provided AppWithSecret
+func (t *AppsCreate201Response) FromAppWithSecret(v AppWithSecret) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAppWithSecret performs a merge with any union data inside the AppsCreate201Response, using the provided AppWithSecret
+func (t *AppsCreate201Response) MergeAppWithSecret(v AppWithSecret) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsAppWithRevealLink returns the union data inside the AppsCreate201Response as a AppWithRevealLink
+func (t AppsCreate201Response) AsAppWithRevealLink() (AppWithRevealLink, error) {
+	var body AppWithRevealLink
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAppWithRevealLink overwrites any union data inside the AppsCreate201Response as the provided AppWithRevealLink
+func (t *AppsCreate201Response) FromAppWithRevealLink(v AppWithRevealLink) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAppWithRevealLink performs a merge with any union data inside the AppsCreate201Response, using the provided AppWithRevealLink
+func (t *AppsCreate201Response) MergeAppWithRevealLink(v AppWithRevealLink) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t AppsCreate201Response) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *AppsCreate201Response) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
 
 // AsLogoStorageNotSetUpError returns the union data inside the ProjectBrandingBackgroundImageUpload503Error as a LogoStorageNotSetUpError
 func (t ProjectBrandingBackgroundImageUpload503Error) AsLogoStorageNotSetUpError() (LogoStorageNotSetUpError, error) {
@@ -1882,9 +2063,9 @@ type ClientInterface interface {
 	AppsList(ctx context.Context, workspaceId Id, projectId Id, params *AppsListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AppsCreateWithBody request with any body
-	AppsCreateWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	AppsCreateWithBody(ctx context.Context, workspaceId Id, projectId Id, params *AppsCreateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	AppsCreate(ctx context.Context, workspaceId Id, projectId Id, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	AppsCreate(ctx context.Context, workspaceId Id, projectId Id, params *AppsCreateParams, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AppsUpdateWithBody request with any body
 	AppsUpdateWithBody(ctx context.Context, workspaceId Id, projectId Id, appId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2099,8 +2280,8 @@ func (c *Client) AppsList(ctx context.Context, workspaceId Id, projectId Id, par
 	return c.Client.Do(req)
 }
 
-func (c *Client) AppsCreateWithBody(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewAppsCreateRequestWithBody(c.Server, workspaceId, projectId, contentType, body)
+func (c *Client) AppsCreateWithBody(ctx context.Context, workspaceId Id, projectId Id, params *AppsCreateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppsCreateRequestWithBody(c.Server, workspaceId, projectId, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2111,8 +2292,8 @@ func (c *Client) AppsCreateWithBody(ctx context.Context, workspaceId Id, project
 	return c.Client.Do(req)
 }
 
-func (c *Client) AppsCreate(ctx context.Context, workspaceId Id, projectId Id, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewAppsCreateRequest(c.Server, workspaceId, projectId, body)
+func (c *Client) AppsCreate(ctx context.Context, workspaceId Id, projectId Id, params *AppsCreateParams, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppsCreateRequest(c.Server, workspaceId, projectId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -3060,18 +3241,18 @@ func NewAppsListRequest(server string, workspaceId Id, projectId Id, params *App
 }
 
 // NewAppsCreateRequest calls the generic AppsCreate builder with application/json body
-func NewAppsCreateRequest(server string, workspaceId Id, projectId Id, body AppsCreateJSONRequestBody) (*http.Request, error) {
+func NewAppsCreateRequest(server string, workspaceId Id, projectId Id, params *AppsCreateParams, body AppsCreateJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
 	bodyReader = bytes.NewReader(buf)
-	return NewAppsCreateRequestWithBody(server, workspaceId, projectId, "application/json", bodyReader)
+	return NewAppsCreateRequestWithBody(server, workspaceId, projectId, params, "application/json", bodyReader)
 }
 
 // NewAppsCreateRequestWithBody generates requests for AppsCreate with any type of body
-func NewAppsCreateRequestWithBody(server string, workspaceId Id, projectId Id, contentType string, body io.Reader) (*http.Request, error) {
+func NewAppsCreateRequestWithBody(server string, workspaceId Id, projectId Id, params *AppsCreateParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -3101,6 +3282,28 @@ func NewAppsCreateRequestWithBody(server string, workspaceId Id, projectId Id, c
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.SecretDelivery != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", false, "secretDelivery", runtime.ParamLocationQuery, *params.SecretDelivery); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
 	}
 
 	req, err := http.NewRequest("POST", queryURL.String(), body)
@@ -5124,9 +5327,9 @@ type ClientWithResponsesInterface interface {
 	AppsListWithResponse(ctx context.Context, workspaceId Id, projectId Id, params *AppsListParams, reqEditors ...RequestEditorFn) (*AppsListResponse, error)
 
 	// AppsCreateWithBodyWithResponse request with any body
-	AppsCreateWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error)
+	AppsCreateWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, params *AppsCreateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error)
 
-	AppsCreateWithResponse(ctx context.Context, workspaceId Id, projectId Id, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error)
+	AppsCreateWithResponse(ctx context.Context, workspaceId Id, projectId Id, params *AppsCreateParams, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error)
 
 	// AppsUpdateWithBodyWithResponse request with any body
 	AppsUpdateWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, appId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsUpdateResponse, error)
@@ -5408,13 +5611,14 @@ func (r AppsListResponse) StatusCode() int {
 type AppsCreateResponse struct {
 	Body                      []byte
 	HTTPResponse              *http.Response
-	JSON201                   *AppWithSecret
+	JSON201                   *AppsCreate201Response
 	ApplicationproblemJSON400 *Error
 	ApplicationproblemJSON401 *Error
 	ApplicationproblemJSON403 *Error
 	ApplicationproblemJSON404 *Error
 	ApplicationproblemJSON409 *Error
 	ApplicationproblemJSON429 *Error
+	ApplicationproblemJSON503 *RevealLinksNotAvailableError
 }
 
 // Status returns HTTPResponse.Status
@@ -6583,16 +6787,16 @@ func (c *ClientWithResponses) AppsListWithResponse(ctx context.Context, workspac
 }
 
 // AppsCreateWithBodyWithResponse request with arbitrary body returning *AppsCreateResponse
-func (c *ClientWithResponses) AppsCreateWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error) {
-	rsp, err := c.AppsCreateWithBody(ctx, workspaceId, projectId, contentType, body, reqEditors...)
+func (c *ClientWithResponses) AppsCreateWithBodyWithResponse(ctx context.Context, workspaceId Id, projectId Id, params *AppsCreateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error) {
+	rsp, err := c.AppsCreateWithBody(ctx, workspaceId, projectId, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseAppsCreateResponse(rsp)
 }
 
-func (c *ClientWithResponses) AppsCreateWithResponse(ctx context.Context, workspaceId Id, projectId Id, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error) {
-	rsp, err := c.AppsCreate(ctx, workspaceId, projectId, body, reqEditors...)
+func (c *ClientWithResponses) AppsCreateWithResponse(ctx context.Context, workspaceId Id, projectId Id, params *AppsCreateParams, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error) {
+	rsp, err := c.AppsCreate(ctx, workspaceId, projectId, params, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -7366,7 +7570,7 @@ func ParseAppsCreateResponse(rsp *http.Response) (*AppsCreateResponse, error) {
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest AppWithSecret
+		var dest AppsCreate201Response
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -7413,6 +7617,13 @@ func ParseAppsCreateResponse(rsp *http.Response) (*AppsCreateResponse, error) {
 			return nil, err
 		}
 		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest RevealLinksNotAvailableError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
 
 	}
 

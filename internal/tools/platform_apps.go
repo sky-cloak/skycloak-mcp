@@ -25,7 +25,7 @@ func registerPlatformApps(s *mcp.Server, api PlatformAPI, allowWrites bool) {
 	if allowWrites {
 		addTool(s, &mcp.Tool{
 			Name:        "skycloak_create_app",
-			Description: "Create an app in a project: a name, a type (confidential for a server that can keep a secret, public for a browser or mobile app) the redirect URIs users are sent back to after sign-in, and optionally post-logout redirect URIs, the addresses users are sent back to after sign-out. A post-logout address must match exactly what the app sends at sign-out, with no slash added or removed. A confidential app's client secret is returned once and is not shown again, so store it now. The result includes a connection template with the issuer, client ID and redirect URIs.",
+			Description: "Create an app in a project: a name, a type (confidential for a server that can keep a secret, public for a browser or mobile app) the redirect URIs users are sent back to after sign-in, and optionally post-logout redirect URIs, the addresses users are sent back to after sign-out. A post-logout address must match exactly what the app sends at sign-out, with no slash added or removed. A confidential app's client secret is never returned here and never appears in the chat: the result holds a reveal link instead, a console address that shows the secret once to a signed-in member of the workspace, so open it and store the secret then. The link opens for 10 minutes. The result also includes a connection template with the issuer, client ID and redirect URIs.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), Title: "Create app"},
 		}, createAppHandler(api))
 		addTool(s, &mcp.Tool{
@@ -68,7 +68,7 @@ type UpdateAppInput struct {
 type CreateAppOutput struct {
 	platform.CreatedApp
 	Connection ConnectionTemplate `json:"connection" jsonschema:"what the app needs to connect to the project"`
-	Note       string             `json:"note,omitempty" jsonschema:"what to do with the client secret"`
+	Note       string             `json:"note,omitempty" jsonschema:"where the client secret is shown"`
 }
 
 // ConnectionTemplate is what an OIDC app needs to sign users in against a
@@ -86,7 +86,7 @@ const clientIDPlaceholder = "<client id of an app, see skycloak_list_project_app
 
 // Text renders the template as environment variables, which every OIDC
 // library can be pointed at. The client secret is not part of it: it is
-// shown once, apart, and must not be copied into a file by accident.
+// shown once at a console link, and must not be copied into a file by accident.
 func (c ConnectionTemplate) Text() string {
 	var b strings.Builder
 	b.WriteString("Connection template:")
@@ -203,9 +203,17 @@ func createAppHandler(api PlatformAPI) mcp.ToolHandlerFor[CreateAppInput, Create
 		if len(app.PostLogoutRedirectURIs) > 0 {
 			fmt.Fprintf(&b, "\n- post-logout redirect URIs: %s", strings.Join(app.PostLogoutRedirectURIs, " "))
 		}
-		if app.ClientSecret != "" {
-			out.Note = "The client secret is shown only now and is not shown again. Store it before you go on."
-			fmt.Fprintf(&b, "\n- client secret: %s\n%s", app.ClientSecret, out.Note)
+		switch {
+		case app.RevealLink != "":
+			out.Note = "The client secret is shown only once, at the reveal link, to a signed-in member of the workspace. It is not shown in the chat. Open the link and store the secret before you go on."
+			fmt.Fprintf(&b, "\n- reveal link: %s", app.RevealLink)
+			if app.RevealExpiresAt != "" {
+				fmt.Fprintf(&b, " (opens until %s)", app.RevealExpiresAt)
+			}
+			fmt.Fprintf(&b, "\n%s", out.Note)
+		case typ == "confidential":
+			out.Note = "No reveal link came with this app, and the client secret is never shown in the chat."
+			fmt.Fprintf(&b, "\n%s", out.Note)
 		}
 		fmt.Fprintf(&b, "\n\n%s%s", tmpl.Text(), issuerNote)
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: b.String()}}}, out, nil
