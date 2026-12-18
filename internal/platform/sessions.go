@@ -18,7 +18,7 @@ type UserSession struct {
 	IPAddress    string    `json:"ip_address,omitempty" jsonschema:"the address the user signed in from; left out when the caller may not see it or none is kept"`
 	City         string    `json:"city" jsonschema:"the city, or unknown"`
 	Subdivision  string    `json:"subdivision" jsonschema:"the state or province, or unknown"`
-	Country      string    `json:"country" jsonschema:"the country as a two-letter code, or unknown"`
+	Country      string    `json:"country" jsonschema:"the country as an uppercase two-letter code, or unknown"`
 	SignInMethod string    `json:"sign_in_method" jsonschema:"password, passkey, federated or recovery_code, or unknown"`
 	CreatedAt    time.Time `json:"created_at" jsonschema:"when the user signed in"`
 	LastActiveAt time.Time `json:"last_active_at" jsonschema:"when the session was last used, to the minute"`
@@ -38,7 +38,7 @@ type SessionPage struct {
 	Sessions   []ProjectSession `json:"sessions" jsonschema:"the sessions on this page, most recently active first"`
 	Total      int              `json:"total" jsonschema:"how many live sessions match the filters and search, on every page"`
 	People     int              `json:"people" jsonschema:"how many different users hold the matching sessions"`
-	Regions    []string         `json:"regions" jsonschema:"the countries the project's live sessions are from, whatever the filters, as lower case two-letter codes or unknown"`
+	Regions    []string         `json:"regions" jsonschema:"countries across all live sessions regardless of filters, as lowercase two-letter codes or unknown. Each session's country code is uppercase. The region filter accepts codes in either case or lowercase unknown"`
 	NextCursor string           `json:"next_cursor,omitempty" jsonschema:"pass back as cursor to read the next page; left out on the last page"`
 }
 

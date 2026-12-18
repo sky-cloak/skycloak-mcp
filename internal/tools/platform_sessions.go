@@ -26,7 +26,7 @@ func registerPlatformSessions(s *mcp.Server, api SessionsAPI, allowWrites bool) 
 	}, listUserSessionsHandler(api))
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_list_project_sessions",
-		Description: "List the live sessions of every user of a project, most recently active first, one page at a time, with the total, the number of people and the countries the sessions are from. Narrow it with sign_in_method (password, passkey, federated, recovery_code or unknown), region (a two-letter country code, or unknown) and query (part of the user's email address). Pass next_cursor back as cursor for the next page. Needs a caller that may manage the project's users.",
+		Description: "List the live sessions of every user of a project, most recently active first, one page at a time, with the total, the number of people and the countries the sessions are from. Narrow it with sign_in_method (password, passkey, federated, recovery_code or unknown), region (a two-letter country code in either case, or unknown) and query (part of the user's email address). Pass next_cursor back as cursor for the next page. Only callers who may manage the project's users can see the sign-in IP address.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List project sessions"},
 	}, listProjectSessionsHandler(api))
 	if !allowWrites {
@@ -81,7 +81,7 @@ func listUserSessionsHandler(api SessionsAPI) mcp.ToolHandlerFor[UserInput, User
 type ListProjectSessionsInput struct {
 	ProjectID    string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
 	SignInMethod string `json:"sign_in_method,omitempty" jsonschema:"only sessions that began with this sign-in method: password, passkey, federated, recovery_code or unknown"`
-	Region       string `json:"region,omitempty" jsonschema:"only sessions from this country, as a two-letter code, or unknown"`
+	Region       string `json:"region,omitempty" jsonschema:"filter by a two-letter country code in either case (lowercase in regions, uppercase in each session's country), or use lowercase unknown"`
 	Query        string `json:"query,omitempty" jsonschema:"only sessions of users whose email address contains this, in any case"`
 	Limit        int    `json:"limit,omitempty" jsonschema:"the most sessions to return, 1 to 100; 50 when left out"`
 	Cursor       string `json:"cursor,omitempty" jsonschema:"the next_cursor of the previous page; leave out for the first page"`
@@ -108,11 +108,11 @@ func listProjectSessionsHandler(api SessionsAPI) mcp.ToolHandlerFor[ListProjectS
 		var b strings.Builder
 		fmt.Fprintf(&b, "%d live session(s) of %d person(s); %d on this page.", page.Total, page.People, len(page.Sessions))
 		for _, s := range page.Sessions {
-			who := s.Email
-			if who == "" {
-				who = "user " + s.UserID
+			who := "user " + s.UserID
+			if s.Email != "" {
+				who = fmt.Sprintf("%s (%s)", s.Email, who)
 			}
-			fmt.Fprintf(&b, "\n- %s (user %s): %s", who, s.UserID, sessionLine(s.UserSession))
+			fmt.Fprintf(&b, "\n- %s: %s", who, sessionLine(s.UserSession))
 		}
 		if page.NextCursor != "" {
 			b.WriteString("\nMore follow: pass next_cursor back as cursor.")

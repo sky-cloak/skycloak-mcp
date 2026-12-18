@@ -103,7 +103,7 @@ func TestListProjectSessionsHandler(t *testing.T) {
 		t.Fatalf("out = %+v", out)
 	}
 	txt := resultText(res)
-	for _, w := range []string{"7 live session(s) of 3 person(s); 1 on this page.", "a@example.test", "pass next_cursor back as cursor"} {
+	for _, w := range []string{"7 live session(s) of 3 person(s); 1 on this page.", "a@example.test (user u1): s1", "pass next_cursor back as cursor"} {
 		if !strings.Contains(txt, w) {
 			t.Errorf("text %q lacks %q", txt, w)
 		}
@@ -175,7 +175,29 @@ func TestSessionToolsReportAPIFailures(t *testing.T) {
 	if r, _, _ := listUserSessionsHandler(s)(t.Context(), nil, UserInput{ProjectID: "p1", UserID: "u1"}); !r.IsError {
 		t.Error("list hid a failure")
 	}
+	s.gotProject = ""
+	if r, _, err := listProjectSessionsHandler(s)(t.Context(), nil, ListProjectSessionsInput{ProjectID: "p1"}); err != nil || !r.IsError || s.gotProject != "p1" {
+		t.Errorf("list project sessions: res=%+v err=%v project=%q", r, err, s.gotProject)
+	}
 	if r, _, _ := endUserSessionHandler(s)(t.Context(), nil, EndUserSessionInput{ProjectID: "p1", UserID: "u1", SessionID: "s1", Confirm: true}); !r.IsError {
 		t.Error("end hid a failure")
+	}
+	if r, _, err := signOutUserEverywhereHandler(s)(t.Context(), nil, SignOutUserInput{ProjectID: "p1", UserID: "u1", Confirm: true}); err != nil || !r.IsError || s.signOutCalls != 1 {
+		t.Errorf("sign out everywhere: res=%+v err=%v calls=%d", r, err, s.signOutCalls)
+	}
+}
+
+func TestListProjectSessionsWithoutEmail(t *testing.T) {
+	s := &stubSessions{page: platform.SessionPage{
+		Sessions: []platform.ProjectSession{{UserSession: sampleSession(""), UserID: "u1"}},
+		Total:    1,
+		People:   1,
+	}}
+	res, _, err := listProjectSessionsHandler(s)(t.Context(), nil, ListProjectSessionsInput{ProjectID: "p1"})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if txt := resultText(res); !strings.Contains(txt, "- user u1: s1") || strings.Count(txt, "u1") != 1 {
+		t.Errorf("expected the user ID once before the session ID, got %q", txt)
 	}
 }
