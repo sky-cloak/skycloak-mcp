@@ -169,6 +169,9 @@ func addSocialProvider(ctx context.Context, sp socialProvider, projectID, client
 	}
 	p, callback, err := sp.addOwn(ctx, projectID, clientID, clientSecret)
 	if err != nil {
+		if strings.Contains(err.Error(), clientSecret) {
+			return errResult("Could not add the provider. Check the client ID and client secret."), platform.Provider{}, ""
+		}
 		return platformToolError(err), platform.Provider{}, ""
 	}
 	text := fmt.Sprintf("Added the %[1]s provider with your own keys (id %[2]s). Register this address at %[1]s as %[3]s:\n%[4]s\nThe %[1]s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the %[1]s provider is listed.\nIf the project is also served on a custom domain, register https://<host>%[5]s at %[1]s as well for each such host, because each sign-in host needs its own %[6]s.", sp.name, p.ID, sp.callbackKind, callback, platform.CallbackPath, sp.entryName)

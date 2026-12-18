@@ -212,7 +212,7 @@ func createAppHandler(api PlatformAPI) mcp.ToolHandlerFor[CreateAppInput, Create
 			}
 			fmt.Fprintf(&b, "\n%s", out.Note)
 		case typ == "confidential":
-			out.Note = "No reveal link came with this app, and the client secret is never shown in the chat."
+			out.Note = "No reveal link was returned. The app was created, but its client secret can no longer be read. Generate a new client secret in the console."
 			fmt.Fprintf(&b, "\n%s", out.Note)
 		}
 		fmt.Fprintf(&b, "\n\n%s%s", tmpl.Text(), issuerNote)

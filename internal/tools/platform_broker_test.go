@@ -238,7 +238,7 @@ func TestListProvidersMarksDevKeys(t *testing.T) {
 
 func TestAddGoogleProviderRefusal(t *testing.T) {
 	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "provider_exists", Message: "The project already has a google provider."}}
-	res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "s"})
+	res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: plantedInput})
 	if err != nil || !res.IsError {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}

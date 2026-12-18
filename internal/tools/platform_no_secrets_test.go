@@ -44,7 +44,7 @@ const (
 
 // fakePlatformAPI answers every route with one object that carries each field
 // any answer might hold, secrets included, as a server that leaks would.
-func fakePlatformAPI(t *testing.T) *platform.Client {
+func fakePlatformAPI(t *testing.T, refuse bool) *platform.Client {
 	t.Helper()
 	item := map[string]any{
 		"id": fakeAppID, "projectId": fakeProjectID, "name": "acme", "displayName": "Acme", "region": "eu",
@@ -62,6 +62,23 @@ func fakePlatformAPI(t *testing.T) *platform.Client {
 	}
 	routes := specSuccessRoutes(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Let provider creation read its project before refusing the request
+		// that carries the caller's secret.
+		preflight := r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/projects/"+fakeProjectID)
+		if refuse && r.URL.Path != "/v1/workspaces" && !preflight {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			problem := maps.Clone(item)
+			problem["detail"] = "Service unavailable."
+			switch {
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/apps"):
+				problem["detail"] = "Reveal links are unavailable."
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/broker/providers"):
+				problem["detail"] = "Invalid client secret: " + plantedInput
+			}
+			_ = json.NewEncoder(w).Encode(problem)
+			return
+		}
 		status := http.StatusOK
 		for _, rt := range routes {
 			if rt.method == r.Method && rt.path.MatchString(r.URL.Path) {
@@ -152,8 +169,13 @@ func sampleValue(name string, prop map[string]any, secretish bool) any {
 // Every registered Platform tool, run against an API that plants secrets, must
 // answer none of them: a new tool that returns or echoes a secret fails here.
 func TestNoPlatformToolResultHoldsASecret(t *testing.T) {
+	t.Run("success", func(t *testing.T) { checkPlatformResults(t, false) })
+	t.Run("refusal", func(t *testing.T) { checkPlatformResults(t, true) })
+}
+
+func checkPlatformResults(t *testing.T, refuse bool) {
 	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
-	RegisterPlatform(s, fakePlatformAPI(t), true)
+	RegisterPlatform(s, fakePlatformAPI(t, refuse), true)
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := s.Connect(t.Context(), st, nil)
 	if err != nil {
@@ -193,11 +215,12 @@ func TestNoPlatformToolResultHoldsASecret(t *testing.T) {
 			t.Errorf("%s: refused before any API call: %v", tool.Name, err)
 			continue
 		}
-		// A tool that only answers an error never reached the code that could
-		// echo a secret, so it does not count as checked.
-		if res.IsError {
-			t.Errorf("%s: answered an error result, so its success answer was not checked: %s", tool.Name, resultText(res))
+		if res.IsError != refuse {
+			t.Errorf("%s: IsError = %t, want %t", tool.Name, res.IsError, refuse)
 			continue
+		}
+		if refuse && tool.Name == "skycloak_create_app" && !strings.Contains(resultText(res), "503: Reveal links are unavailable.") {
+			t.Error("create_app did not report the reveal link refusal")
 		}
 		structured, err := json.Marshal(res.StructuredContent)
 		if err != nil {
@@ -224,7 +247,7 @@ func TestNoPlatformToolResultHoldsASecret(t *testing.T) {
 // Creating an app answers the reveal link and none of the secret the API planted.
 func TestCreateAppAnswersTheRevealLinkOnly(t *testing.T) {
 	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
-	RegisterPlatform(s, fakePlatformAPI(t), true)
+	RegisterPlatform(s, fakePlatformAPI(t, false), true)
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := s.Connect(t.Context(), st, nil)
 	if err != nil {
@@ -310,6 +333,7 @@ var toolArgs = map[string]map[string]any{
 	"skycloak_create_project":               {"region": "eu"},
 	"skycloak_delete_provider":              {"confirm": true},
 	"skycloak_end_user_session":             {"confirm": true},
+	"skycloak_get_project":                  {"project_id": "44444444-4444-4444-8444-444444444444"}, // distinct from the provider preflight
 	"skycloak_publish_look":                 {"confirm": true},
 	"skycloak_remove_project_logo":          {"confirm": true},
 	"skycloak_restore_previous_look":        {"confirm": true},
