@@ -115,6 +115,10 @@ type API interface {
 	UpdateClusterMtls(ctx context.Context, clusterID, mtlsHost string) (*skycloak.Mtls, error)
 	GetClusterCredentials(ctx context.Context, clusterID string) (*skycloak.ClusterCredentials, error)
 	GetClusterUpgradePath(ctx context.Context, clusterID string) ([]skycloak.UpgradePathStep, error)
+	PreviewClusterUpgradePath(ctx context.Context, clusterID, targetVersion string) (*skycloak.UpgradePathPreview, error)
+	StartClusterUpgradePath(ctx context.Context, clusterID, targetVersion, timing string, force bool) (*skycloak.UpgradePathRun, error)
+	GetClusterUpgradePathRun(ctx context.Context, clusterID, pathID string) (*skycloak.UpgradePathRun, error)
+	CancelClusterUpgradePath(ctx context.Context, clusterID, pathID string) (*skycloak.UpgradePathRun, error)
 	ClusterInsights(ctx context.Context, clusterID, kind string) ([]byte, error)
 	GetRealmRole(ctx context.Context, clusterID, realm, name string) (*skycloak.RealmRole, error)
 	GetRealmGroup(ctx context.Context, clusterID, realm, groupID string) (*skycloak.RealmGroup, error)
@@ -253,6 +257,7 @@ var toolAreas = []toolArea{
 	{name: "cluster detail reads", scopes: []string{"clusters:read", "clusters:insights:read", "realm-roles:read", "realm-groups:read"}, register: registerReads2Tools},
 	{name: "cluster credentials", scopes: []string{clusterCredentialsScope}, register: registerClusterCredentialsTool},
 	{name: "realm transfer reads", scopes: []string{"clusters:exports:read", "clusters:imports:read", "themes:read"}, register: registerRealmTransferReadTools},
+	{name: "upgrade path reads", scopes: []string{"clusters:read"}, register: registerUpgradePathReadTools},
 
 	// verify_domain triggers a DNS check and the API scopes it as a read.
 	{name: "domain writes", write: true, scopes: []string{"domains:write", "domains:read"}, register: registerDomainWriteTools},
@@ -282,6 +287,7 @@ var toolAreas = []toolArea{
 	{name: "branding upserts", write: true, scopes: []string{"branding:write", "branding:read"}, register: registerBrandingUpsertTools},
 	{name: "realm transfer writes", write: true, scopes: []string{"clusters:exports:write", "clusters:imports:write"}, register: registerRealmTransferWriteTools},
 	{name: "cluster writes", write: true, scopes: []string{"clusters:write"}, register: registerClusterWriteTools},
+	{name: "upgrade path writes", write: true, scopes: []string{"clusters:write"}, register: registerUpgradePathWriteTools},
 	{name: "cluster feature writes", write: true, scopes: []string{"clusters:write"}, register: registerClusterFeatureWriteTools},
 	{name: "application writes", write: true, scopes: []string{"applications:write"}, register: registerApplicationWriteTools},
 	{name: "identity provider writes", write: true, scopes: []string{"identity-providers:write"}, register: registerIdentityProviderWriteTools},

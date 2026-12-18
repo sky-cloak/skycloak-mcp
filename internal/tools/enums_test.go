@@ -35,6 +35,11 @@ func (r recAPI) QueryEvents(_ context.Context, _ string, q skycloak.EventQuery) 
 	return nil, nil
 }
 
+func (r recAPI) StartClusterUpgradePath(_ context.Context, _, _, timing string, _ bool) (*skycloak.UpgradePathRun, error) {
+	r.seen["skycloak_start_cluster_upgrade_path.timing"] = timing
+	return &skycloak.UpgradePathRun{ID: "p1"}, nil
+}
+
 func (r recAPI) CreateExport(_ context.Context, _, format string, _ bool, _ string) (*skycloak.Export, error) {
 	r.seen["skycloak_create_export.format"] = format
 	return &skycloak.Export{ID: "e1"}, nil
@@ -135,6 +140,18 @@ func (r recAPI) UpdateClusterSecurity(_ context.Context, _ string, sec *skycloak
 	if sec.WAF != nil {
 		r.seen["skycloak_update_cluster_security.waf.mode"] = sec.WAF.Mode
 		r.seen["skycloak_update_cluster_security.waf.preset"] = sec.WAF.Preset
+		if ex := sec.WAF.Exclusions; ex != nil {
+			if ex.PathMatchType != "" {
+				r.seen["skycloak_update_cluster_security.waf.exclusions.path_match_type"] = ex.PathMatchType
+			}
+			if ex.Rules != nil && len(*ex.Rules) > 0 {
+				r.seen["skycloak_update_cluster_security.waf.exclusions.rules[].match_type"] = (*ex.Rules)[0].MatchType
+			}
+			if ex.Targets != nil && len(*ex.Targets) > 0 {
+				r.seen["skycloak_update_cluster_security.waf.exclusions.targets[].match_type"] = (*ex.Targets)[0].MatchType
+				r.seen["skycloak_update_cluster_security.waf.exclusions.targets[].target"] = (*ex.Targets)[0].Target
+			}
+		}
 	}
 	if sec.RateLimiting != nil && len(sec.RateLimiting.EndpointLimits) > 0 {
 		r.seen["skycloak_update_cluster_security.rate_limiting.endpoint_limits[].scope"] = sec.RateLimiting.EndpointLimits[0].Scope
@@ -200,6 +217,9 @@ var enumProbes = map[string]func(v string) map[string]any{
 	},
 	"skycloak_query_events.order": func(v string) map[string]any {
 		return map[string]any{"cluster_id": "c1", "order": v}
+	},
+	"skycloak_start_cluster_upgrade_path.timing": func(v string) map[string]any {
+		return map[string]any{"cluster_id": "c1", "target_version": "26.0.0", "timing": v}
 	},
 	"skycloak_create_export.format": func(v string) map[string]any {
 		return map[string]any{"cluster_id": "c1", "format": v}
@@ -287,6 +307,18 @@ var enumProbes = map[string]func(v string) map[string]any{
 	},
 	"skycloak_update_cluster_security.waf.preset": func(v string) map[string]any {
 		return map[string]any{"cluster_id": "c1", "waf": map[string]any{"enabled": true, "mode": "detect", "preset": v, "paranoia_level": 1}}
+	},
+	"skycloak_update_cluster_security.waf.exclusions.path_match_type": func(v string) map[string]any {
+		return wafExclusionsArgs(map[string]any{"paths": []any{"/a"}, "path_match_type": v})
+	},
+	"skycloak_update_cluster_security.waf.exclusions.rules[].match_type": func(v string) map[string]any {
+		return wafExclusionsArgs(map[string]any{"rules": []any{map[string]any{"rule_ids": []any{"942100"}, "paths": []any{"/a"}, "match_type": v}}})
+	},
+	"skycloak_update_cluster_security.waf.exclusions.targets[].match_type": func(v string) map[string]any {
+		return wafExclusionsArgs(map[string]any{"targets": []any{map[string]any{"rule_ids": []any{"942100"}, "target": "ARGS", "name": "q", "paths": []any{"/a"}, "match_type": v}}})
+	},
+	"skycloak_update_cluster_security.waf.exclusions.targets[].target": func(v string) map[string]any {
+		return wafExclusionsArgs(map[string]any{"targets": []any{map[string]any{"rule_ids": []any{"942100"}, "target": v, "name": "q"}}})
 	},
 	"skycloak_update_cluster_security.rate_limiting.endpoint_limits[].scope": func(v string) map[string]any {
 		return map[string]any{"cluster_id": "c1", "rate_limiting": map[string]any{"enabled": true, "endpoint_limits": []any{map[string]any{"path": "/p", "rpm": 5, "scope": v}}}}
@@ -479,4 +511,8 @@ func TestIdentityProviderAliasIsNotFolded(t *testing.T) {
 			t.Errorf("%s sent alias %q, want %q untouched", tool, got, "Google")
 		}
 	}
+}
+
+func wafExclusionsArgs(ex map[string]any) map[string]any {
+	return map[string]any{"cluster_id": "c1", "waf": map[string]any{"enabled": true, "mode": "detect", "preset": "full_crs", "paranoia_level": 1, "exclusions": ex}}
 }

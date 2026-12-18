@@ -4306,8 +4306,6 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/UserEventType'
-            x-oapi-codegen-extra-tags:
-              validate: omitnil,excluded_if=category,admin
           x-oapi-codegen-extra-tags:
             validate: omitnil,excluded_if=category,admin
         - name: operation_types
@@ -4318,8 +4316,6 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/AdminOperationType'
-            x-oapi-codegen-extra-tags:
-              validate: omitnil,excluded_if=category,user
           x-oapi-codegen-extra-tags:
             validate: omitnil,excluded_if=category,user
         - name: error
@@ -4559,8 +4555,6 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/UserEventType'
-            x-oapi-codegen-extra-tags:
-              validate: omitnil,excluded_if=category,user
           x-oapi-codegen-extra-tags:
             validate: omitnil,excluded_if=category,user
         - name: operation_types
@@ -4571,8 +4565,6 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/AdminOperationType'
-            x-oapi-codegen-extra-tags:
-              validate: omitnil,excluded_if=category,admin
           x-oapi-codegen-extra-tags:
             validate: omitnil,excluded_if=category,admin
         - name: error
@@ -17579,6 +17571,13 @@ paths:
         Requires a Business or Enterprise plan. Returns `402` when the workspace plan does
         not include security features.
 
+        Returns `422` when the WAF settings are refused: an exclusion that is invalid,
+        a path containing `*` with the default `prefix` match type (set `path_match_type` for
+        `exclusions.paths`, or `match_type` on a rule or target exclusion, to
+        `pattern` to use wildcards), or a WAF configuration that does not compile. Nothing
+        is stored in that case. If the WAF check cannot be reached the request fails
+        with `503` and nothing is stored.
+
         Required scope: `clusters:security:write`
       parameters:
         - name: cluster_id
@@ -17691,6 +17690,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ErrorBody'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
       tags:
         - Cluster Security
       requestBody:
@@ -17774,8 +17779,6 @@ paths:
           schema:
             type: string
             maxLength: 45
-            x-oapi-codegen-extra-tags:
-              validate: ip
           x-oapi-codegen-extra-tags:
             validate: ip
           explode: false
@@ -17788,8 +17791,6 @@ paths:
             pattern: ^[A-Z]{2}$
             minLength: 2
             maxLength: 2
-            x-oapi-codegen-extra-tags:
-              validate: iso3166_1_alpha2
           x-oapi-codegen-extra-tags:
             validate: iso3166_1_alpha2
           explode: false
@@ -24286,6 +24287,11 @@ components:
           format: date-time
           nullable: true
           description: When the installation status last changed.
+        error:
+          type: string
+          x-oapi-codegen-extra-tags:
+            validate: omitnil,max=500
+          description: The build's error line when `status` is `failed` because the image build gave up. Absent otherwise.
       example:
         extension_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
         extension_name: Social Login Bundle
@@ -26690,6 +26696,8 @@ components:
           type: array
           items:
             type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
           maxItems: 50
           description: IPv4 and IPv6 addresses and CIDRs that skip only the country check. Bypasses, the cluster deny list and path rules still apply to them first. At most 50 entries. IPv4 CIDRs must be /16 or narrower and IPv6 CIDRs /48 or narrower. IPv4-mapped IPv6 entries such as `::ffff:192.0.2.1` are rejected; use the IPv4 form. Omit the field to keep the current list; send an empty list to clear it.
     GeoBlockingMode:
@@ -26731,6 +26739,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/IPPathRule'
+        deny_ips_or_cidrs:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          maxItems: 1000
+          description: IPv4 and IPv6 addresses and CIDRs blocked on every path, before path rules and the geo-blocking check. At most 1000 entries. IPv4 CIDRs must be /8 or narrower and IPv6 CIDRs /32 or narrower, so `0.0.0.0/0` and `::/0` are rejected. IPv4-mapped IPv6 entries such as `::ffff:192.0.2.1` are rejected; use the IPv4 form. The list is enforced only while `enabled` is true. Omit the field to keep the current list; send an empty list to clear it. Send the full list in one call.
     IPPathRule:
       type: object
       required:
@@ -27038,6 +27054,29 @@ components:
         language_selection_mode:
           $ref: '#/components/schemas/LanguageSelectionMode'
       description: Login page internationalization settings.
+    LoginProtectionConfig:
+      type: object
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+        form_rpm:
+          type: integer
+          minimum: 1
+          description: Requests per minute per client IP for each of the sign-in, sign-up and reset form posts. Each form counts on its own and the count is shared by all protected realms. Defaults to 20 when omitted.
+        authorization_rpm:
+          type: integer
+          minimum: 1
+          description: Requests per minute per client IP for the authorization endpoint. Defaults to 120 when omitted.
+        excluded_realms:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          description: Realm names that Login protection does not count.
+      description: 'Per-client-IP limits on the sign-in, sign-up and password reset forms and on the authorization endpoint. Part of Advanced Rate Limiting: it needs the `rate_limiting` plan feature and is enforced only while `rate_limiting.enabled` is true. Off until turned on. Omit the block from a rate limiting update to keep the stored setting.'
     MachineToMachineAnalytics:
       type: object
       required:
@@ -27144,6 +27183,12 @@ components:
           example: sqli
         message:
           type: string
+        matched_variable:
+          type: string
+          description: |-
+            Name of the request variable the rule matched, for example `ARGS:redirect_uri`.
+            Never the matched value. Omitted when the log pipeline did not record a variable name.
+          example: ARGS:redirect_uri
       description: An OWASP CRS rule that matched an incoming request.
     McpSessionsCountResponse:
       type: object
@@ -27666,6 +27711,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/EndpointRateLimit'
+        trusted_ips_or_cidrs:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          maxItems: 20
+          description: 'IPv4 and IPv6 addresses and CIDRs whose requests skip every rate limit, including the cluster-wide ceiling. Part of Advanced Rate Limiting: it needs the `rate_limiting` plan feature to be set. At most 20 entries. IPv4 CIDRs must be /16 or narrower and IPv6 CIDRs /32 or narrower. A bare address is a single host, and the same host or range may not appear twice. IPv4-mapped IPv6 entries such as `::ffff:192.0.2.1` are rejected; use the IPv4 form. Trusted addresses skip rate limits only; IP access control and geo-blocking still apply. Omit the field to keep the current list; send an empty list to clear it. Send the full list in one call.'
+        login_protection:
+          $ref: '#/components/schemas/LoginProtectionConfig'
     Realm:
       type: object
       required:
@@ -28678,13 +28733,25 @@ components:
           description: Client IP address.
         uri:
           type: string
-          description: Request path and query string.
+          description: Request path. The query string is not stored.
         method:
           type: string
-          description: HTTP method.
+          description: HTTP method. Empty for WAF `detect` events, whose log lines do not carry it.
           example: POST
         message:
           type: string
+        rule_id:
+          type: string
+          description: |-
+            OWASP CRS ID of the primary rule that matched (see `matched_rules` for every rule).
+            Present for `waf` events only.
+          example: '930130'
+        matched_variable:
+          type: string
+          description: |-
+            Name of the request variable the primary rule matched, for example `ARGS:redirect_uri`.
+            Never the matched value. Omitted when the log pipeline did not record a variable name.
+          example: ARGS:redirect_uri
         attack_type:
           type: string
           nullable: true
@@ -28706,6 +28773,49 @@ components:
           nullable: true
           description: ISO 3166-1 alpha-2 country code resolved from the client IP.
           example: US
+        client_id:
+          type: string
+          description: OAuth client id of the request, when it carried one. Never a client secret.
+          example: account-console
+        user_agent:
+          type: string
+          description: User-Agent header of the request.
+        referer:
+          type: string
+          description: 'Referer of the request without its query string or fragment: scheme, host and path.'
+          example: https://app.example.com/login
+        origin:
+          type: string
+          description: Origin of the request reduced to scheme and host.
+          example: https://app.example.com
+        forwarded_for:
+          type: string
+          description: X-Forwarded-For chain of IP addresses as the gateway received it.
+          example: 203.0.113.7, 10.0.0.1
+        has_auth_session_id:
+          type: boolean
+          description: Whether the request carried an `AUTH_SESSION_ID` cookie. The cookie value is never stored.
+        has_keycloak_session:
+          type: boolean
+          description: Whether the request carried a `KEYCLOAK_SESSION` cookie. The cookie value is never stored.
+        has_keycloak_identity:
+          type: boolean
+          description: Whether the request carried a `KEYCLOAK_IDENTITY` cookie. The cookie value is never stored.
+        has_kc_restart:
+          type: boolean
+          description: Whether the request carried a `KC_RESTART` cookie. The cookie value is never stored.
+        keycloak_status:
+          type: integer
+          description: HTTP status Keycloak answered with. Omitted when the request did not reach Keycloak, for example when the gateway blocked it.
+          example: 200
+        asn:
+          type: integer
+          description: Autonomous system number of the client IP, from the GeoLite2 ASN database. Omitted when the address is not in the database.
+          example: 64500
+        asn_org:
+          type: string
+          description: Network owner of the autonomous system of the client IP. Omitted when unknown.
+          example: Example Networks
         matched_rules:
           type: array
           items:
@@ -30047,6 +30157,16 @@ components:
           description: Active rule categories. Required when `preset` is `custom`.
         exclusions:
           $ref: '#/components/schemas/WAFExclusions'
+    WAFExclusionTarget:
+      type: string
+      enum:
+        - ARGS
+        - ARGS_GET
+        - ARGS_POST
+        - REQUEST_COOKIES
+        - REQUEST_COOKIES_NAMES
+        - REQUEST_HEADERS
+      description: The part of a request a per-target exclusion applies to.
     WAFExclusions:
       type: object
       properties:
@@ -30057,10 +30177,25 @@ components:
             x-oapi-codegen-extra-tags:
               validate: omitnil,max=500
           description: URL paths exempt from WAF inspection.
+        path_match_type:
+          allOf:
+            - $ref: '#/components/schemas/WAFPathMatchType'
+          description: How `paths` are matched. Defaults to `prefix`. Omit the field to keep the current value.
         rules:
           type: array
           items:
             $ref: '#/components/schemas/WAFRuleExclusion'
+        targets:
+          type: array
+          items:
+            $ref: '#/components/schemas/WAFTargetExclusion'
+          description: Exclusions that remove rule IDs from one named parameter, cookie or header only. Omit the field to keep the current list; send an empty list to clear it.
+    WAFPathMatchType:
+      type: string
+      enum:
+        - prefix
+        - pattern
+      description: How exclusion paths are matched against the request path.
     WAFPreset:
       type: string
       enum:
@@ -30087,6 +30222,43 @@ components:
             x-oapi-codegen-extra-tags:
               validate: omitnil,max=500
           description: Restrict this exclusion to specific URL paths. Applies globally when omitted.
+        match_type:
+          allOf:
+            - $ref: '#/components/schemas/WAFPathMatchType'
+          description: How `paths` are matched. Defaults to `prefix`.
+    WAFTargetExclusion:
+      type: object
+      required:
+        - rule_ids
+        - target
+        - name
+      properties:
+        rule_ids:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          minItems: 1
+          description: Single OWASP CRS rule identifiers (digits only, no ranges) to remove from the named target.
+        target:
+          allOf:
+            - $ref: '#/components/schemas/WAFExclusionTarget'
+          description: The part of the request the rules stop inspecting.
+        name:
+          type: string
+          description: Literal name of the parameter, cookie or header. It is not a pattern.
+        paths:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          description: Restrict this exclusion to specific URL paths. Applies to every path when omitted.
+        match_type:
+          allOf:
+            - $ref: '#/components/schemas/WAFPathMatchType'
+          description: How `paths` are matched. Defaults to `prefix`.
     WebhookAuthorizationHeader:
       type: string
       maxLength: 2048

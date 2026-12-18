@@ -108,7 +108,11 @@ func registerSignInPrompt(s *mcp.Server, api PlatformAPI) {
 func signInCodeText(ctx context.Context, api PlatformAPI, args map[string]string) (string, error) {
 	fw, ok := findSignInFramework(args["framework"])
 	if !ok {
-		return "", fmt.Errorf("framework must be nextjs or express, got %q", args["framework"])
+		names := make([]string, len(signInFrameworks))
+		for i, f := range signInFrameworks {
+			names[i] = f.name
+		}
+		return "", fmt.Errorf("framework must be %s, got %q", strings.Join(names, " or "), args["framework"])
 	}
 	for _, name := range []string{"project_id", "app_id"} {
 		if strings.TrimSpace(args[name]) == "" {
@@ -116,7 +120,8 @@ func signInCodeText(ctx context.Context, api PlatformAPI, args map[string]string
 		}
 	}
 
-	apps, err := api.ListApps(ctx, args["project_id"])
+	projectID := strings.TrimSpace(args["project_id"])
+	apps, err := api.ListApps(ctx, projectID)
 	if err != nil {
 		return "", errors.New(promptErrorText("could not read the project's apps", err))
 	}
@@ -133,7 +138,7 @@ func signInCodeText(ctx context.Context, api PlatformAPI, args map[string]string
 		return "", fmt.Errorf("app %q has no client ID", app.Name)
 	}
 
-	project, err := projectByID(ctx, api, args["project_id"])
+	project, err := projectByID(ctx, api, projectID)
 	if err != nil {
 		return "", errors.New(promptErrorText("could not read the project", err))
 	}
@@ -173,7 +178,8 @@ func signInCodeText(ctx context.Context, api PlatformAPI, args map[string]string
 		}
 	}
 	port := ru.Port()
-	if port == "" {
+	portless := port == ""
+	if portless {
 		port = "3000"
 	}
 
@@ -199,7 +205,11 @@ func signInCodeText(ctx context.Context, api PlatformAPI, args map[string]string
 		b.WriteString("   " + fw.setup + "\n")
 	}
 	b.WriteString("3. For more than a quick local try, set SESSION_SECRET to a long random value, so sessions survive a restart.\n")
-	fmt.Fprintf(&b, "4. Start the app on port %s, which the redirect URI uses: %s\n", port, fw.run(port))
+	if portless {
+		fmt.Fprintf(&b, "4. The redirect URI has no port, so its address is served on port %s. Start the app on port %s here, and put it behind the host or proxy that serves %s: %s\n", defaultPort(ru.Scheme), port, ru.Scheme+"://"+ru.Host, fw.run(port))
+	} else {
+		fmt.Fprintf(&b, "4. Start the app on port %s, which the redirect URI uses: %s\n", port, fw.run(port))
+	}
 	fmt.Fprintf(&b, "5. Check it: open %s/login, sign in, and you are sent back to the app. The signed-in user is the JSON at %s.\n", ru.Scheme+"://"+ru.Host, meAddress(fw, ru))
 
 	for _, f := range fw.files {
@@ -214,6 +224,14 @@ func signInCodeText(ctx context.Context, api PlatformAPI, args map[string]string
 		fmt.Fprintf(&b, "\n%s\n````%s\n%s````\n", strings.ReplaceAll(f.path, "{{CALLBACK}}", cb), codeLanguage(f.source), code)
 	}
 	return b.String(), nil
+}
+
+// defaultPort is the port an address of the scheme uses when it names none.
+func defaultPort(scheme string) string {
+	if scheme == "https" {
+		return "443"
+	}
+	return "80"
 }
 
 // promptErrorText words an API failure with the same hints the tools give.

@@ -396,7 +396,7 @@ func (c *Client) ListApps(ctx context.Context, projectID string) ([]App, error) 
 		}
 		for i := range resp.JSON200.Items {
 			a := &resp.JSON200.Items[i]
-			out = append(out, appFromAPI(a.Id, a.Name, a.OauthId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris))
+			out = append(out, appFromAPI(a.Id, a.Name, a.ClientId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris))
 		}
 		next := resp.JSON200.NextCursor
 		if next == nil || *next == "" {
@@ -439,7 +439,7 @@ func (c *Client) CreateApp(ctx context.Context, projectID, name, clientType stri
 	}
 	a := resp.JSON201
 	return CreatedApp{
-		App:          appFromAPI(a.Id, a.Name, a.OauthId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris),
+		App:          appFromAPI(a.Id, a.Name, a.ClientId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris),
 		ClientSecret: deref(a.ClientSecret),
 	}, nil
 }
@@ -475,11 +475,11 @@ func (c *Client) UpdateApp(ctx context.Context, projectID, appID string, redirec
 		return App{}, c.statusError(resp.HTTPResponse, resp.Body)
 	}
 	a := resp.JSON200
-	return appFromAPI(a.Id, a.Name, a.OauthId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris), nil
+	return appFromAPI(a.Id, a.Name, a.ClientId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris), nil
 }
 
-func appFromAPI(id *platformclient.Id, name string, oauthID *string, clientType string, protocol *platformclient.AppProtocol, redirectURIs []string, postLogoutURIs *[]string) App {
-	out := App{Name: name, ClientID: deref(oauthID), Type: clientType, RedirectURIs: redirectURIs}
+func appFromAPI(id *platformclient.Id, name string, clientID *string, clientType string, protocol *platformclient.AppProtocol, redirectURIs []string, postLogoutURIs *[]string) App {
+	out := App{Name: name, ClientID: deref(clientID), Type: clientType, RedirectURIs: redirectURIs}
 	if postLogoutURIs != nil {
 		out.PostLogoutRedirectURIs = *postLogoutURIs
 	}

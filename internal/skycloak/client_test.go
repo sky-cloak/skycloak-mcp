@@ -106,3 +106,24 @@ func TestCallWithoutAPIKeyExplainsHowToSupplyOne(t *testing.T) {
 		t.Error("an uncredentialed call reached the API; it must fail locally")
 	}
 }
+
+func TestFieldProblemEchoIsBoundedAndSkipsSecrets(t *testing.T) {
+	long := strings.Repeat("a", 500)
+	for _, tc := range []struct {
+		name string
+		f    FieldProblem
+		want string
+		not  string
+	}{
+		{"short value", FieldProblem{Field: "deny", Value: "192.0.2.1", Detail: "bad"}, "deny 192.0.2.1: bad", ""},
+		{"long value capped", FieldProblem{Field: "deny", Value: long}, "...", long},
+		{"secret field", FieldProblem{Field: "client_secret", Value: "hunter2", Detail: "bad"}, "client_secret: bad", "hunter2"},
+		{"password field", FieldProblem{Field: "password", Value: "hunter2"}, "password", "hunter2"},
+		{"object value", FieldProblem{Field: "body", Value: map[string]any{"a": "b"}, Detail: "bad"}, "body: bad", "map"},
+	} {
+		got := tc.f.String()
+		if !strings.Contains(got, tc.want) || (tc.not != "" && strings.Contains(got, tc.not)) {
+			t.Errorf("%s: got %q", tc.name, got)
+		}
+	}
+}

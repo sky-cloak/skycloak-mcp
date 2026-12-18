@@ -128,6 +128,9 @@ app.get(config.callbackPath, async (req, res, next) => {
     });
     if (!tokenRes.ok) return res.status(502).json({ error: "the code was not accepted" });
     const tokens = await tokenRes.json();
+    if (typeof tokens?.access_token !== "string" || !tokens.access_token) {
+      return res.status(502).json({ error: "the token response had no access token" });
+    }
 
     const userRes = await fetch(meta.userinfo_endpoint, {
       headers: { authorization: `Bearer ${tokens.access_token}` },

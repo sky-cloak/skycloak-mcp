@@ -16,6 +16,7 @@ import (
 type LookAPI interface {
 	GetLook(ctx context.Context, projectID string) (platform.Look, error)
 	GetLookDraft(ctx context.Context, projectID string) (platform.LookDraft, error)
+	CreateLookPreviewLink(ctx context.Context, projectID string, look platform.Look, screen string) (platform.LookPreviewLink, error)
 	SaveLookDraft(ctx context.Context, projectID string, look platform.Look) (platform.LookDraft, error)
 	DiscardLookDraft(ctx context.Context, projectID string) (platform.LookDraft, error)
 	ListLookChanges(ctx context.Context, projectID string) (platform.LookChanges, error)
@@ -100,7 +101,7 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 	}, applyLookPresetHandler(api))
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_preview_look",
-		Description: "Return a link to the project's Look tab in the console, where the look draft shows on the sign-in page, the other hosted pages and the emails, with a one-line summary: draft or live, layout and contrast result. It returns no HTML. The link opens for a person signed in to the console, and the other pages and emails are picked in the Look tab, so every target gives the same link. Nothing is saved and nothing goes live. Give the person the link when they ask to see the look.",
+		Description: "Return a link to the project's Look tab in the console, where the look draft shows on the sign-in page, the other hosted pages and the emails, with a one-line summary: draft or live, layout and contrast result. It returns no HTML. The link opens for a person signed in to the console, and the other pages and emails are picked in the Look tab, so every target gives the same console link. It also returns a draft preview link for the draft and the target asked for, with the time it expires. The draft link is read-only, needs no sign-in, can be shared, and works for 15 minutes; it cannot be taken back before then, so share it with care. Nothing is saved and nothing goes live. Give the person the links when they ask to see the look.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Preview look"},
 	}, previewLookHandler(api, consoleURL))
 	addTool(s, &mcp.Tool{
@@ -359,6 +360,8 @@ type PreviewLookOutput struct {
 	Target      string `json:"target"`
 	Scheme      string `json:"scheme,omitempty"`
 	ConsoleURL  string `json:"console_url,omitempty" jsonschema:"link to the project's Look tab in the console; it opens for a person signed in to the console; empty when the server has no console address"`
+	DraftURL    string `json:"draft_preview_url,omitempty" jsonschema:"link that shows the look draft on the target in a browser; read-only, needs no sign-in, can be shared and works for 15 minutes; empty when it could not be made"`
+	DraftExpiry string `json:"draft_preview_expires_at,omitempty" jsonschema:"when the draft preview link stops working, as an RFC 3339 time"`
 	Status      string `json:"status" jsonschema:"draft when the look draft differs from the live look, live when it does not"`
 	ChangeCount int    `json:"change_count" jsonschema:"how many fields differ from the live look"`
 	Layout      string `json:"layout" jsonschema:"the layout of the look draft"`
@@ -407,6 +410,13 @@ func previewLookHandler(api LookAPI, consoleURL string) mcp.ToolHandlerFor[Previ
 			text += "\nOpen the Look tab in the console, signed in, to see it on each page and email: " + out.ConsoleURL
 		} else {
 			text += "\nThe server has no console address, so there is no link; open the project's Look tab in the console."
+		}
+		link, err := api.CreateLookPreviewLink(ctx, in.ProjectID, d.Look, in.Target)
+		if err != nil {
+			text += "\nThe draft preview link could not be made: " + err.Error()
+		} else {
+			out.DraftURL, out.DraftExpiry = link.URL, link.ExpiresAt
+			text += "\nOpen the draft on this " + in.Target + " screen in any browser, no sign-in needed, read-only, shareable, until " + link.ExpiresAt + " (15 minutes): " + link.URL
 		}
 		return lookText(text + "\n" + notLive), out, nil
 	}

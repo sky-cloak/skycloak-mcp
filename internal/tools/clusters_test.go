@@ -20,6 +20,7 @@ type stubAPI struct {
 	idps            []skycloak.IdentityProvider
 	logs            []skycloak.LogEntry
 	secLogs         []skycloak.SecurityLogEntry
+	gotSecLogQuery  *skycloak.SecurityLogQuery
 	events          []skycloak.EventEntry
 	domains         []skycloak.Domain
 	domain          *skycloak.Domain
@@ -163,7 +164,10 @@ func (s stubAPI) GetLogs(_ context.Context, _ string, q skycloak.LogQuery) ([]sk
 	return s.logs, s.err
 }
 
-func (s stubAPI) GetSecurityLogs(context.Context, string, skycloak.SecurityLogQuery) ([]skycloak.SecurityLogEntry, error) {
+func (s stubAPI) GetSecurityLogs(_ context.Context, _ string, q skycloak.SecurityLogQuery) ([]skycloak.SecurityLogEntry, error) {
+	if s.gotSecLogQuery != nil {
+		*s.gotSecLogQuery = q
+	}
 	return s.secLogs, s.err
 }
 
