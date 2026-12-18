@@ -117,7 +117,7 @@ func TestAddGoogleProviderDevKeys(t *testing.T) {
 	if !out.Provider.DevKeys || out.CallbackURL != "" {
 		t.Fatalf("out = %+v", out)
 	}
-	if txt := resultText(res); !strings.Contains(txt, "No redirect URI needs registering") {
+	if txt := resultText(res); !strings.Contains(txt, "No redirect URI needs registering") || strings.Contains(txt, "authorization callback") {
 		t.Fatalf("text %q does not say no redirect URI needs registering", txt)
 	}
 }
@@ -150,7 +150,7 @@ func TestAddGoogleProviderDevKeysConflict(t *testing.T) {
 			t.Fatalf("res=%+v err=%v", res, err)
 		}
 		txt := resultText(res)
-		for _, want := range []string{"Could not use dev keys", "development projects in regions that offer them", "already have a Google provider", "client_id and client_secret", "409", msg} {
+		for _, want := range []string{"Could not use dev keys", "development projects in regions that offer them", "already have a Google provider", "create an OAuth client at Google", "client_id and client_secret", "409", msg} {
 			if !strings.Contains(txt, want) {
 				t.Errorf("text %q lacks %q", txt, want)
 			}
@@ -269,7 +269,7 @@ func TestAddGithubProviderDevKeysByDefault(t *testing.T) {
 		t.Fatalf("calls = %v", b.calls)
 	}
 	txt := resultText(res)
-	for _, want := range []string{"GitHub provider with dev keys", "No redirect URI needs registering"} {
+	for _, want := range []string{"GitHub provider with dev keys", "No authorization callback URL needs registering"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("text %q lacks %q", txt, want)
 		}
@@ -289,7 +289,7 @@ func TestAddGithubProviderOwnKeys(t *testing.T) {
 		t.Fatalf("calls = %v", b.calls)
 	}
 	txt := resultText(res)
-	if !strings.Contains(txt, "with your own keys") || !strings.Contains(txt, b.callback) || !strings.Contains(txt, "authorization callback URL") {
+	if !strings.Contains(txt, "with your own keys") || !strings.Contains(txt, b.callback) || !strings.Contains(txt, "authorization callback URL") || !strings.Contains(txt, "its own authorization callback URL entry") {
 		t.Fatalf("text = %q", txt)
 	}
 	if strings.Contains(txt, "topsecret") {
@@ -332,9 +332,34 @@ func TestAddGithubProviderDevKeysConflict(t *testing.T) {
 	if !res.IsError {
 		t.Fatal("a conflict should be an error result")
 	}
-	for _, want := range []string{"Could not use dev keys", "already have a GitHub provider", "client_id and client_secret", "development projects only"} {
+	for _, want := range []string{"Could not use dev keys", "already have a GitHub provider", "client_id and client_secret", "development projects only", "create an OAuth app at GitHub"} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("text %q lacks %q", txt, want)
 		}
+	}
+}
+
+func TestAddGithubProviderOwnKeysRefusal(t *testing.T) {
+	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "provider_exists", Message: "The project already has a github provider."}}
+	res, _, err := addGithubProviderHandler(b)(t.Context(), nil, AddGithubProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "topsecret"})
+	if err != nil || !res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	txt := resultText(res)
+	for _, want := range []string{"409", "provider_exists", "already has a github provider"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("text %q lacks %q", txt, want)
+		}
+	}
+	if strings.Contains(txt, "topsecret") {
+		t.Fatalf("the secret appears in the error: %q", txt)
+	}
+}
+
+func TestAddGithubProviderDevKeysOtherError(t *testing.T) {
+	b := &stubBroker{err: &platform.APIError{StatusCode: 404, Code: "not_found", Message: "No such project."}}
+	res, _, _ := addGithubProviderHandler(b)(t.Context(), nil, AddGithubProviderInput{ProjectID: "p"})
+	if txt := resultText(res); !res.IsError || strings.Contains(txt, "dev keys") || !strings.Contains(txt, "No such project.") {
+		t.Fatalf("text %q", txt)
 	}
 }
