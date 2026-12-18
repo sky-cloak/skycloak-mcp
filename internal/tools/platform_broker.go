@@ -155,6 +155,8 @@ func addGithubProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGithubProvide
 // is given, with the given keys when both are, and refused when only one is.
 // The secret is sent to the API and never appears in the result.
 func addSocialProvider(ctx context.Context, sp socialProvider, projectID, clientID, clientSecret string) (*mcp.CallToolResult, platform.Provider, string) {
+	clientID = strings.TrimSpace(clientID)
+	clientSecret = strings.TrimSpace(clientSecret)
 	switch {
 	case projectID == "":
 		return errResult("project_id is required"), platform.Provider{}, ""
