@@ -1,8 +1,10 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/xml"
 	"net/http"
 	"slices"
 	"strings"
@@ -32,13 +34,29 @@ type RemoveLookImageInput struct {
 // lookImageContentType names the type of a logo or favicon file: the API
 // checks the content too, so this only names it in the request.
 func lookImageContentType(data []byte) string {
-	switch ct := http.DetectContentType(data); {
-	case ct == "image/png" || ct == "image/jpeg":
+	if ct := http.DetectContentType(data); ct == "image/png" || ct == "image/jpeg" {
 		return ct
-	case strings.Contains(strings.ToLower(string(data[:min(len(data), 1024)])), "<svg"):
-		return "image/svg+xml"
 	}
-	return ""
+
+	// Only the root element identifies an SVG. Its XML prolog can be long.
+	dec := xml.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))))
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return ""
+		}
+		switch v := tok.(type) {
+		case xml.StartElement:
+			if v.Name.Local == "svg" && (v.Name.Space == "" || v.Name.Space == "http://www.w3.org/2000/svg") {
+				return "image/svg+xml"
+			}
+			return ""
+		case xml.CharData:
+			if len(bytes.TrimSpace(v)) != 0 {
+				return ""
+			}
+		}
+	}
 }
 
 func setLookImageHandler(api LookAPI) mcp.ToolHandlerFor[SetLookImageInput, platform.Look] {

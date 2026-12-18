@@ -39,96 +39,60 @@ type (
 	removeCall func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id) (imageAnswer, error)
 )
 
-// lookImageUploads holds the upload call of each image kind.
-var lookImageUploads = map[string]uploadCall{
-	"logo": func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id, ct string, r io.Reader) (imageAnswer, error) {
-		x, e := g.ProjectBrandingUploadLogoWithBodyWithResponse(ctx, ws, pid, ct, r)
-		if x == nil {
-			return imageAnswer{}, e
+// The generated upload responses have the same fields for every image kind.
+func uploadImageCall[T platformclient.ProjectBrandingUploadLogoResponse |
+	platformclient.ProjectBrandingUploadLogoDarkResponse |
+	platformclient.ProjectBrandingUploadLogoIconResponse |
+	platformclient.ProjectBrandingUploadLogoIconDarkResponse |
+	platformclient.ProjectBrandingUploadFaviconResponse |
+	platformclient.ProjectBrandingUploadFaviconDarkResponse](
+	call func(*platformclient.ClientWithResponses, context.Context, platformclient.Id, platformclient.Id, string, io.Reader, ...platformclient.RequestEditorFn) (*T, error),
+) uploadCall {
+	return func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id, ct string, body io.Reader) (imageAnswer, error) {
+		resp, err := call(g, ctx, ws, pid, ct, body)
+		if err != nil {
+			return imageAnswer{}, err
 		}
-		return imageAnswer{x.JSON200, x.HTTPResponse, x.Body}, e
-	},
-	"logo_dark": func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id, ct string, r io.Reader) (imageAnswer, error) {
-		x, e := g.ProjectBrandingUploadLogoDarkWithBodyWithResponse(ctx, ws, pid, ct, r)
-		if x == nil {
-			return imageAnswer{}, e
-		}
-		return imageAnswer{x.JSON200, x.HTTPResponse, x.Body}, e
-	},
-	"logo_icon": func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id, ct string, r io.Reader) (imageAnswer, error) {
-		x, e := g.ProjectBrandingUploadLogoIconWithBodyWithResponse(ctx, ws, pid, ct, r)
-		if x == nil {
-			return imageAnswer{}, e
-		}
-		return imageAnswer{x.JSON200, x.HTTPResponse, x.Body}, e
-	},
-	"logo_icon_dark": func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id, ct string, r io.Reader) (imageAnswer, error) {
-		x, e := g.ProjectBrandingUploadLogoIconDarkWithBodyWithResponse(ctx, ws, pid, ct, r)
-		if x == nil {
-			return imageAnswer{}, e
-		}
-		return imageAnswer{x.JSON200, x.HTTPResponse, x.Body}, e
-	},
-	"favicon": func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id, ct string, r io.Reader) (imageAnswer, error) {
-		x, e := g.ProjectBrandingUploadFaviconWithBodyWithResponse(ctx, ws, pid, ct, r)
-		if x == nil {
-			return imageAnswer{}, e
-		}
-		return imageAnswer{x.JSON200, x.HTTPResponse, x.Body}, e
-	},
-	"favicon_dark": func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id, ct string, r io.Reader) (imageAnswer, error) {
-		x, e := g.ProjectBrandingUploadFaviconDarkWithBodyWithResponse(ctx, ws, pid, ct, r)
-		if x == nil {
-			return imageAnswer{}, e
-		}
-		return imageAnswer{x.JSON200, x.HTTPResponse, x.Body}, e
-	},
+		r := platformclient.ProjectBrandingUploadLogoResponse(*resp)
+		return imageAnswer{r.JSON200, r.HTTPResponse, r.Body}, nil
+	}
 }
 
-// lookImageRemovals holds the removal call of each image kind.
+var lookImageUploads = map[string]uploadCall{
+	"logo":           uploadImageCall((*platformclient.ClientWithResponses).ProjectBrandingUploadLogoWithBodyWithResponse),
+	"logo_dark":      uploadImageCall((*platformclient.ClientWithResponses).ProjectBrandingUploadLogoDarkWithBodyWithResponse),
+	"logo_icon":      uploadImageCall((*platformclient.ClientWithResponses).ProjectBrandingUploadLogoIconWithBodyWithResponse),
+	"logo_icon_dark": uploadImageCall((*platformclient.ClientWithResponses).ProjectBrandingUploadLogoIconDarkWithBodyWithResponse),
+	"favicon":        uploadImageCall((*platformclient.ClientWithResponses).ProjectBrandingUploadFaviconWithBodyWithResponse),
+	"favicon_dark":   uploadImageCall((*platformclient.ClientWithResponses).ProjectBrandingUploadFaviconDarkWithBodyWithResponse),
+}
+
+// The generated removal responses have the same fields for every image kind.
+func removeImageCall[T platformclient.ProjectBrandingDeleteLogoResponse |
+	platformclient.ProjectBrandingDeleteLogoDarkResponse |
+	platformclient.ProjectBrandingDeleteLogoIconResponse |
+	platformclient.ProjectBrandingDeleteLogoIconDarkResponse |
+	platformclient.ProjectBrandingDeleteFaviconResponse |
+	platformclient.ProjectBrandingDeleteFaviconDarkResponse](
+	call func(*platformclient.ClientWithResponses, context.Context, platformclient.Id, platformclient.Id, ...platformclient.RequestEditorFn) (*T, error),
+) removeCall {
+	return func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id) (imageAnswer, error) {
+		resp, err := call(g, ctx, ws, pid)
+		if err != nil {
+			return imageAnswer{}, err
+		}
+		r := platformclient.ProjectBrandingDeleteLogoResponse(*resp)
+		return imageAnswer{r.JSON200, r.HTTPResponse, r.Body}, nil
+	}
+}
+
 var lookImageRemovals = map[string]removeCall{
-	"logo": func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id) (imageAnswer, error) {
-		x, e := g.ProjectBrandingDeleteLogoWithResponse(ctx, ws, pid)
-		if x == nil {
-			return imageAnswer{}, e
-		}
-		return imageAnswer{x.JSON200, x.HTTPResponse, x.Body}, e
-	},
-	"logo_dark": func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id) (imageAnswer, error) {
-		x, e := g.ProjectBrandingDeleteLogoDarkWithResponse(ctx, ws, pid)
-		if x == nil {
-			return imageAnswer{}, e
-		}
-		return imageAnswer{x.JSON200, x.HTTPResponse, x.Body}, e
-	},
-	"logo_icon": func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id) (imageAnswer, error) {
-		x, e := g.ProjectBrandingDeleteLogoIconWithResponse(ctx, ws, pid)
-		if x == nil {
-			return imageAnswer{}, e
-		}
-		return imageAnswer{x.JSON200, x.HTTPResponse, x.Body}, e
-	},
-	"logo_icon_dark": func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id) (imageAnswer, error) {
-		x, e := g.ProjectBrandingDeleteLogoIconDarkWithResponse(ctx, ws, pid)
-		if x == nil {
-			return imageAnswer{}, e
-		}
-		return imageAnswer{x.JSON200, x.HTTPResponse, x.Body}, e
-	},
-	"favicon": func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id) (imageAnswer, error) {
-		x, e := g.ProjectBrandingDeleteFaviconWithResponse(ctx, ws, pid)
-		if x == nil {
-			return imageAnswer{}, e
-		}
-		return imageAnswer{x.JSON200, x.HTTPResponse, x.Body}, e
-	},
-	"favicon_dark": func(ctx context.Context, g *platformclient.ClientWithResponses, ws, pid platformclient.Id) (imageAnswer, error) {
-		x, e := g.ProjectBrandingDeleteFaviconDarkWithResponse(ctx, ws, pid)
-		if x == nil {
-			return imageAnswer{}, e
-		}
-		return imageAnswer{x.JSON200, x.HTTPResponse, x.Body}, e
-	},
+	"logo":           removeImageCall((*platformclient.ClientWithResponses).ProjectBrandingDeleteLogoWithResponse),
+	"logo_dark":      removeImageCall((*platformclient.ClientWithResponses).ProjectBrandingDeleteLogoDarkWithResponse),
+	"logo_icon":      removeImageCall((*platformclient.ClientWithResponses).ProjectBrandingDeleteLogoIconWithResponse),
+	"logo_icon_dark": removeImageCall((*platformclient.ClientWithResponses).ProjectBrandingDeleteLogoIconDarkWithResponse),
+	"favicon":        removeImageCall((*platformclient.ClientWithResponses).ProjectBrandingDeleteFaviconWithResponse),
+	"favicon_dark":   removeImageCall((*platformclient.ClientWithResponses).ProjectBrandingDeleteFaviconDarkWithResponse),
 }
 
 // SetLookImage stores data, a PNG, JPEG or SVG of the given content type, as one
