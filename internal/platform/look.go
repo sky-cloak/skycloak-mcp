@@ -376,6 +376,31 @@ func (c *Client) PreviewLook(ctx context.Context, projectID string, look Look, t
 	return string(resp.Body), nil
 }
 
+// LookPreviewLink is a link that shows a draft look on one screen in a browser.
+type LookPreviewLink struct {
+	URL       string `json:"url"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+// CreateLookPreviewLink makes a link that shows look on one screen, which is one
+// of LookPreviewTargets, and saves nothing. The link needs no sign-in and stops
+// working when ExpiresAt passes.
+func (c *Client) CreateLookPreviewLink(ctx context.Context, projectID string, look Look, screen string) (LookPreviewLink, error) {
+	ws, pid, err := c.project(ctx, projectID)
+	if err != nil {
+		return LookPreviewLink{}, err
+	}
+	body := platformclient.BrandingPreviewLinkRequest{Branding: lookToAPI(look), Screen: platformclient.PreviewLinkScreen(screen)}
+	resp, err := c.gen.ProjectBrandingCreatePreviewLinkWithResponse(ctx, ws, pid, body)
+	if err != nil {
+		return LookPreviewLink{}, err
+	}
+	if resp.JSON200 == nil {
+		return LookPreviewLink{}, c.statusError(resp.HTTPResponse, resp.Body)
+	}
+	return LookPreviewLink{URL: resp.JSON200.Url, ExpiresAt: resp.JSON200.ExpiresAt.UTC().Format(time.RFC3339)}, nil
+}
+
 // PublishLook makes the draft the live look and keeps the one it replaces for a restore.
 func (c *Client) PublishLook(ctx context.Context, projectID string) (Look, error) {
 	ws, pid, err := c.project(ctx, projectID)

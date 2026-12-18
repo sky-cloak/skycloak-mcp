@@ -4306,8 +4306,6 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/UserEventType'
-            x-oapi-codegen-extra-tags:
-              validate: omitnil,excluded_if=category,admin
           x-oapi-codegen-extra-tags:
             validate: omitnil,excluded_if=category,admin
         - name: operation_types
@@ -4318,8 +4316,6 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/AdminOperationType'
-            x-oapi-codegen-extra-tags:
-              validate: omitnil,excluded_if=category,user
           x-oapi-codegen-extra-tags:
             validate: omitnil,excluded_if=category,user
         - name: error
@@ -4559,8 +4555,6 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/UserEventType'
-            x-oapi-codegen-extra-tags:
-              validate: omitnil,excluded_if=category,user
           x-oapi-codegen-extra-tags:
             validate: omitnil,excluded_if=category,user
         - name: operation_types
@@ -4571,8 +4565,6 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/AdminOperationType'
-            x-oapi-codegen-extra-tags:
-              validate: omitnil,excluded_if=category,admin
           x-oapi-codegen-extra-tags:
             validate: omitnil,excluded_if=category,admin
         - name: error
@@ -17579,6 +17571,13 @@ paths:
         Requires a Business or Enterprise plan. Returns `402` when the workspace plan does
         not include security features.
 
+        Returns `422` when the WAF settings are refused: an exclusion that is invalid,
+        a path containing `*` with the default `prefix` match type (set `path_match_type` for
+        `exclusions.paths`, or `match_type` on a rule or target exclusion, to
+        `pattern` to use wildcards), or a WAF configuration that does not compile. Nothing
+        is stored in that case. If the WAF check cannot be reached the request fails
+        with `503` and nothing is stored.
+
         Required scope: `clusters:security:write`
       parameters:
         - name: cluster_id
@@ -17691,6 +17690,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ErrorBody'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
       tags:
         - Cluster Security
       requestBody:
@@ -17774,8 +17779,6 @@ paths:
           schema:
             type: string
             maxLength: 45
-            x-oapi-codegen-extra-tags:
-              validate: ip
           x-oapi-codegen-extra-tags:
             validate: ip
           explode: false
@@ -17788,8 +17791,6 @@ paths:
             pattern: ^[A-Z]{2}$
             minLength: 2
             maxLength: 2
-            x-oapi-codegen-extra-tags:
-              validate: iso3166_1_alpha2
           x-oapi-codegen-extra-tags:
             validate: iso3166_1_alpha2
           explode: false
@@ -24288,6 +24289,8 @@ components:
           description: When the installation status last changed.
         error:
           type: string
+          x-oapi-codegen-extra-tags:
+            validate: omitnil,max=500
           description: The build's error line when `status` is `failed` because the image build gave up. Absent otherwise.
       example:
         extension_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890

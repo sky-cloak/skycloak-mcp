@@ -2,6 +2,8 @@ package tools
 
 import (
 	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,7 +93,7 @@ func TestPreviewLookLinksToTheLookTabForEveryTarget(t *testing.T) {
 		if strings.Contains(link, "token") || strings.Contains(link, "?") {
 			t.Fatalf("link %q is not plain", link)
 		}
-		if len(l.calls) != 1 || l.calls[0] != "draft p 1" {
+		if !slices.Equal(l.calls, []string{"draft p 1", "preview-link p 1 " + screenOf(target)}) {
 			t.Fatalf("target %q: calls = %v", target, l.calls)
 		}
 	}
@@ -114,7 +116,7 @@ func TestPreviewLookWithoutConsoleAddressHasNoLink(t *testing.T) {
 	if err != nil || res.IsError || len(res.Content) != 1 || out.ConsoleURL != "" || out.Summary == "" {
 		t.Fatalf("res=%+v out=%+v err=%v", res, out, err)
 	}
-	if strings.Contains(resultText(res), "http") {
+	if strings.Contains(resultText(res), "/sign-in/look") {
 		t.Fatalf("text = %q", resultText(res))
 	}
 }
@@ -137,4 +139,99 @@ func TestRegisterPlatformPassesTheConsoleAddress(t *testing.T) {
 	if err != nil || res.IsError || !strings.Contains(resultText(res), "https://console.example.test/projects/p1/sign-in/look") {
 		t.Fatalf("res=%v err=%v", res, err)
 	}
+}
+
+// The output carries the signed draft link and its expiry for the draft and the
+// screen asked for, and exactly one console link, the one it had before.
+func TestPreviewLookReturnsTheDraftLinkBesideOneConsoleLink(t *testing.T) {
+	const console = "https://console.example.test/projects/p1/sign-in/look"
+	for _, target := range append([]string{""}, platform.LookPreviewTargets...) {
+		screen := target
+		if screen == "" {
+			screen = "page"
+		}
+		l := newStubLook()
+		l.draft.Look.PrimaryColor = "#445566"
+		res, out, err := previewLookHandler(l, "https://console.example.test")(t.Context(), nil, PreviewLookInput{ProjectID: "p1", Target: target})
+		if err != nil || res.IsError {
+			t.Fatalf("target %q: res=%q err=%v", target, resultText(res), err)
+		}
+		wantURL := "https://api.example.test/preview-link/" + screen + "/signed"
+		if out.DraftURL != wantURL || out.DraftExpiry != "2026-12-16T10:15:00Z" || out.ConsoleURL != console {
+			t.Fatalf("target %q: out = %+v", target, out)
+		}
+		if !slices.Equal(l.calls, []string{"draft p1", "preview-link p1 " + screen}) || l.linked.PrimaryColor != "#445566" {
+			t.Fatalf("target %q: calls=%v look=%+v", target, l.calls, l.linked)
+		}
+		text := resultText(res)
+		if n := strings.Count(text, "/sign-in/look"); n != 1 {
+			t.Errorf("target %q: text holds %d console links: %q", target, n, text)
+		}
+		if n := strings.Count(text, console); n != 1 {
+			t.Errorf("target %q: text holds the console link %d times: %q", target, n, text)
+		}
+		if !strings.Contains(text, wantURL) || !strings.Contains(text, "2026-12-16T10:15:00Z") {
+			t.Errorf("target %q: text lacks the draft link or its expiry: %q", target, text)
+		}
+		raw, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(raw), "/sign-in/look"); n != 1 {
+			t.Errorf("target %q: structured output holds %d console links: %s", target, n, raw)
+		}
+	}
+}
+
+// A draft link that cannot be made leaves the rest of the answer as it was.
+func TestPreviewLookKeepsItsAnswerWhenTheDraftLinkFails(t *testing.T) {
+	l := newStubLook()
+	l.linkErr = errors.New("the preview could not be rendered")
+	res, out, err := previewLookHandler(l, "https://console.example.test")(t.Context(), nil, PreviewLookInput{ProjectID: "p1"})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%q err=%v", resultText(res), err)
+	}
+	if out.DraftURL != "" || out.DraftExpiry != "" || out.ConsoleURL == "" || out.Summary == "" {
+		t.Fatalf("out = %+v", out)
+	}
+	if text := resultText(res); !strings.Contains(text, "could not be made") || strings.Count(text, "/sign-in/look") != 1 {
+		t.Fatalf("text = %q", text)
+	}
+}
+
+func TestPreviewLookDescriptionSaysWhatTheDraftLinkIs(t *testing.T) {
+	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
+	RegisterPlatform(s, stubPlatform{stubLook: newStubLook()}, true)
+	ct, st := mcp.NewInMemoryTransports()
+	if _, err := s.Connect(t.Context(), st, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "0"}, nil).Connect(t.Context(), ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cs.Close() }()
+	list, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if tool.Name != "skycloak_preview_look" {
+			continue
+		}
+		for _, w := range []string{"read-only", "shared", "15 minutes", "no sign-in"} {
+			if !strings.Contains(tool.Description, w) {
+				t.Errorf("description lacks %q: %s", w, tool.Description)
+			}
+		}
+		return
+	}
+	t.Fatal("skycloak_preview_look is not registered")
+}
+
+func screenOf(target string) string {
+	if target == "" {
+		return "page"
+	}
+	return target
 }

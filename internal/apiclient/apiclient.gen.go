@@ -1068,7 +1068,7 @@ type ClusterExtension struct {
 	AvailableVersion nullable.Nullable[string] `json:"available_version" validate:"omitnil,max=500"`
 
 	// Error The build's error line when `status` is `failed` because the image build gave up. Absent otherwise.
-	Error           *string         `json:"error,omitempty"`
+	Error           *string         `json:"error,omitempty" validate:"omitnil,max=500"`
 	ExtensionId     ExtensionId     `json:"extension_id"`
 	ExtensionName   string          `json:"extension_name" validate:"omitnil,max=500"`
 	ExtensionSource ExtensionSource `json:"extension_source"`
@@ -25021,6 +25021,7 @@ type UpdateClusterSecurityResponse struct {
 	ApplicationproblemJSON429 *ErrorBody
 	ApplicationproblemJSON500 *ErrorBody
 	ApplicationproblemJSON501 *ErrorBody
+	ApplicationproblemJSON503 *ErrorBody
 }
 
 // Status returns HTTPResponse.Status
@@ -38287,6 +38288,13 @@ func ParseUpdateClusterSecurityResponse(rsp *http.Response) (*UpdateClusterSecur
 			return nil, err
 		}
 		response.ApplicationproblemJSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
 
 	}
 
