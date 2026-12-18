@@ -38,7 +38,7 @@ type SessionPage struct {
 	Sessions   []ProjectSession `json:"sessions" jsonschema:"the sessions on this page, most recently active first"`
 	Total      int              `json:"total" jsonschema:"how many live sessions match the filters and search, on every page"`
 	People     int              `json:"people" jsonschema:"how many different users hold the matching sessions"`
-	Regions    []string         `json:"regions" jsonschema:"countries across all live sessions regardless of filters, as lowercase two-letter codes or unknown. For a session with country DE, regions lists de. The region filter accepts codes in either case or lowercase unknown"`
+	Regions    []string         `json:"regions" jsonschema:"countries across all live sessions regardless of filters, as lowercase two-letter codes or unknown. Use these values for the region filter"`
 	NextCursor string           `json:"next_cursor,omitempty" jsonschema:"pass back as cursor to read the next page; left out on the last page"`
 }
 

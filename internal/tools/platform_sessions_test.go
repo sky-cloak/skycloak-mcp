@@ -90,7 +90,7 @@ func TestListProjectSessionsHandler(t *testing.T) {
 		Regions:    []string{"de"},
 		NextCursor: "c2",
 	}}
-	in := ListProjectSessionsInput{ProjectID: "p1", SignInMethod: "passkey", Region: "de", Query: "a@", Limit: 10, Cursor: "c1"}
+	in := ListProjectSessionsInput{ProjectID: "p1", SignInMethod: "passkey", Region: s.page.Regions[0], Query: "a@", Limit: 10, Cursor: "c1"}
 	res, out, err := listProjectSessionsHandler(s)(t.Context(), nil, in)
 	if err != nil || res.IsError {
 		t.Fatalf("res=%+v err=%v", res, err)
