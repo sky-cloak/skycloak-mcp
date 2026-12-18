@@ -81,7 +81,7 @@ func listUserSessionsHandler(api SessionsAPI) mcp.ToolHandlerFor[UserInput, User
 type ListProjectSessionsInput struct {
 	ProjectID    string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
 	SignInMethod string `json:"sign_in_method,omitempty" jsonschema:"only sessions that began with this sign-in method: password, passkey, federated, recovery_code or unknown"`
-	Region       string `json:"region,omitempty" jsonschema:"filter by a two-letter country code in either case (lowercase in regions, uppercase in each session's country), or use lowercase unknown"`
+	Region       string `json:"region,omitempty" jsonschema:"filter by a two-letter country code in either case or lowercase unknown. For a session with country DE, regions lists de"`
 	Query        string `json:"query,omitempty" jsonschema:"only sessions of users whose email address contains this, in any case"`
 	Limit        int    `json:"limit,omitempty" jsonschema:"the most sessions to return, 1 to 100; 50 when left out"`
 	Cursor       string `json:"cursor,omitempty" jsonschema:"the next_cursor of the previous page; leave out for the first page"`
