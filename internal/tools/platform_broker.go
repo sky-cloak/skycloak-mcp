@@ -127,13 +127,16 @@ type AddGithubProviderOutput struct {
 // socialProvider is what differs between the Google and GitHub tools.
 type socialProvider struct {
 	name         string // as shown to people: Google, GitHub
-	callbackKind string // what the provider calls the registered address
+	callbackKind string // what the provider calls the registered address, with its article
+	callbackName string // the same term without an article
+	entryName    string // what a registered address is called as an entry in the provider's list
+	keyKind      string // what the provider calls the app that holds the keys
 	addOwn       func(ctx context.Context, projectID, clientID, clientSecret string) (platform.Provider, string, error)
 	addDev       func(ctx context.Context, projectID string) (platform.Provider, error)
 }
 
 func addGoogleProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGoogleProviderInput, AddGoogleProviderOutput] {
-	sp := socialProvider{name: "Google", callbackKind: "an authorized redirect URI", addOwn: api.AddGoogleProvider, addDev: api.AddGoogleDevKeysProvider}
+	sp := socialProvider{name: "Google", callbackKind: "an authorized redirect URI", callbackName: "redirect URI", entryName: "redirect entry", keyKind: "OAuth client", addOwn: api.AddGoogleProvider, addDev: api.AddGoogleDevKeysProvider}
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in AddGoogleProviderInput) (*mcp.CallToolResult, AddGoogleProviderOutput, error) {
 		res, p, callback := addSocialProvider(ctx, sp, in.ProjectID, in.ClientID, in.ClientSecret)
 		return res, AddGoogleProviderOutput{Provider: p, CallbackURL: callback}, nil
@@ -141,7 +144,7 @@ func addGoogleProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGoogleProvide
 }
 
 func addGithubProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGithubProviderInput, AddGithubProviderOutput] {
-	sp := socialProvider{name: "GitHub", callbackKind: "the authorization callback URL", addOwn: api.AddGithubProvider, addDev: api.AddGithubDevKeysProvider}
+	sp := socialProvider{name: "GitHub", callbackKind: "the authorization callback URL", callbackName: "authorization callback URL", entryName: "authorization callback URL entry", keyKind: "OAuth app", addOwn: api.AddGithubProvider, addDev: api.AddGithubDevKeysProvider}
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in AddGithubProviderInput) (*mcp.CallToolResult, AddGithubProviderOutput, error) {
 		res, p, callback := addSocialProvider(ctx, sp, in.ProjectID, in.ClientID, in.ClientSecret)
 		return res, AddGithubProviderOutput{Provider: p, CallbackURL: callback}, nil
@@ -166,7 +169,7 @@ func addSocialProvider(ctx context.Context, sp socialProvider, projectID, client
 	if err != nil {
 		return platformToolError(err), platform.Provider{}, ""
 	}
-	text := fmt.Sprintf("Added the %[1]s provider with your own keys (id %[2]s). Register this address at %[1]s as %[3]s:\n%[4]s\nThe %[1]s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the %[1]s provider is listed.\nIf the project is also served on a custom domain, register https://<host>%[5]s at %[1]s as well for each such host, because each sign-in host needs its own entry.", sp.name, p.ID, sp.callbackKind, callback, platform.CallbackPath)
+	text := fmt.Sprintf("Added the %[1]s provider with your own keys (id %[2]s). Register this address at %[1]s as %[3]s:\n%[4]s\nThe %[1]s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the %[1]s provider is listed.\nIf the project is also served on a custom domain, register https://<host>%[5]s at %[1]s as well for each such host, because each sign-in host needs its own %[6]s.", sp.name, p.ID, sp.callbackKind, callback, platform.CallbackPath, sp.entryName)
 	return brokerText(text), p, callback
 }
 
@@ -175,12 +178,12 @@ func addSocialDevKeys(ctx context.Context, sp socialProvider, projectID string) 
 	if apiErr, ok := platform.AsAPIError(err); ok && apiErr.StatusCode == 409 {
 		// The API answers every refusal here with the same conflict code, so the
 		// hint names the likely causes and the API's own message follows.
-		return errResult(fmt.Sprintf("Could not use dev keys. They work only on development projects in regions that offer them, and the project may already have a %s provider (check with skycloak_list_providers). For a production project, create an OAuth client at %s and pass its id and secret as client_id and client_secret. ", sp.name, sp.name) + err.Error()), platform.Provider{}, ""
+		return errResult(fmt.Sprintf("Could not use dev keys. They work only on development projects in regions that offer them, and the project may already have a %s provider (check with skycloak_list_providers). For a production project, create an %s at %s and pass its id and secret as client_id and client_secret. ", sp.name, sp.keyKind, sp.name) + err.Error()), platform.Provider{}, ""
 	}
 	if err != nil {
 		return platformToolError(err), platform.Provider{}, ""
 	}
-	text := fmt.Sprintf("Added the %[1]s provider with dev keys (id %[2]s). No redirect URI needs registering at %[1]s. The %[1]s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. Dev keys are for trying things out: use your own keys for production.", sp.name, p.ID)
+	text := fmt.Sprintf("Added the %[1]s provider with dev keys (id %[2]s). No %[3]s needs registering at %[1]s. The %[1]s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. Dev keys are for trying things out: use your own keys for production.", sp.name, p.ID, sp.callbackName)
 	return brokerText(text), p, ""
 }
 

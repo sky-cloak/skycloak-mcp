@@ -276,7 +276,7 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_add_github_provider` | adds GitHub sign-in the same way: Skycloak dev keys by default (development projects only), or your own `client_id` and `client_secret` made at GitHub, which returns the callback address to register there; giving only one is refused and the secret is never shown | yes |
 | `skycloak_delete_provider` | deletes a sign-in provider; needs `confirm=true` | yes |
 | `skycloak_get_broker_setting` | reads whether the project's broker is on: on, the sign-in page asks for an email first and follows the project's rules; off, it is the password sign-in page | no |
-| `skycloak_set_broker_setting` | turns the broker on or off; the Google button shows either way | yes |
+| `skycloak_set_broker_setting` | turns the broker on or off; any provider's button shows either way | yes |
 | `skycloak_get_link_options` | reads whether the project's sign-in page shows its Forgot password link and its passkey recovery link; both are on by default | no |
 | `skycloak_set_link_options` | shows or hides either link; one left out keeps its value. A hidden link still works at its address, so this is not a security setting | yes |
 | `skycloak_list_user_sessions` | lists a user's live sessions: device, browser, operating system, sign-in address (when the caller may manage the project's users), city and country, sign-in method, start and last active times, the apps in it, and a marker on the most recently active one; no token is returned | no |
