@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,15 +144,24 @@ func (e *APIError) Error() string {
 // maxEchoedValue caps how much of an offending value is echoed back.
 const maxEchoedValue = 100
 
-// secretFieldHints are field name fragments whose values are never echoed.
-var secretFieldHints = []string{"password", "secret", "token", "credential", "key", "pass"}
+// secretFieldHints are field name fragments whose values are hidden by default.
+var secretFieldHints = []string{"secret", "token", "credential", "key", "pass"}
+
+// Only exempt exact field names known to hold non-sensitive values.
+var secretFieldExemptions = []string{"keycloak_version"}
 
 // String renders the field, its offending value and the reason. Only short
 // scalar values are echoed, and never for secret-like fields.
 func (f FieldProblem) String() string {
 	s := f.Field
-	if v, ok := f.echoValue(); ok {
-		s += " " + v
+	if v, ok := f.echoValue(); ok && v != "" {
+		if s != "" {
+			s += " "
+		}
+		s += v
+	}
+	if s == "" {
+		return f.Detail
 	}
 	if f.Detail != "" {
 		s += ": " + f.Detail
@@ -164,9 +174,12 @@ func (f FieldProblem) echoValue() (string, bool) {
 		return "", false
 	}
 	name := strings.ToLower(f.Field)
-	for _, h := range secretFieldHints {
-		if strings.Contains(name, h) {
-			return "", false
+	leaf := name[strings.LastIndexByte(name, '.')+1:]
+	if !slices.Contains(secretFieldExemptions, leaf) {
+		for _, h := range secretFieldHints {
+			if strings.Contains(name, h) {
+				return "", false
+			}
 		}
 	}
 	var v string
