@@ -182,3 +182,28 @@ func TestGetSecurityLogsHandlerRefusesOverLimit(t *testing.T) {
 		t.Fatalf("expected IsError for an over-limit request (err=%v)", err)
 	}
 }
+
+func TestGetSecurityLogsHandlerMatchedRules(t *testing.T) {
+	rows := securityLogRows(2)
+	rows[0].MatchedRules = []skycloak.MatchedSecurityRule{
+		{RuleID: "942100", MatchedVariable: "ARGS:q"},
+		{RuleID: "941100", MatchedVariable: "ARGS:name"},
+		{RuleID: "949110"},
+	}
+	res, out, err := getSecurityLogsHandler(stubAPI{secLogs: rows})(t.Context(), nil, GetSecurityLogsInput{ClusterID: "c1"})
+	if err != nil || res.IsError || len(out.Logs) != 2 {
+		t.Fatalf("unexpected: err=%v res=%v out=%+v", err, res, out)
+	}
+	b, err := json.Marshal(out.Logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"matched_rules":[{"rule_id":"942100","matched_variable":"ARGS:q"},{"rule_id":"941100","matched_variable":"ARGS:name"},{"rule_id":"949110"}]`
+	if !strings.Contains(string(b), want) || !strings.Contains(string(b), `"matched_rules":[]`) {
+		t.Errorf("unexpected matched rules: %s", b)
+	}
+	lines := strings.Split(strings.TrimSpace(renderedText(res)), "\n")
+	if len(lines) != 2 || !strings.HasSuffix(lines[0], "rules: 942100 (ARGS:q), 941100 (ARGS:name), 949110") || strings.Contains(lines[1], "rules:") {
+		t.Errorf("unexpected summary: %q", lines)
+	}
+}

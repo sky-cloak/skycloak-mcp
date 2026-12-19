@@ -28,7 +28,7 @@ func registerObservabilityReadTools(s *mcp.Server, api API) {
 
 	addTool(s, &mcp.Tool{
 		Name: "skycloak_get_security_logs",
-		Description: "Read one cluster's recent WAF and edge-security log entries: the action taken, attack type, source IP, HTTP method and message for requests the edge inspected or blocked (limit defaults to 50, max 1000). Without start_time the API covers only the last hour; narrow with start_time and end_time (RFC 3339). " +
+		Description: "Read one cluster's recent WAF and edge-security log entries: the action taken, attack type, source IP, HTTP method and message for requests the edge inspected or blocked (limit defaults to 50, max 1000). Without start_time the API covers only the last hour. Use start_time and end_time (RFC 3339) to go back up to 90 days. Each entry lists matched_rules with each rule_id and matched_variable when recorded. " +
 			"The result says has_more and next_offset: to read a full range, page with offset until has_more is false. " +
 			"Entries also carry the request context when recorded: client_id, user_agent, referer (no query), origin, forwarded_for, a has_* flag for each of four session cookies (values are never stored), keycloak_status (absent when the edge blocked the request), and asn with asn_org. " +
 			"Not Keycloak's own server logs; use skycloak_get_logs. Not login or admin events; use skycloak_query_events. For the rules producing these entries, see skycloak_get_cluster_security.",
@@ -127,8 +127,23 @@ func getSecurityLogsHandler(api API) mcp.ToolHandlerFor[GetSecurityLogsInput, Se
 			logs = logs[:limit]
 		}
 		var b strings.Builder
-		for _, l := range logs {
-			fmt.Fprintf(&b, "%s %s %s %s %s — %s\n", l.Timestamp, l.Action, l.Type, l.SourceIP, l.Method, l.Message)
+		for i, l := range logs {
+			if l.MatchedRules == nil {
+				logs[i].MatchedRules = []skycloak.MatchedSecurityRule{}
+			}
+			fmt.Fprintf(&b, "%s %s %s %s %s - %s", l.Timestamp, l.Action, l.Type, l.SourceIP, l.Method, l.Message)
+			for j, rule := range l.MatchedRules {
+				if j == 0 {
+					b.WriteString(" rules: ")
+				} else {
+					b.WriteString(", ")
+				}
+				b.WriteString(rule.RuleID)
+				if rule.MatchedVariable != "" {
+					fmt.Fprintf(&b, " (%s)", rule.MatchedVariable)
+				}
+			}
+			b.WriteByte('\n')
 		}
 		if len(logs) == 0 {
 			b.WriteString("No security log entries matched.")

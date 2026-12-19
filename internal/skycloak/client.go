@@ -707,6 +707,12 @@ type SecurityLogQuery struct {
 	EndTime   string
 }
 
+// MatchedSecurityRule identifies a WAF rule and the request variable it matched.
+type MatchedSecurityRule struct {
+	RuleID          string `json:"rule_id"`
+	MatchedVariable string `json:"matched_variable,omitempty"`
+}
+
 // SecurityLogEntry is one WAF/security log line.
 type SecurityLogEntry struct {
 	Timestamp string `json:"timestamp"`
@@ -718,6 +724,8 @@ type SecurityLogEntry struct {
 	Method    string `json:"method,omitempty"`
 	URI       string `json:"uri,omitempty"`
 	Message   string `json:"message,omitempty"`
+
+	MatchedRules []MatchedSecurityRule `json:"matched_rules"`
 
 	// Request context. A flag or number that is nil was not recorded for the
 	// entry, which is different from false or zero. Cookie values and client
@@ -772,8 +780,15 @@ func (c *Client) GetSecurityLogs(ctx context.Context, clusterID string, q Securi
 	}
 	out := make([]SecurityLogEntry, 0, len(*resp.JSON200))
 	for _, s := range *resp.JSON200 {
+		rules := make([]MatchedSecurityRule, 0, len(s.MatchedRules))
+		for _, rule := range s.MatchedRules {
+			rules = append(rules, MatchedSecurityRule{
+				RuleID: rule.RuleId, MatchedVariable: strDeref(rule.MatchedVariable),
+			})
+		}
 		out = append(out, SecurityLogEntry{
-			Timestamp: s.Timestamp.Format(time.RFC3339), Type: string(s.Type), Action: string(s.Action),
+			MatchedRules: rules,
+			Timestamp:    s.Timestamp.Format(time.RFC3339), Type: string(s.Type), Action: string(s.Action),
 			SourceIP: s.SourceIp, Country: nstr(s.Country), Severity: nstr(s.Severity),
 			Method: s.Method, URI: s.Uri, Message: s.Message,
 			ClientID: strDeref(s.ClientId), UserAgent: strDeref(s.UserAgent), Referer: strDeref(s.Referer),
