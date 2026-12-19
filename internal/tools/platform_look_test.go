@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -494,5 +495,23 @@ func TestLookLogoPosition(t *testing.T) {
 	res, _, err := revertLookFieldHandler(l)(t.Context(), nil, RevertLookFieldInput{ProjectID: "p1", Field: "logoPosition"})
 	if err != nil || res.IsError || !slices.Equal(l.calls, []string{"revert p1 logoPosition"}) {
 		t.Fatalf("calls = %v, err = %v", l.calls, err)
+	}
+}
+
+func TestLookWriteToolsInREADME(t *testing.T) {
+	data, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme := string(data)
+	for _, name := range lookWriteTools {
+		_, rest, found := strings.Cut(readme, "| `"+name+"` |")
+		row, _, _ := strings.Cut(rest, "\n")
+		if !found || !strings.HasSuffix(row, "| yes |") {
+			t.Errorf("README should list %s as a write tool", name)
+		}
+		if name == "skycloak_save_look_draft" && !strings.Contains(row, "`logo_position`") {
+			t.Error("README should list logo_position for skycloak_save_look_draft")
+		}
 	}
 }
