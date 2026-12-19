@@ -423,13 +423,13 @@ func TestAddGithubProviderDevKeysConflict(t *testing.T) {
 }
 
 func TestAddGithubProviderOwnKeysRefusal(t *testing.T) {
-	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "provider_exists", Message: "Rejected topsecret. The project already has a provider. Do not reuse topsecret."}}
-	res, _, err := addGithubProviderHandler(b)(t.Context(), nil, AddGithubProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "topsecret"})
+	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "provider_exists", Message: "Rejected ( \ttopsecret ). The project already has a provider. Do not reuse topsecret."}}
+	res, _, err := addGithubProviderHandler(b)(t.Context(), nil, AddGithubProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: " \ttopsecret "})
 	if err != nil || !res.IsError {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 	txt := resultText(res)
-	for _, want := range []string{"409", "provider_exists", "Rejected [redacted]. The project already has a provider. Do not reuse [redacted]."} {
+	for _, want := range []string{"409", "provider_exists", "Rejected ([redacted]). The project already has a provider. Do not reuse [redacted]."} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("text %q lacks %q", txt, want)
 		}
@@ -444,5 +444,14 @@ func TestAddGithubProviderDevKeysOtherError(t *testing.T) {
 	res, _, _ := addGithubProviderHandler(b)(t.Context(), nil, AddGithubProviderInput{ProjectID: "p"})
 	if txt := resultText(res); !res.IsError || strings.Contains(txt, "dev keys") || !strings.Contains(txt, "No such project.") {
 		t.Fatalf("text %q", txt)
+	}
+}
+
+func TestAddGithubProviderShortInputKeepsRefusalReadable(t *testing.T) {
+	const message = "The project already has a provider."
+	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "provider_exists", Message: message}}
+	res, _, err := addGithubProviderHandler(b)(t.Context(), nil, AddGithubProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "  e  "})
+	if err != nil || !res.IsError || !strings.Contains(resultText(res), message) {
+		t.Fatal("expected the original refusal message")
 	}
 }

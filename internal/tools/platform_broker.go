@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -156,6 +157,7 @@ func addGithubProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGithubProvide
 // The secret is sent to the API and never appears in the result.
 func addSocialProvider(ctx context.Context, sp socialProvider, projectID, clientID, clientSecret string) (*mcp.CallToolResult, platform.Provider, string) {
 	clientID = strings.TrimSpace(clientID)
+	rawSecret := clientSecret
 	clientSecret = strings.TrimSpace(clientSecret)
 	switch {
 	case projectID == "":
@@ -170,9 +172,13 @@ func addSocialProvider(ctx context.Context, sp socialProvider, projectID, client
 	p, callback, err := sp.addOwn(ctx, projectID, clientID, clientSecret)
 	if err != nil {
 		res := platformToolError(err)
-		for _, content := range res.Content {
-			if text, ok := content.(*mcp.TextContent); ok {
-				text.Text = strings.ReplaceAll(text.Text, clientSecret, "[redacted]")
+		// Replacing very short inputs can obscure ordinary words in the error.
+		if utf8.RuneCountInString(clientSecret) >= 4 {
+			redact := strings.NewReplacer(rawSecret, "[redacted]", clientSecret, "[redacted]")
+			for _, content := range res.Content {
+				if text, ok := content.(*mcp.TextContent); ok {
+					text.Text = redact.Replace(text.Text)
+				}
 			}
 		}
 		return res, platform.Provider{}, ""

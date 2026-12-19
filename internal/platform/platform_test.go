@@ -395,11 +395,11 @@ func TestCreateAppReportsAServerThatCannotMakeLinks(t *testing.T) {
 			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
 			return
 		}
-		writeProblem(w, 503, `{"code":"reveal_unavailable","message":"Reveal links are unavailable.","status":503}`)
+		writeProblem(w, 503, `{"code":"not_available_yet","message":"Reveal links are unavailable.","status":503}`)
 	})
 	got, err := c.CreateApp(context.Background(), projID, "Web", "confidential", []string{"https://a.example.test/cb"}, nil)
 	apiErr, ok := AsAPIError(err)
-	if !ok || apiErr.StatusCode != 503 || apiErr.Code != "reveal_unavailable" || apiErr.Message != "Reveal links are unavailable." {
+	if !ok || apiErr.StatusCode != 503 || apiErr.Code != "not_available_yet" || apiErr.Message != "Reveal links are unavailable." {
 		t.Fatalf("err = %v", err)
 	}
 	if got.RevealLink != "" || got.ClientID != "" {
