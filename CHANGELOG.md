@@ -57,6 +57,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - Provider errors keep the status, code and message while redacting the supplied client secret.
+- `skycloak_get_security_logs` now lists every matched WAF rule ID and its variable when recorded, in both the structured result and the text summary. The summary now uses a hyphen before each log message. The tool description explains the default one-hour window and how to look back up to 90 days.
 - `skycloak_get_cluster_security` and `skycloak_update_cluster_security` now count trusted entries in the rate limiting summary. The read tool describes the trusted list of addresses and CIDRs that skip every rate limit.
 - `skycloak_add_github_provider` results now use GitHub's own terms: the dev keys result says no authorization callback URL needs registering, the conflict hint says to create an OAuth app, and the own-keys result asks for an authorization callback URL entry for each custom domain. The Google results keep redirect URI, OAuth client and redirect entry. The `skycloak_set_broker_setting` row in the README now says any provider's button shows whether the setting is on or off.
 - The default API version is now generated from the version enum in the committed OpenAPI spec (`make generate` writes it), instead of being fixed in the server. `SKYCLOAK_API_VERSION` still overrides it on both transports.

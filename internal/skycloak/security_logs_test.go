@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -100,5 +101,32 @@ func TestGetSecurityLogsRefusesBadRangeAndOffset(t *testing.T) {
 		if _, err := c.GetSecurityLogs(t.Context(), cuid, qy); err == nil {
 			t.Errorf("%+v: expected an error", qy)
 		}
+	}
+}
+
+func TestGetSecurityLogsMapsMatchedRules(t *testing.T) {
+	row := strings.Replace(securityLogRow, `"matched_rules":[]`, `"matched_rules":[
+		{"rule_id":"942100","matched_variable":"ARGS:q","message":"rule detail"},
+		{"rule_id":"941100","matched_variable":"ARGS:name"},
+		{"rule_id":"949110"}]`, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, `[`+row+`,`+securityLogRow+`]`)
+	}))
+	defer srv.Close()
+
+	logs, err := newTestClient(srv.URL).GetSecurityLogs(t.Context(), cuid, SecurityLogQuery{})
+	if err != nil || len(logs) != 2 {
+		t.Fatalf("logs=%v err=%v", logs, err)
+	}
+	want := []MatchedSecurityRule{
+		{RuleID: "942100", MatchedVariable: "ARGS:q"},
+		{RuleID: "941100", MatchedVariable: "ARGS:name"},
+		{RuleID: "949110"},
+	}
+	if !slices.Equal(logs[0].MatchedRules, want) {
+		t.Errorf("matched rules = %+v, want %+v", logs[0].MatchedRules, want)
+	}
+	if got := logs[1].MatchedRules; got == nil || len(got) != 0 {
+		t.Errorf("want empty matched rules, got %#v", got)
 	}
 }
