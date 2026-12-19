@@ -28,6 +28,7 @@ type Look struct {
 	Font            string     `json:"font,omitempty" jsonschema:"the typeface: system, inter, lato, merriweather, montserrat or roboto"`
 	Layout          string     `json:"layout,omitempty" jsonschema:"the page's shape: card, split or full"`
 	Corners         string     `json:"corners,omitempty" jsonschema:"the corner style: rounded, square or pill"`
+	LogoPosition    string     `json:"logo_position,omitempty" jsonschema:"inside (default) or outside the card, above it"`
 	ProductName     string     `json:"product_name,omitempty" jsonschema:"the product name shown on the page and in the emails"`
 	Links           []LookLink `json:"links" jsonschema:"the links at the foot of the page and the emails"`
 	LogoURL         string     `json:"logo_url,omitempty" jsonschema:"where the live logo is served; the draft cannot change it"`
@@ -101,7 +102,7 @@ type LookPreset struct {
 }
 
 // LookFields are the fields a draft can differ in, as revert takes them.
-var LookFields = []string{"primaryColor", "accentColor", "backgroundColor", "textColor", "font", "layout", "corners", "productName", "links"}
+var LookFields = []string{"primaryColor", "accentColor", "backgroundColor", "textColor", "font", "layout", "corners", "logoPosition", "productName", "links"}
 
 // LookPresetIDs are the presets a draft can start from.
 var LookPresetIDs = []string{"classic", "ink", "paper", "lagoon", "bloom"}
@@ -118,6 +119,7 @@ func lookFromAPI(b *platformclient.Branding) Look {
 		Font:            string(b.Font),
 		Layout:          string(b.Layout),
 		Corners:         string(b.Corners),
+		LogoPosition:    deref((*string)(b.LogoPosition)),
 		ProductName:     deref(b.ProductName),
 		LogoURL:         deref(b.LogoUrl),
 		LogoDarkURL:     nullableString(b.LogoDarkUrl),
@@ -161,6 +163,7 @@ func lookToAPI(l Look) platformclient.Branding {
 		Font:            platformclient.Font(l.Font),
 		Layout:          platformclient.BrandingLayout(l.Layout),
 		Corners:         platformclient.BrandingCorners(l.Corners),
+		LogoPosition:    (*platformclient.BrandingLogoPosition)(optional(l.LogoPosition)),
 		ProductName:     optional(l.ProductName),
 		Links:           linksToAPI(l.Links),
 	}
@@ -176,6 +179,7 @@ func lookToDraftInput(l Look) platformclient.BrandingDraftInput {
 		BackgroundColor: optional(l.BackgroundColor),
 		TextColor:       optional(l.TextColor),
 		Font:            platformclient.Font(l.Font),
+		LogoPosition:    (*platformclient.BrandingLogoPosition)(optional(l.LogoPosition)),
 		ProductName:     optional(l.ProductName),
 		Links:           linksToAPI(l.Links),
 	}
@@ -467,6 +471,9 @@ func (c *Client) RemoveLogo(ctx context.Context, projectID string) (Look, error)
 func (l Look) String() string {
 	s := fmt.Sprintf("brand color %s, accent %s, background %s, text %s, font %s, layout %s, corners %s",
 		l.PrimaryColor, l.AccentColor, l.BackgroundColor, l.TextColor, l.Font, l.Layout, l.Corners)
+	if l.LogoPosition != "" {
+		s += ", logo position " + l.LogoPosition
+	}
 	if l.ProductName != "" {
 		s += ", product name " + l.ProductName
 	}

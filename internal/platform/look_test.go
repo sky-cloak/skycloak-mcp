@@ -305,3 +305,22 @@ func TestLookPreviewLinkRefusal(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestLookLogoPosition(t *testing.T) {
+	if lookToDraftInput(Look{}).LogoPosition != nil || lookToAPI(Look{}).LogoPosition != nil {
+		t.Fatal("unset logo position should be omitted")
+	}
+	for _, layout := range []string{"card", "split", "full"} {
+		for _, position := range []string{"inside", "outside"} {
+			l := Look{Layout: layout, LogoPosition: position}
+			b := lookToAPI(l)
+			if got := lookFromAPI(&b); got.LogoPosition != position || got.Layout != layout {
+				t.Errorf("preview for %s %s = %+v", layout, position, got)
+			}
+			in := lookToDraftInput(l)
+			if in.LogoPosition == nil || string(*in.LogoPosition) != position || in.Layout == nil || string(*in.Layout) != layout {
+				t.Errorf("draft for %s %s = %+v", layout, position, in)
+			}
+		}
+	}
+}

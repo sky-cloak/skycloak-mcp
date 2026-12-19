@@ -39,7 +39,7 @@ const notLive = "Nothing is live until the draft is published with skycloak_publ
 func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleURL string) {
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_get_look",
-		Description: "Read the live look of a project's hosted sign-in page and its emails: brand color, accent, background and text colors, font, layout, corners, product name, links and logo.",
+		Description: "Read the live look of a project's hosted sign-in page and its emails: brand color, accent, background and text colors, font, layout, corners, logo position, product name, links and logo.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get look"},
 	}, getLookHandler(api))
 	addTool(s, &mcp.Tool{
@@ -69,7 +69,7 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 	}
 	addTool(s, &mcp.Tool{
 		Name: "skycloak_save_look_draft",
-		Description: "Change fields of a project's look draft: brand color, accent, background and text colors, font, layout, corners, product name and links. Fields left out keep their draft value. " +
+		Description: "Change fields of a project's look draft: brand color, accent, background and text colors, font, layout, corners, logo position, product name and links. Fields left out keep their draft value. " +
 			"An empty accent, background or text color drops the override, so the color is derived from the brand color again; an empty product name removes it; an empty links list removes the links. " +
 			"The logo is not part of the draft and cannot be changed here. " + notLive,
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), IdempotentHint: true, Title: "Save look draft"},
@@ -240,13 +240,14 @@ type SaveLookDraftInput struct {
 	Font            *string              `json:"font,omitempty" jsonschema:"system, inter, lato, merriweather, montserrat or roboto"`
 	Layout          *string              `json:"layout,omitempty" jsonschema:"card, split or full"`
 	Corners         *string              `json:"corners,omitempty" jsonschema:"rounded, square or pill"`
+	LogoPosition    *string              `json:"logo_position,omitempty" jsonschema:"inside (default) or outside the card, above it"`
 	ProductName     *string              `json:"product_name,omitempty" jsonschema:"the product name shown on the page and in the emails, at most 60 characters; empty for none"`
 	Links           *[]platform.LookLink `json:"links,omitempty" jsonschema:"the links at the foot of the page and the emails, at most five, each an https address; empty for none. Replaces the whole list"`
 }
 
 func (in SaveLookDraftInput) empty() bool {
 	return in.PrimaryColor == nil && in.AccentColor == nil && in.BackgroundColor == nil && in.TextColor == nil &&
-		in.Font == nil && in.Layout == nil && in.Corners == nil && in.ProductName == nil && in.Links == nil
+		in.Font == nil && in.Layout == nil && in.Corners == nil && in.LogoPosition == nil && in.ProductName == nil && in.Links == nil
 }
 
 // apply lays the given fields over a draft's look.
@@ -263,6 +264,7 @@ func (in SaveLookDraftInput) apply(l platform.Look) platform.Look {
 	set(&l.Font, in.Font)
 	set(&l.Layout, in.Layout)
 	set(&l.Corners, in.Corners)
+	set(&l.LogoPosition, in.LogoPosition)
 	set(&l.ProductName, in.ProductName)
 	if in.Links != nil {
 		l.Links = slices.Clone(*in.Links)
@@ -294,7 +296,7 @@ func saveLookDraftHandler(api LookAPI) mcp.ToolHandlerFor[SaveLookDraftInput, pl
 // RevertLookFieldInput is the input of skycloak_revert_look_field.
 type RevertLookFieldInput struct {
 	ProjectID string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
-	Field     string `json:"field" jsonschema:"the field to set back: primaryColor, accentColor, backgroundColor, textColor, font, layout, corners, productName or links"`
+	Field     string `json:"field" jsonschema:"the field to set back: primaryColor, accentColor, backgroundColor, textColor, font, layout, corners, logoPosition, productName or links"`
 }
 
 func revertLookFieldHandler(api LookAPI) mcp.ToolHandlerFor[RevertLookFieldInput, platform.LookDraft] {

@@ -260,6 +260,7 @@ func TestListLookPresets(t *testing.T) {
 // A save changes only the fields given: the rest come from the draft as it is.
 func TestSaveLookDraftKeepsFieldsNotGiven(t *testing.T) {
 	l := newStubLook()
+	l.draft.Look.LogoPosition = "outside"
 	color, accent, links := "#000000", "", []platform.LookLink{}
 	res, _, err := saveLookDraftHandler(l)(t.Context(), nil, SaveLookDraftInput{ProjectID: "p1", PrimaryColor: &color, AccentColor: &accent, Links: &links})
 	if err != nil || res.IsError {
@@ -269,7 +270,7 @@ func TestSaveLookDraftKeepsFieldsNotGiven(t *testing.T) {
 		t.Fatalf("calls = %v", l.calls)
 	}
 	s := l.saved
-	if s.PrimaryColor != "#000000" || s.AccentColor != "" || len(s.Links) != 0 || s.Font != "inter" || s.ProductName != "Acme" || s.TextColor != "#18181b" {
+	if s.LogoPosition != "outside" || s.PrimaryColor != "#000000" || s.AccentColor != "" || len(s.Links) != 0 || s.Font != "inter" || s.ProductName != "Acme" || s.TextColor != "#18181b" {
 		t.Fatalf("saved = %+v", s)
 	}
 	if !strings.Contains(resultText(res), "Nothing is live until") {
@@ -471,5 +472,27 @@ func TestLiveLookToolsRefuseWithoutConfirm(t *testing.T) {
 	}
 	if len(l.calls) != 0 {
 		t.Fatalf("the API was called without confirm: %v", l.calls)
+	}
+}
+
+func TestLookLogoPosition(t *testing.T) {
+	l := newStubLook()
+	cs := lookSession(t, l)
+	for _, position := range []string{"outside", "inside"} {
+		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{
+			Name:      "skycloak_save_look_draft",
+			Arguments: map[string]any{"project_id": "p1", "logo_position": position},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.IsError || l.saved.LogoPosition != position || !strings.Contains(resultText(res), "logo position "+position) {
+			t.Fatalf("saved = %+v, text = %q", l.saved, resultText(res))
+		}
+	}
+	l.calls = nil
+	res, _, err := revertLookFieldHandler(l)(t.Context(), nil, RevertLookFieldInput{ProjectID: "p1", Field: "logoPosition"})
+	if err != nil || res.IsError || !slices.Equal(l.calls, []string{"revert p1 logoPosition"}) {
+		t.Fatalf("calls = %v, err = %v", l.calls, err)
 	}
 }

@@ -62,6 +62,7 @@ const (
 	BrandingFieldFont            BrandingField = "font"
 	BrandingFieldLayout          BrandingField = "layout"
 	BrandingFieldLinks           BrandingField = "links"
+	BrandingFieldLogoPosition    BrandingField = "logoPosition"
 	BrandingFieldPrimaryColor    BrandingField = "primaryColor"
 	BrandingFieldProductName     BrandingField = "productName"
 	BrandingFieldTextColor       BrandingField = "textColor"
@@ -72,6 +73,12 @@ const (
 	BrandingLayoutCard  BrandingLayout = "card"
 	BrandingLayoutFull  BrandingLayout = "full"
 	BrandingLayoutSplit BrandingLayout = "split"
+)
+
+// Defines values for BrandingLogoPosition.
+const (
+	BrandingLogoPositionInside  BrandingLogoPosition = "inside"
+	BrandingLogoPositionOutside BrandingLogoPosition = "outside"
 )
 
 // Defines values for BrandingPaletteMode.
@@ -605,6 +612,9 @@ type Branding struct {
 	// Only its upload and removal set it, and a replacement of the branding keeps it.
 	LogoIconUrl nullable.Nullable[string] `json:"logoIconUrl,omitempty"`
 
+	// LogoPosition `inside` by default. Left out of a replacement, it is the default.
+	LogoPosition *BrandingLogoPosition `json:"logoPosition,omitempty"`
+
 	// LogoUrl The address the project's uploaded logo is served on, on the project's own sign-in address;
 	// absent when it has none. Only the logo upload sets it, and a replacement of the branding
 	// keeps it.
@@ -728,6 +738,9 @@ type BrandingDraftInput struct {
 	// Links As for a replacement.
 	Links []BrandingLink `json:"links"`
 
+	// LogoPosition `inside` by default; left out, it is the default.
+	LogoPosition *BrandingLogoPosition `json:"logoPosition,omitempty"`
+
 	// PrimaryColor The brand color, as `#` and six hex digits: `#1d64f2` by default.
 	PrimaryColor string `json:"primaryColor"`
 
@@ -752,6 +765,9 @@ type BrandingLink struct {
 	// Url Where it leads: an `https` address of at most 2048 characters, with no user or password.
 	Url string `json:"url"`
 }
+
+// BrandingLogoPosition Where the logo sits on a project's hosted sign-in pages.
+type BrandingLogoPosition string
 
 // BrandingMatch The website to read.
 type BrandingMatch struct {
