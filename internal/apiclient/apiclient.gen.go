@@ -3100,6 +3100,18 @@ type RealmUserStatus string
 // RealmUsername Realm username. Allows letters, digits, dots, hyphens, underscores, and `@`.
 type RealmUsername = string
 
+// RecipeSettingChange defines model for RecipeSettingChange.
+type RecipeSettingChange struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+
+	// Previous Current value in the realm.
+	Previous interface{} `json:"previous"`
+
+	// Proposed Value to restore.
+	Proposed interface{} `json:"proposed"`
+}
+
 // RegistrationAnalytics User registration analytics.
 type RegistrationAnalytics struct {
 	// RegistrationSuccessRate Ratio of successful registrations to total attempts (0–1).
@@ -3127,6 +3139,33 @@ type ResponseTimeMetrics struct {
 	P50        MetricSeries   `json:"p50"`
 	P95        MetricSeries   `json:"p95"`
 	P99        MetricSeries   `json:"p99"`
+}
+
+// RevertRecipeConflict defines model for RevertRecipeConflict.
+type RevertRecipeConflict struct {
+	Changes *[]RecipeSettingChange `json:"changes,omitempty"`
+
+	// Code revert_would_overwrite lists settings to review. For cluster_updating, wait for Retry-After and retry without changing force.
+	Code          string  `json:"code"`
+	Detail        string  `json:"detail"`
+	Instance      *string `json:"instance,omitempty"`
+	Status        int     `json:"status"`
+	Title         string  `json:"title"`
+	Type          string  `json:"type"`
+	UsingDefaults *bool   `json:"using_defaults,omitempty"`
+}
+
+// RevertRecipeRequest defines model for RevertRecipeRequest.
+type RevertRecipeRequest struct {
+	// Force Defaults to false. Set true only after reviewing the changes returned by a 409.
+	Force *bool `json:"force,omitempty"`
+}
+
+// RevertRecipeResult defines model for RevertRecipeResult.
+type RevertRecipeResult struct {
+	BrandingReapplied bool                  `json:"branding_reapplied"`
+	Changes           []RecipeSettingChange `json:"changes"`
+	UsingDefaults     bool                  `json:"using_defaults"`
 }
 
 // S3AuthType defines model for S3AuthType.
@@ -4876,6 +4915,16 @@ type TestIdentityProviderConnectionParams struct {
 	APIVersion CommonParameters `json:"API-Version"`
 }
 
+// RevertMFARecipeParams defines parameters for RevertMFARecipe.
+type RevertMFARecipeParams struct {
+	APIVersion CommonParameters `json:"API-Version"`
+}
+
+// RevertPasskeysRecipeParams defines parameters for RevertPasskeysRecipe.
+type RevertPasskeysRecipeParams struct {
+	APIVersion CommonParameters `json:"API-Version"`
+}
+
 // ListRealmRolesParams defines parameters for ListRealmRoles.
 type ListRealmRolesParams struct {
 	APIVersion CommonParameters `json:"API-Version"`
@@ -5430,6 +5479,12 @@ type UpdateIdentityProviderJSONRequestBody = UpdateIdentityProviderRequest
 // TestIdentityProviderConnectionJSONRequestBody defines body for TestIdentityProviderConnection for application/json ContentType.
 type TestIdentityProviderConnectionJSONRequestBody = TestProviderConnectionRequest
 
+// RevertMFARecipeJSONRequestBody defines body for RevertMFARecipe for application/json ContentType.
+type RevertMFARecipeJSONRequestBody = RevertRecipeRequest
+
+// RevertPasskeysRecipeJSONRequestBody defines body for RevertPasskeysRecipe for application/json ContentType.
+type RevertPasskeysRecipeJSONRequestBody = RevertRecipeRequest
+
 // CreateRealmRoleJSONRequestBody defines body for CreateRealmRole for application/json ContentType.
 type CreateRealmRoleJSONRequestBody = CreateRealmRoleRequest
 
@@ -5952,6 +6007,16 @@ type ClientInterface interface {
 	TestIdentityProviderConnectionWithBody(ctx context.Context, clusterId ClusterId, realmName RealmName, providerId ProviderId, params *TestIdentityProviderConnectionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	TestIdentityProviderConnection(ctx context.Context, clusterId ClusterId, realmName RealmName, providerId ProviderId, params *TestIdentityProviderConnectionParams, body TestIdentityProviderConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevertMFARecipeWithBody request with any body
+	RevertMFARecipeWithBody(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertMFARecipeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RevertMFARecipe(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertMFARecipeParams, body RevertMFARecipeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevertPasskeysRecipeWithBody request with any body
+	RevertPasskeysRecipeWithBody(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertPasskeysRecipeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RevertPasskeysRecipe(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertPasskeysRecipeParams, body RevertPasskeysRecipeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListRealmRoles request
 	ListRealmRoles(ctx context.Context, clusterId ClusterId, realmName RealmName, params *ListRealmRolesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -7813,6 +7878,54 @@ func (c *Client) TestIdentityProviderConnectionWithBody(ctx context.Context, clu
 
 func (c *Client) TestIdentityProviderConnection(ctx context.Context, clusterId ClusterId, realmName RealmName, providerId ProviderId, params *TestIdentityProviderConnectionParams, body TestIdentityProviderConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewTestIdentityProviderConnectionRequest(c.Server, clusterId, realmName, providerId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RevertMFARecipeWithBody(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertMFARecipeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevertMFARecipeRequestWithBody(c.Server, clusterId, realmName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RevertMFARecipe(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertMFARecipeParams, body RevertMFARecipeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevertMFARecipeRequest(c.Server, clusterId, realmName, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RevertPasskeysRecipeWithBody(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertPasskeysRecipeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevertPasskeysRecipeRequestWithBody(c.Server, clusterId, realmName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RevertPasskeysRecipe(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertPasskeysRecipeParams, body RevertPasskeysRecipeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevertPasskeysRecipeRequest(c.Server, clusterId, realmName, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -15797,6 +15910,140 @@ func NewTestIdentityProviderConnectionRequestWithBody(server string, clusterId C
 	return req, nil
 }
 
+// NewRevertMFARecipeRequest calls the generic RevertMFARecipe builder with application/json body
+func NewRevertMFARecipeRequest(server string, clusterId ClusterId, realmName RealmName, params *RevertMFARecipeParams, body RevertMFARecipeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRevertMFARecipeRequestWithBody(server, clusterId, realmName, params, "application/json", bodyReader)
+}
+
+// NewRevertMFARecipeRequestWithBody generates requests for RevertMFARecipe with any type of body
+func NewRevertMFARecipeRequestWithBody(server string, clusterId ClusterId, realmName RealmName, params *RevertMFARecipeParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "cluster_id", runtime.ParamLocationPath, clusterId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "realm_name", runtime.ParamLocationPath, realmName)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/clusters/%s/realms/%s/recipes/mfa/revert", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithLocation("simple", false, "API-Version", runtime.ParamLocationHeader, params.APIVersion)
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("API-Version", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewRevertPasskeysRecipeRequest calls the generic RevertPasskeysRecipe builder with application/json body
+func NewRevertPasskeysRecipeRequest(server string, clusterId ClusterId, realmName RealmName, params *RevertPasskeysRecipeParams, body RevertPasskeysRecipeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRevertPasskeysRecipeRequestWithBody(server, clusterId, realmName, params, "application/json", bodyReader)
+}
+
+// NewRevertPasskeysRecipeRequestWithBody generates requests for RevertPasskeysRecipe with any type of body
+func NewRevertPasskeysRecipeRequestWithBody(server string, clusterId ClusterId, realmName RealmName, params *RevertPasskeysRecipeParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "cluster_id", runtime.ParamLocationPath, clusterId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "realm_name", runtime.ParamLocationPath, realmName)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/clusters/%s/realms/%s/recipes/passkeys/revert", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithLocation("simple", false, "API-Version", runtime.ParamLocationHeader, params.APIVersion)
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("API-Version", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 // NewListRealmRolesRequest generates requests for ListRealmRoles
 func NewListRealmRolesRequest(server string, clusterId ClusterId, realmName RealmName, params *ListRealmRolesParams) (*http.Request, error) {
 	var err error
@@ -20843,6 +21090,16 @@ type ClientWithResponsesInterface interface {
 
 	TestIdentityProviderConnectionWithResponse(ctx context.Context, clusterId ClusterId, realmName RealmName, providerId ProviderId, params *TestIdentityProviderConnectionParams, body TestIdentityProviderConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*TestIdentityProviderConnectionResponse, error)
 
+	// RevertMFARecipeWithBodyWithResponse request with any body
+	RevertMFARecipeWithBodyWithResponse(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertMFARecipeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevertMFARecipeResponse, error)
+
+	RevertMFARecipeWithResponse(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertMFARecipeParams, body RevertMFARecipeJSONRequestBody, reqEditors ...RequestEditorFn) (*RevertMFARecipeResponse, error)
+
+	// RevertPasskeysRecipeWithBodyWithResponse request with any body
+	RevertPasskeysRecipeWithBodyWithResponse(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertPasskeysRecipeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevertPasskeysRecipeResponse, error)
+
+	RevertPasskeysRecipeWithResponse(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertPasskeysRecipeParams, body RevertPasskeysRecipeJSONRequestBody, reqEditors ...RequestEditorFn) (*RevertPasskeysRecipeResponse, error)
+
 	// ListRealmRolesWithResponse request
 	ListRealmRolesWithResponse(ctx context.Context, clusterId ClusterId, realmName RealmName, params *ListRealmRolesParams, reqEditors ...RequestEditorFn) (*ListRealmRolesResponse, error)
 
@@ -24057,6 +24314,68 @@ func (r TestIdentityProviderConnectionResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r TestIdentityProviderConnectionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RevertMFARecipeResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *RevertRecipeResult
+	ApplicationproblemJSON400 *ErrorBody
+	ApplicationproblemJSON401 *ErrorBody
+	ApplicationproblemJSON403 *ErrorBody
+	ApplicationproblemJSON404 *ErrorBody
+	ApplicationproblemJSON409 *RevertRecipeConflict
+	ApplicationproblemJSON429 *ErrorBody
+	ApplicationproblemJSON500 *ErrorBody
+	ApplicationproblemJSON501 *ErrorBody
+	ApplicationproblemJSON503 *ErrorBody
+}
+
+// Status returns HTTPResponse.Status
+func (r RevertMFARecipeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevertMFARecipeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RevertPasskeysRecipeResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *RevertRecipeResult
+	ApplicationproblemJSON400 *ErrorBody
+	ApplicationproblemJSON401 *ErrorBody
+	ApplicationproblemJSON403 *ErrorBody
+	ApplicationproblemJSON404 *ErrorBody
+	ApplicationproblemJSON409 *RevertRecipeConflict
+	ApplicationproblemJSON429 *ErrorBody
+	ApplicationproblemJSON500 *ErrorBody
+	ApplicationproblemJSON501 *ErrorBody
+	ApplicationproblemJSON503 *ErrorBody
+}
+
+// Status returns HTTPResponse.Status
+func (r RevertPasskeysRecipeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevertPasskeysRecipeResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -27493,6 +27812,40 @@ func (c *ClientWithResponses) TestIdentityProviderConnectionWithResponse(ctx con
 		return nil, err
 	}
 	return ParseTestIdentityProviderConnectionResponse(rsp)
+}
+
+// RevertMFARecipeWithBodyWithResponse request with arbitrary body returning *RevertMFARecipeResponse
+func (c *ClientWithResponses) RevertMFARecipeWithBodyWithResponse(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertMFARecipeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevertMFARecipeResponse, error) {
+	rsp, err := c.RevertMFARecipeWithBody(ctx, clusterId, realmName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevertMFARecipeResponse(rsp)
+}
+
+func (c *ClientWithResponses) RevertMFARecipeWithResponse(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertMFARecipeParams, body RevertMFARecipeJSONRequestBody, reqEditors ...RequestEditorFn) (*RevertMFARecipeResponse, error) {
+	rsp, err := c.RevertMFARecipe(ctx, clusterId, realmName, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevertMFARecipeResponse(rsp)
+}
+
+// RevertPasskeysRecipeWithBodyWithResponse request with arbitrary body returning *RevertPasskeysRecipeResponse
+func (c *ClientWithResponses) RevertPasskeysRecipeWithBodyWithResponse(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertPasskeysRecipeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevertPasskeysRecipeResponse, error) {
+	rsp, err := c.RevertPasskeysRecipeWithBody(ctx, clusterId, realmName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevertPasskeysRecipeResponse(rsp)
+}
+
+func (c *ClientWithResponses) RevertPasskeysRecipeWithResponse(ctx context.Context, clusterId ClusterId, realmName RealmName, params *RevertPasskeysRecipeParams, body RevertPasskeysRecipeJSONRequestBody, reqEditors ...RequestEditorFn) (*RevertPasskeysRecipeResponse, error) {
+	rsp, err := c.RevertPasskeysRecipe(ctx, clusterId, realmName, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevertPasskeysRecipeResponse(rsp)
 }
 
 // ListRealmRolesWithResponse request returning *ListRealmRolesResponse
@@ -35808,6 +36161,184 @@ func ParseTestIdentityProviderConnectionResponse(rsp *http.Response) (*TestIdent
 			return nil, err
 		}
 		response.ApplicationproblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRevertMFARecipeResponse parses an HTTP response from a RevertMFARecipeWithResponse call
+func ParseRevertMFARecipeResponse(rsp *http.Response) (*RevertMFARecipeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevertMFARecipeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RevertRecipeResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest RevertRecipeConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRevertPasskeysRecipeResponse parses an HTTP response from a RevertPasskeysRecipeWithResponse call
+func ParseRevertPasskeysRecipeResponse(rsp *http.Response) (*RevertPasskeysRecipeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevertPasskeysRecipeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RevertRecipeResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest RevertRecipeConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
 
 	}
 
