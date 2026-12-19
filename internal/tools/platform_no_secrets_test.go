@@ -219,6 +219,9 @@ func checkPlatformResults(t *testing.T, refuse bool) {
 			t.Errorf("%s: IsError = %t, want %t", tool.Name, res.IsError, refuse)
 			continue
 		}
+		if refuse && !strings.Contains(resultText(res), "503") {
+			t.Errorf("%s: missing API refusal", tool.Name)
+		}
 		if refuse && tool.Name == "skycloak_create_app" && !strings.Contains(resultText(res), "503: Reveal links are unavailable.") {
 			t.Error("create_app did not report the reveal link refusal")
 		}
@@ -335,10 +338,12 @@ var toolArgs = map[string]map[string]any{
 	"skycloak_end_user_session":             {"confirm": true},
 	"skycloak_get_project":                  {"project_id": "44444444-4444-4444-8444-444444444444"}, // distinct from the provider preflight
 	"skycloak_publish_look":                 {"confirm": true},
+	"skycloak_remove_look_image":            {"image": "logo", "confirm": true},
 	"skycloak_remove_project_logo":          {"confirm": true},
 	"skycloak_restore_previous_look":        {"confirm": true},
 	"skycloak_revert_look_field":            {"field": "primaryColor"},
 	"skycloak_save_look_draft":              {"primary_color": "#112233"},
+	"skycloak_set_look_image":               {"image": "logo", "image_base64": tinyPNG(), "confirm": true},
 	"skycloak_sign_out_user_everywhere":     {"confirm": true},
 	"skycloak_update_app":                   {"redirect_uris": []any{"https://app.example.test/cb"}},
 	"skycloak_upload_look_background_image": {"image_base64": tinyPNG()},

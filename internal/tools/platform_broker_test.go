@@ -423,13 +423,13 @@ func TestAddGithubProviderDevKeysConflict(t *testing.T) {
 }
 
 func TestAddGithubProviderOwnKeysRefusal(t *testing.T) {
-	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "provider_exists", Message: "The project already has a github provider."}}
+	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "provider_exists", Message: "Rejected topsecret. The project already has a provider. Do not reuse topsecret."}}
 	res, _, err := addGithubProviderHandler(b)(t.Context(), nil, AddGithubProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "topsecret"})
 	if err != nil || !res.IsError {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 	txt := resultText(res)
-	for _, want := range []string{"409", "provider_exists", "already has a github provider"} {
+	for _, want := range []string{"409", "provider_exists", "Rejected [redacted]. The project already has a provider. Do not reuse [redacted]."} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("text %q lacks %q", txt, want)
 		}
