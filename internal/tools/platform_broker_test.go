@@ -447,11 +447,20 @@ func TestAddGithubProviderDevKeysOtherError(t *testing.T) {
 	}
 }
 
-func TestAddGithubProviderShortInputKeepsRefusalReadable(t *testing.T) {
-	const message = "The project already has a provider."
-	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "provider_exists", Message: message}}
-	res, _, err := addGithubProviderHandler(b)(t.Context(), nil, AddGithubProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "  e  "})
-	if err != nil || !res.IsError || !strings.Contains(resultText(res), message) {
-		t.Fatal("expected the original refusal message")
+func TestAddGithubProviderRejectsShortSecretBeforeCall(t *testing.T) {
+	for _, input := range []string{"  e  ", "ééé"} {
+		b := &stubBroker{}
+		res, _, err := addGithubProviderHandler(b)(t.Context(), nil, AddGithubProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: input})
+		if err != nil || !res.IsError || !strings.Contains(resultText(res), "at least 4 characters") || len(b.calls) != 0 {
+			t.Fatal("expected a local refusal for a short client secret")
+		}
+	}
+}
+
+func TestAddGoogleProviderRedactsEscapedInput(t *testing.T) {
+	b := &stubBroker{err: &platform.APIError{StatusCode: 400, Code: "invalid_input", Message: `Rejected a\" b/c, a%22+b%2Fc and a%22%20b%2Fc.`}}
+	res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: ` a" b/c `})
+	if err != nil || !res.IsError || !strings.Contains(resultText(res), "Rejected [redacted], [redacted] and [redacted].") {
+		t.Fatal("expected each escaped value to be redacted in the refusal")
 	}
 }

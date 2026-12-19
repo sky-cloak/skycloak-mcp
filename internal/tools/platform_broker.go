@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -168,23 +170,35 @@ func addSocialProvider(ctx context.Context, sp socialProvider, projectID, client
 		return errResult("client_secret was given without client_id. Give both to use your own keys, or leave both out to use Skycloak dev keys."), platform.Provider{}, ""
 	case clientSecret == "":
 		return errResult("client_id was given without client_secret. Give both to use your own keys, or leave both out to use Skycloak dev keys."), platform.Provider{}, ""
+	case utf8.RuneCountInString(clientSecret) < 4:
+		// Redacting shorter values can obscure ordinary words in a refusal.
+		return errResult("client_secret must be at least 4 characters long."), platform.Provider{}, ""
 	}
 	p, callback, err := sp.addOwn(ctx, projectID, clientID, clientSecret)
 	if err != nil {
 		res := platformToolError(err)
-		// Replacing very short inputs can obscure ordinary words in the error.
-		if utf8.RuneCountInString(clientSecret) >= 4 {
-			redact := strings.NewReplacer(rawSecret, "[redacted]", clientSecret, "[redacted]")
-			for _, content := range res.Content {
-				if text, ok := content.(*mcp.TextContent); ok {
-					text.Text = redact.Replace(text.Text)
-				}
+		redact := providerSecretRedactor(rawSecret, clientSecret)
+		for _, content := range res.Content {
+			if text, ok := content.(*mcp.TextContent); ok {
+				text.Text = redact.Replace(text.Text)
 			}
 		}
 		return res, platform.Provider{}, ""
 	}
 	text := fmt.Sprintf("Added the %[1]s provider with your own keys (id %[2]s). Register this address at %[1]s as %[3]s:\n%[4]s\nThe %[1]s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the %[1]s provider is listed.\nIf the project is also served on a custom domain, register https://<host>%[5]s at %[1]s as well for each such host, because each sign-in host needs its own %[6]s.", sp.name, p.ID, sp.callbackKind, callback, platform.CallbackPath, sp.entryName)
 	return brokerText(text), p, callback
+}
+
+// A refusal may quote the input as JSON or include it in a URL.
+func providerSecretRedactor(raw, trimmed string) *strings.Replacer {
+	var pairs []string
+	for _, value := range []string{raw, trimmed} {
+		quoted, _ := json.Marshal(value)
+		for _, form := range []string{value, string(quoted[1 : len(quoted)-1]), url.QueryEscape(value), url.PathEscape(value)} {
+			pairs = append(pairs, form, "[redacted]")
+		}
+	}
+	return strings.NewReplacer(pairs...)
 }
 
 func addSocialDevKeys(ctx context.Context, sp socialProvider, projectID string) (*mcp.CallToolResult, platform.Provider, string) {
