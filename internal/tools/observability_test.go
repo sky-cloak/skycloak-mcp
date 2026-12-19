@@ -190,6 +190,9 @@ func TestGetSecurityLogsHandlerMatchedRules(t *testing.T) {
 		{RuleID: "941100", MatchedVariable: "ARGS:name"},
 		{RuleID: "949110"},
 	}
+	rows[1].SourceIP = "192.0.2.1"
+	rows[1].Method = "GET"
+	rows[1].Message = "Request blocked"
 	res, out, err := getSecurityLogsHandler(stubAPI{secLogs: rows})(t.Context(), nil, GetSecurityLogsInput{ClusterID: "c1"})
 	if err != nil || res.IsError || len(out.Logs) != 2 {
 		t.Fatalf("unexpected: err=%v res=%v out=%+v", err, res, out)
@@ -203,7 +206,7 @@ func TestGetSecurityLogsHandlerMatchedRules(t *testing.T) {
 		t.Errorf("unexpected matched rules: %s", b)
 	}
 	lines := strings.Split(strings.TrimSpace(renderedText(res)), "\n")
-	if len(lines) != 2 || !strings.HasSuffix(lines[0], "rules: 942100 (ARGS:q), 941100 (ARGS:name), 949110") || strings.Contains(lines[1], "rules:") {
+	if len(lines) != 2 || !strings.HasSuffix(lines[0], "rules: 942100 (ARGS:q), 941100 (ARGS:name), 949110") || lines[1] != "t blocked waf 192.0.2.1 GET - Request blocked" {
 		t.Errorf("unexpected summary: %q", lines)
 	}
 }
