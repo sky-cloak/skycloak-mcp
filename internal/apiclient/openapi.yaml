@@ -9742,300 +9742,6 @@ paths:
         - ApiKeyAuth: []
       x-scopes:
         - realms:write
-  /clusters/{cluster_id}/realms/{realm_name}/recipes/mfa/revert:
-    post:
-      operationId: revertMFARecipe
-      summary: Revert the MFA recipe
-      description: |-
-        Restores MFA settings and queues cleanup of unfinished setup steps. Registered factors are preserved. Send {} first. If settings changed since apply or Keycloak defaults are needed, a 409 lists the changes without applying them.
-
-        Required scope: `realms:write`
-      parameters:
-        - name: cluster_id
-          in: path
-          required: true
-          schema:
-            $ref: '#/components/schemas/ClusterId'
-        - name: realm_name
-          in: path
-          required: true
-          schema:
-            $ref: '#/components/schemas/RealmName'
-        - $ref: '#/components/parameters/CommonParameters'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RevertRecipeRequest'
-      responses:
-        '200':
-          description: The request has succeeded.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RevertRecipeResult'
-        '400':
-          description: Bad request
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-        '401':
-          description: Access is unauthorized.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-        '404':
-          description: The server cannot find the requested resource.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-        '409':
-          description: Conflict
-          headers:
-            Retry-After:
-              required: false
-              schema:
-                type: integer
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/RevertRecipeConflict'
-        '429':
-          description: Client error
-          headers:
-            Retry-After:
-              required: false
-              schema:
-                type: integer
-            RateLimit-Limit:
-              required: false
-              schema:
-                type: integer
-            RateLimit-Remaining:
-              required: false
-              schema:
-                type: integer
-            RateLimit-Reset:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Limit-Second:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Remaining-Second:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Limit-Minute:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Remaining-Minute:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Limit-Hour:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Remaining-Hour:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Limit-Day:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Remaining-Day:
-              required: false
-              schema:
-                type: integer
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-        '500':
-          description: Server error
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-        '501':
-          description: Server error
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-        '503':
-          description: Server error
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-      tags:
-        - Realms
-      security:
-        - ApiKeyAuth: []
-      x-scopes:
-        - realms:write
-  /clusters/{cluster_id}/realms/{realm_name}/recipes/passkeys/revert:
-    post:
-      operationId: revertPasskeysRecipe
-      summary: Revert the Passkeys recipe
-      description: |-
-        Restores the browser flow and passkey settings and removes the recipe flow. Send {} first. If settings changed since apply or Keycloak defaults are needed, a 409 lists the changes without applying them.
-
-        Required scope: `realms:write`
-      parameters:
-        - name: cluster_id
-          in: path
-          required: true
-          schema:
-            $ref: '#/components/schemas/ClusterId'
-        - name: realm_name
-          in: path
-          required: true
-          schema:
-            $ref: '#/components/schemas/RealmName'
-        - $ref: '#/components/parameters/CommonParameters'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RevertRecipeRequest'
-      responses:
-        '200':
-          description: The request has succeeded.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RevertRecipeResult'
-        '400':
-          description: Bad request
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-        '401':
-          description: Access is unauthorized.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-        '404':
-          description: The server cannot find the requested resource.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-        '409':
-          description: Conflict
-          headers:
-            Retry-After:
-              required: false
-              schema:
-                type: integer
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/RevertRecipeConflict'
-        '429':
-          description: Client error
-          headers:
-            Retry-After:
-              required: false
-              schema:
-                type: integer
-            RateLimit-Limit:
-              required: false
-              schema:
-                type: integer
-            RateLimit-Remaining:
-              required: false
-              schema:
-                type: integer
-            RateLimit-Reset:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Limit-Second:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Remaining-Second:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Limit-Minute:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Remaining-Minute:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Limit-Hour:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Remaining-Hour:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Limit-Day:
-              required: false
-              schema:
-                type: integer
-            X-RateLimit-Remaining-Day:
-              required: false
-              schema:
-                type: integer
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-        '500':
-          description: Server error
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-        '501':
-          description: Server error
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-        '503':
-          description: Server error
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ErrorBody'
-      tags:
-        - Realms
-      security:
-        - ApiKeyAuth: []
-      x-scopes:
-        - realms:write
   /clusters/{cluster_id}/realms/{realm_name}/applications:
     get:
       operationId: listApplications
@@ -13585,6 +13291,300 @@ paths:
         - ApiKeyAuth: []
       x-scopes:
         - identity-providers:write
+  /clusters/{cluster_id}/realms/{realm_name}/recipes/mfa/revert:
+    post:
+      operationId: revertMFARecipe
+      summary: Revert the MFA recipe
+      description: |-
+        Restores MFA settings and queues cleanup of unfinished setup steps. Registered factors are preserved. Send {} first. If settings changed since apply or Keycloak defaults are needed, a 409 lists the changes without applying them.
+
+        Required scope: `realms:write`
+      parameters:
+        - name: cluster_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClusterId'
+        - name: realm_name
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RealmName'
+        - $ref: '#/components/parameters/CommonParameters'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevertRecipeResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: The request conflicts with the current state of the server.
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/RevertRecipeConflict'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Limit:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Remaining:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Reset:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Day:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Day:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '501':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+      tags:
+        - Realms
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevertRecipeRequest'
+      security:
+        - ApiKeyAuth: []
+      x-scopes:
+        - realms:write
+  /clusters/{cluster_id}/realms/{realm_name}/recipes/passkeys/revert:
+    post:
+      operationId: revertPasskeysRecipe
+      summary: Revert the Passkeys recipe
+      description: |-
+        Restores the browser flow and passkey settings and removes the recipe flow. Send {} first. If settings changed since apply or Keycloak defaults are needed, a 409 lists the changes without applying them.
+
+        Required scope: `realms:write`
+      parameters:
+        - name: cluster_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClusterId'
+        - name: realm_name
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RealmName'
+        - $ref: '#/components/parameters/CommonParameters'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevertRecipeResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: The request conflicts with the current state of the server.
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/RevertRecipeConflict'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Limit:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Remaining:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Reset:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Day:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Day:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '501':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+      tags:
+        - Realms
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevertRecipeRequest'
+      security:
+        - ApiKeyAuth: []
+      x-scopes:
+        - realms:write
   /clusters/{cluster_id}/realms/{realm_name}/roles:
     get:
       operationId: listRealmRoles
@@ -28015,51 +28015,6 @@ components:
           description: 'IPv4 and IPv6 addresses and CIDRs whose requests skip every rate limit, including the cluster-wide ceiling. Part of Advanced Rate Limiting: it needs the `rate_limiting` plan feature to be set. At most 20 entries. IPv4 CIDRs must be /16 or narrower and IPv6 CIDRs /32 or narrower. A bare address is a single host, and the same host or range may not appear twice. IPv4-mapped IPv6 entries such as `::ffff:192.0.2.1` are rejected; use the IPv4 form. Trusted addresses skip rate limits only; IP access control and geo-blocking still apply. Omit the field to keep the current list; send an empty list to clear it. Send the full list in one call.'
         login_protection:
           $ref: '#/components/schemas/LoginProtectionConfig'
-    RecipeSettingChange:
-      type: object
-      required: [key, label, previous, proposed]
-      properties:
-        key:
-          type: string
-        label:
-          type: string
-        previous:
-          description: Current value in the realm.
-        proposed:
-          description: Value to restore.
-    RevertRecipeRequest:
-      type: object
-      properties:
-        force:
-          type: boolean
-          description: Defaults to false. Set true only after reviewing the changes returned by a 409.
-    RevertRecipeResult:
-      type: object
-      required: [changes, using_defaults, branding_reapplied]
-      properties:
-        changes:
-          type: array
-          items:
-            $ref: '#/components/schemas/RecipeSettingChange'
-        using_defaults:
-          type: boolean
-        branding_reapplied:
-          type: boolean
-    RevertRecipeConflict:
-      allOf:
-        - $ref: '#/components/schemas/ErrorBody'
-        - type: object
-          required: [code]
-          properties:
-            code:
-              type: string
-              description: revert_would_overwrite lists settings to review. For cluster_updating, wait for Retry-After and retry without changing force.
-            changes:
-              type: array
-              items:
-                $ref: '#/components/schemas/RecipeSettingChange'
-            using_defaults:
-              type: boolean
     Realm:
       type: object
       required:
@@ -28517,6 +28472,22 @@ components:
       pattern: ^[A-Za-z0-9._@-]+$
       description: Realm username. Allows letters, digits, dots, hyphens, underscores, and `@`.
       example: john.doe
+    RecipeSettingChange:
+      type: object
+      required:
+        - key
+        - label
+        - previous
+        - proposed
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        previous:
+          description: Current value in the realm.
+        proposed:
+          description: Value to restore.
     RegistrationAnalytics:
       type: object
       required:
@@ -28584,6 +28555,57 @@ components:
             $ref: '#/components/schemas/EndpointStat'
           description: Per-endpoint breakdown for the top auth endpoints by request volume.
       description: Response time statistics for authentication endpoints.
+    RevertRecipeConflict:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - code
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri
+        code:
+          type: string
+          description: revert_would_overwrite lists settings to review. For cluster_updating, wait for Retry-After and retry without changing force.
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecipeSettingChange'
+        using_defaults:
+          type: boolean
+    RevertRecipeRequest:
+      type: object
+      properties:
+        force:
+          type: boolean
+          description: Defaults to false. Set true only after reviewing the changes returned by a 409. This overwrites manual edits or restores defaults when saved settings are unavailable.
+    RevertRecipeResult:
+      type: object
+      required:
+        - changes
+        - using_defaults
+        - branding_reapplied
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecipeSettingChange'
+        using_defaults:
+          type: boolean
+        branding_reapplied:
+          type: boolean
     S3AuthType:
       type: string
       enum:
@@ -30505,7 +30527,14 @@ components:
         - REQUEST_COOKIES
         - REQUEST_COOKIES_NAMES
         - REQUEST_HEADERS
-      description: The part of a request a per-target exclusion applies to.
+      description: 'The part of a request a per-target exclusion applies to. ARGS: query and request body parameters. ARGS_GET: query parameters. ARGS_POST: request body parameters. REQUEST_COOKIES: cookie values. REQUEST_COOKIES_NAMES: cookie names. REQUEST_HEADERS: request headers.'
+      x-enumDescriptions:
+        ARGS: Query and request body parameters.
+        ARGS_GET: Query parameters.
+        ARGS_POST: Request body parameters.
+        REQUEST_COOKIES: Cookie values.
+        REQUEST_COOKIES_NAMES: Cookie names.
+        REQUEST_HEADERS: Request headers.
     WAFExclusions:
       type: object
       properties:
@@ -30576,6 +30605,7 @@ components:
           type: array
           items:
             type: string
+            pattern: ^[0-9]+$
             x-oapi-codegen-extra-tags:
               validate: omitnil,max=500
           minItems: 1
@@ -30586,6 +30616,7 @@ components:
           description: The part of the request the rules stop inspecting.
         name:
           type: string
+          minLength: 1
           description: Literal name of the parameter, cookie or header. It is not a pattern.
         paths:
           type: array
