@@ -56,7 +56,9 @@ func TestGetSecurityLogsLeavesMissingRequestContextAbsent(t *testing.T) {
 		t.Fatalf("logs=%v err=%v", logs, err)
 	}
 	l := logs[0]
-	if l.HasAuthSessionID != nil || l.HasKCRestart != nil || l.KeycloakStatus != nil || l.ASN != nil || l.ClientID != "" {
+	if l.HasAuthSessionID != nil || l.HasKeycloakSession != nil || l.HasKeycloakIdentity != nil || l.HasKCRestart != nil ||
+		l.KeycloakStatus != nil || l.ASN != nil || l.ClientID != "" || l.UserAgent != "" || l.Referer != "" ||
+		l.Origin != "" || l.ForwardedFor != "" || l.ASNOrg != "" {
 		t.Fatalf("absent fields were filled in: %+v", l)
 	}
 }

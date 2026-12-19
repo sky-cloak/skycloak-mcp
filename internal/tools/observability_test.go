@@ -106,15 +106,20 @@ func TestGetSecurityLogsHandlerReturnsRequestContext(t *testing.T) {
 		Timestamp: "t", Type: "waf", Action: "blocked", SourceIP: "203.0.113.7",
 		ClientID: "account-console", UserAgent: "Mozilla/5.0", Referer: "https://app.example.com/login",
 		Origin: "https://app.example.com", ForwardedFor: "203.0.113.7, 198.51.100.4",
-		HasAuthSessionID: &yes, HasKeycloakSession: &no, KeycloakStatus: &status, ASN: &asn, ASNOrg: "Example Networks",
+		HasAuthSessionID: &yes, HasKeycloakSession: &no, HasKeycloakIdentity: &yes, HasKCRestart: &no,
+		KeycloakStatus: &status, ASN: &asn, ASNOrg: "Example Networks",
 	}}}
 	_, out, err := getSecurityLogsHandler(api)(context.Background(), nil, GetSecurityLogsInput{ClusterID: "c1"})
 	if err != nil || out.Count != 1 {
 		t.Fatalf("unexpected: err=%v out=%+v", err, out)
 	}
 	b, _ := json.Marshal(out)
-	for _, want := range []string{`"client_id":"account-console"`, `"has_auth_session_id":true`, `"has_keycloak_session":false`,
-		`"keycloak_status":200`, `"asn":64500`, `"asn_org":"Example Networks"`, `"forwarded_for":"203.0.113.7, 198.51.100.4"`} {
+	for _, want := range []string{
+		`"client_id":"account-console"`, `"user_agent":"Mozilla/5.0"`, `"referer":"https://app.example.com/login"`,
+		`"origin":"https://app.example.com"`, `"forwarded_for":"203.0.113.7, 198.51.100.4"`,
+		`"has_auth_session_id":true`, `"has_keycloak_session":false`, `"has_keycloak_identity":true`, `"has_kc_restart":false`,
+		`"keycloak_status":200`, `"asn":64500`, `"asn_org":"Example Networks"`,
+	} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("output lacks %s: %s", want, b)
 		}
