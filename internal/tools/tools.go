@@ -20,6 +20,7 @@ type API interface {
 	ListIdentityProviders(ctx context.Context, clusterID, realm string) ([]skycloak.IdentityProvider, error)
 	CreateRealm(ctx context.Context, clusterID string, r skycloak.Realm) (*skycloak.Realm, error)
 	DeleteRealm(ctx context.Context, clusterID, name string) error
+	RevertRecipe(ctx context.Context, clusterID, realm, recipe string, force bool) (*skycloak.RevertRecipeResult, error)
 	CreateCluster(ctx context.Context, req skycloak.CreateClusterRequest) (*skycloak.Cluster, error)
 	DeleteCluster(ctx context.Context, id string) error
 	CreateApplication(ctx context.Context, clusterID, realm string, req skycloak.CreateApplicationRequest) (clientID, clientSecret string, err error)
