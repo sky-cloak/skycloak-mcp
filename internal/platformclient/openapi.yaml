@@ -4150,6 +4150,10 @@ components:
           allOf:
             - $ref: '#/components/schemas/BrandingCorners'
           description: '`rounded` by default. Left out of a replacement, it is the default.'
+        logoPosition:
+          allOf:
+            - $ref: '#/components/schemas/BrandingLogoPosition'
+          description: '`inside` by default. Left out of a replacement, it is the default.'
         productName:
           type: string
           maxLength: 60
@@ -4336,6 +4340,10 @@ components:
           allOf:
             - $ref: '#/components/schemas/BrandingCorners'
           description: '`rounded` by default; left out, it is the default.'
+        logoPosition:
+          allOf:
+            - $ref: '#/components/schemas/BrandingLogoPosition'
+          description: '`inside` by default; left out, it is the default.'
         productName:
           type: string
           maxLength: 60
@@ -4363,6 +4371,7 @@ components:
         - links
         - layout
         - corners
+        - logoPosition
       description: The fields of a look a draft can differ in.
     BrandingLayout:
       type: string
@@ -4388,6 +4397,12 @@ components:
           maxLength: 2048
           description: 'Where it leads: an `https` address of at most 2048 characters, with no user or password.'
       description: A link at the foot of a project's hosted page and emails, such as its terms or its support.
+    BrandingLogoPosition:
+      type: string
+      enum:
+        - inside
+        - outside
+      description: Where the logo sits on a project's hosted sign-in pages.
     BrandingMatch:
       type: object
       required:

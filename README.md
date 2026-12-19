@@ -289,7 +289,9 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_list_look_changes` | lists each draft field that differs from the live look, with both values | no |
 | `skycloak_list_look_presets` | lists the presets a draft can start from: `classic`, `ink`, `paper`, `lagoon` and `bloom` | no |
 | `skycloak_match_look` | reads a website you give (https only) and suggests a logo, colors and a bundled font for the project, naming any part the site did not give; nothing is saved and the draft does not change, and a project may match 10 times an hour | no |
-| `skycloak_save_look_draft` | changes draft fields (brand color, accent, background and text colors, font, layout, corners, product name, links) and keeps the rest; the logo is not part of the draft | yes |
+| `skycloak_set_look_image` | sets the live logo, square logo icon or favicon for light or dark mode from a base64-encoded PNG, JPEG or SVG of at most 512 KB. Needs `confirm=true` | yes |
+| `skycloak_remove_look_image` | removes the live logo, square logo icon or favicon for light or dark mode. Needs `confirm=true` | yes |
+| `skycloak_save_look_draft` | changes draft fields (brand color, accent, background and text colors, font, layout, corners, product name, links) and keeps the rest. Set `logo_position` to `inside` (default) or `outside` to place the logo in the card or above it | yes |
 | `skycloak_upload_look_background_image` | sets the draft's background image from base64 bytes of a PNG or JPEG of at most 2 MB; shown by the split and full layouts once the draft is published | yes |
 | `skycloak_delete_look_background_image` | takes the background image out of the draft, so publishing removes the live one too | yes |
 | `skycloak_revert_look_field` | sets one draft field back to its live value | yes |
@@ -302,7 +304,7 @@ On the http transport nothing is configured per server: a caller presenting an `
 
 Every create, add, delete and set tool is registered only when the server starts with `--allow-writes`; without it the group is read-only.
 
-The look tools work on a draft: nothing on the live sign-in page or in the emails changes until `skycloak_publish_look`, which asks for the person's go-ahead as `confirm=true`.
+Setting or removing a logo, logo icon or favicon takes effect at once and leaves the draft alone. Draft changes take effect only after `skycloak_publish_look`, which asks for the person's go-ahead as `confirm=true`.
 
 Setup for Claude Code and Cursor, and the order to use these tools in, is in [docs/sign-in-setup.md](docs/sign-in-setup.md).
 
