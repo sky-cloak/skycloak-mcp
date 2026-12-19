@@ -13,7 +13,7 @@ import (
 func registerSecurityReadTools(s *mcp.Server, api API) {
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_get_cluster_security",
-		Description: "Get one cluster's edge-security configuration: IP access control (on or off, per-path allow rules and a deny list blocked on every path), rate limiting, WAF, geo-blocking and bot management, with the sections that are configured. CAPTCHA hostnames are listed separately by skycloak_list_cluster_captcha_domains, and the requests these rules acted on are in skycloak_get_security_logs.",
+		Description: "Get one cluster's edge-security configuration: IP access control (on or off, per-path allow rules and a deny list blocked on every path), rate limiting (including the trusted list of IP addresses and CIDRs that skip every rate limit), WAF, geo-blocking and bot management, with the sections that are configured. CAPTCHA hostnames are listed separately by skycloak_list_cluster_captcha_domains, and the requests these rules acted on are in skycloak_get_security_logs.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get cluster security"},
 	}, getClusterSecurityHandler(api))
 	addTool(s, &mcp.Tool{
@@ -164,12 +164,12 @@ func securityText(s *skycloak.ClusterSecurity) string {
 		enabled := ip.Enabled != nil && *ip.Enabled
 		on = append(on, fmt.Sprintf("ip_access_control(enabled=%t, %d rules, %d deny entries)", enabled, rules, deny))
 	}
-	if s.RateLimiting != nil {
-		if lp := s.RateLimiting.LoginProtection; lp != nil {
-			on = append(on, fmt.Sprintf("rate_limiting(enabled=%t, login_protection=%t)", s.RateLimiting.Enabled, lp.Enabled))
-		} else {
-			on = append(on, fmt.Sprintf("rate_limiting(enabled=%t)", s.RateLimiting.Enabled))
+	if rl := s.RateLimiting; rl != nil {
+		line := fmt.Sprintf("rate_limiting(enabled=%t", rl.Enabled)
+		if lp := rl.LoginProtection; lp != nil {
+			line += fmt.Sprintf(", login_protection=%t", lp.Enabled)
 		}
+		on = append(on, fmt.Sprintf("%s, %d trusted entries)", line, lenOf(rl.TrustedIPsOrCIDRs)))
 	}
 	if s.WAF != nil {
 		line := fmt.Sprintf("waf(enabled=%t mode=%s preset=%s", s.WAF.Enabled, s.WAF.Mode, s.WAF.Preset)

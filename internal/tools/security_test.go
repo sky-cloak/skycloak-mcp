@@ -110,13 +110,18 @@ func TestUpdateClusterSecurityRefusalNamesBadEntry(t *testing.T) {
 	}
 }
 
-func TestSecurityTextStatesLoginProtection(t *testing.T) {
-	got := securityText(&skycloak.ClusterSecurity{RateLimiting: &skycloak.RateLimiting{Enabled: true, LoginProtection: &skycloak.LoginProtection{Enabled: true}}})
-	if got != "rate_limiting(enabled=true, login_protection=true)" {
+func TestSecurityTextStatesRateLimiting(t *testing.T) {
+	trusted := []string{"192.0.2.10", "198.51.100.0/24"}
+	got := securityText(&skycloak.ClusterSecurity{RateLimiting: &skycloak.RateLimiting{Enabled: true, TrustedIPsOrCIDRs: &trusted, LoginProtection: &skycloak.LoginProtection{Enabled: true}}})
+	if got != "rate_limiting(enabled=true, login_protection=true, 2 trusted entries)" {
 		t.Fatalf("text = %q", got)
 	}
 	got = securityText(&skycloak.ClusterSecurity{RateLimiting: &skycloak.RateLimiting{Enabled: true}})
-	if got != "rate_limiting(enabled=true)" {
+	if got != "rate_limiting(enabled=true, 0 trusted entries)" {
+		t.Fatalf("absent trusted list: %q", got)
+	}
+	got = securityText(&skycloak.ClusterSecurity{RateLimiting: &skycloak.RateLimiting{Enabled: true, TrustedIPsOrCIDRs: &[]string{}}})
+	if got != "rate_limiting(enabled=true, 0 trusted entries)" {
 		t.Fatalf("text = %q", got)
 	}
 }
@@ -170,21 +175,30 @@ func TestUpdateClusterSecurityHandlerPassesTrustedIPs(t *testing.T) {
 	if err != nil || res.IsError {
 		t.Fatalf("err=%v res=%v", err, res.IsError)
 	}
+	if text := resultText(res); !strings.Contains(text, "rate_limiting(enabled=true, 2 trusted entries)") {
+		t.Fatalf("update summary = %q", text)
+	}
 	if got := api.got.RateLimiting.TrustedIPsOrCIDRs; got == nil || len(*got) != 2 {
 		t.Fatalf("trusted list did not reach the API layer: %+v", api.got.RateLimiting)
 	}
 }
 
-func TestUpdateClusterSecurityDescriptionStatesTrustedListLimits(t *testing.T) {
+func TestClusterSecurityDescriptionsStateTrustedList(t *testing.T) {
 	cs := promptSession(t, true, nil)
-	var desc string
+	var readDesc, desc string
 	for tool, err := range cs.Tools(t.Context(), nil) {
 		if err != nil {
 			t.Fatalf("list tools: %v", err)
 		}
-		if tool.Name == "skycloak_update_cluster_security" {
+		switch tool.Name {
+		case "skycloak_get_cluster_security":
+			readDesc = tool.Description
+		case "skycloak_update_cluster_security":
 			desc = tool.Description
 		}
+	}
+	if !strings.Contains(readDesc, "trusted list") || !strings.Contains(readDesc, "skip every rate limit") {
+		t.Errorf("the read tool description does not explain the trusted list: %q", readDesc)
 	}
 	for _, want := range []string{"trusted_ips_or_cidrs", "up to 20", "/16 or narrower", "/32 or narrower", "skip every rate limit", "402"} {
 		if !strings.Contains(desc, want) {
