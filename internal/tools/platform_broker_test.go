@@ -238,7 +238,7 @@ func TestListProvidersMarksDevKeys(t *testing.T) {
 
 func TestAddGoogleProviderRefusal(t *testing.T) {
 	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "provider_exists", Message: "The project already has a google provider."}}
-	res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "s"})
+	res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: plantedInput})
 	if err != nil || !res.IsError {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
@@ -423,13 +423,13 @@ func TestAddGithubProviderDevKeysConflict(t *testing.T) {
 }
 
 func TestAddGithubProviderOwnKeysRefusal(t *testing.T) {
-	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "provider_exists", Message: "The project already has a github provider."}}
-	res, _, err := addGithubProviderHandler(b)(t.Context(), nil, AddGithubProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "topsecret"})
+	b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: "provider_exists", Message: "Rejected ( \ttopsecret ). The project already has a provider. Do not reuse topsecret."}}
+	res, _, err := addGithubProviderHandler(b)(t.Context(), nil, AddGithubProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: " \ttopsecret "})
 	if err != nil || !res.IsError {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 	txt := resultText(res)
-	for _, want := range []string{"409", "provider_exists", "already has a github provider"} {
+	for _, want := range []string{"409", "provider_exists", "Rejected ([redacted]). The project already has a provider. Do not reuse [redacted]."} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("text %q lacks %q", txt, want)
 		}
@@ -444,5 +444,23 @@ func TestAddGithubProviderDevKeysOtherError(t *testing.T) {
 	res, _, _ := addGithubProviderHandler(b)(t.Context(), nil, AddGithubProviderInput{ProjectID: "p"})
 	if txt := resultText(res); !res.IsError || strings.Contains(txt, "dev keys") || !strings.Contains(txt, "No such project.") {
 		t.Fatalf("text %q", txt)
+	}
+}
+
+func TestAddGithubProviderRejectsShortSecretBeforeCall(t *testing.T) {
+	for _, input := range []string{"  e  ", "ééé"} {
+		b := &stubBroker{}
+		res, _, err := addGithubProviderHandler(b)(t.Context(), nil, AddGithubProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: input})
+		if err != nil || !res.IsError || !strings.Contains(resultText(res), "at least 4 characters") || len(b.calls) != 0 {
+			t.Fatal("expected a local refusal for a short client secret")
+		}
+	}
+}
+
+func TestAddGoogleProviderRedactsEscapedInput(t *testing.T) {
+	b := &stubBroker{err: &platform.APIError{StatusCode: 400, Code: "invalid_input", Message: `Rejected a\" b/c, a%22+b%2Fc and a%22%20b%2Fc.`}}
+	res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: ` a" b/c `})
+	if err != nil || !res.IsError || !strings.Contains(resultText(res), "Rejected [redacted], [redacted] and [redacted].") {
+		t.Fatal("expected each escaped value to be redacted in the refusal")
 	}
 }

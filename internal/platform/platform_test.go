@@ -319,6 +319,9 @@ func TestCreateApp(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Errorf("body: %v", err)
 			}
+			if got := r.URL.Query().Get("secretDelivery"); got != "link" {
+				t.Errorf("secretDelivery = %q, want link", got)
+			}
 			if body["name"] != "Web" || body["clientType"] != "confidential" {
 				t.Errorf("body = %v", body)
 			}
@@ -331,7 +334,7 @@ func TestCreateApp(t *testing.T) {
 			if u := fmt.Sprint(body["postLogoutRedirectUris"]); u != "[http://localhost:3000]" {
 				t.Errorf("postLogoutRedirectUris = %s", u)
 			}
-			writeJSON(w, 201, `{"id":"`+projID+`","name":"Web","clientId":"client-1","clientType":"confidential","grantTypes":["authorization_code","refresh_token"],"redirectUris":["https://a.example.test/cb"],"postLogoutRedirectUris":["http://localhost:3000"],"clientSecret":"s3cret-value"}`)
+			writeJSON(w, 201, `{"id":"`+projID+`","name":"Web","clientId":"client-1","clientType":"confidential","grantTypes":["authorization_code","refresh_token"],"redirectUris":["https://a.example.test/cb"],"postLogoutRedirectUris":["http://localhost:3000"],"clientSecret":"s3cret-value","revealLink":"https://console.example.test/reveal/r1","revealExpiresAt":"2026-12-15T10:10:00Z"}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -340,7 +343,7 @@ func TestCreateApp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateApp: %v", err)
 	}
-	if got.ClientID != "client-1" || got.ClientSecret != "s3cret-value" || got.Type != "confidential" {
+	if got.ClientID != "client-1" || got.RevealLink != "https://console.example.test/reveal/r1" || got.RevealExpiresAt != "2026-12-15T10:10:00Z" || got.Type != "confidential" {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -383,6 +386,24 @@ func TestCreateAppLeavesOutPostLogoutURIsWhenNoneGiven(t *testing.T) {
 	})
 	if _, err := c.CreateApp(context.Background(), projID, "Web", "public", []string{"https://a.example.test/cb"}, nil); err != nil {
 		t.Fatalf("CreateApp: %v", err)
+	}
+}
+
+func TestCreateAppReportsAServerThatCannotMakeLinks(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		writeProblem(w, 503, `{"code":"not_available_yet","message":"Reveal links are unavailable.","status":503}`)
+	})
+	got, err := c.CreateApp(context.Background(), projID, "Web", "confidential", []string{"https://a.example.test/cb"}, nil)
+	apiErr, ok := AsAPIError(err)
+	if !ok || apiErr.StatusCode != 503 || apiErr.Code != "not_available_yet" || apiErr.Message != "Reveal links are unavailable." {
+		t.Fatalf("err = %v", err)
+	}
+	if got.RevealLink != "" || got.ClientID != "" {
+		t.Fatalf("got %+v", got)
 	}
 }
 
@@ -477,5 +498,29 @@ func TestUpdateAppRefusal(t *testing.T) {
 	}
 	if _, err := c.UpdateApp(context.Background(), "not-an-id", appID, nil, []string{"https://a.example.test/"}); err == nil {
 		t.Fatal("a malformed project ID was accepted")
+	}
+}
+
+func TestCreateAppReadsTheClientIDFromEitherName(t *testing.T) {
+	for name, field := range map[string]string{"clientId": `"clientId":"client-1"`, "oauthId": `"oauthId":"client-1"`} {
+		t.Run(name, func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/v1/workspaces":
+					writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+				case r.Method == http.MethodPost && r.URL.Path == appPath:
+					writeJSON(w, 201, `{"name":"Web",`+field+`,"clientType":"confidential","redirectUris":["https://a.example.test/cb"],"revealLink":"https://console.example.test/reveal/r1"}`)
+				default:
+					http.NotFound(w, r)
+				}
+			})
+			got, err := c.CreateApp(context.Background(), projID, "Web", "confidential", []string{"https://a.example.test/cb"}, nil)
+			if err != nil {
+				t.Fatalf("CreateApp: %v", err)
+			}
+			if got.ClientID != "client-1" {
+				t.Errorf("ClientID = %q, want client-1", got.ClientID)
+			}
+		})
 	}
 }

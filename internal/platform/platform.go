@@ -363,11 +363,14 @@ type App struct {
 	PostLogoutRedirectURIs []string `json:"post_logout_redirect_uris,omitempty" jsonschema:"the addresses users are sent back to after sign-out"`
 }
 
-// CreatedApp is an app as it was just created. ClientSecret is set only for a
-// confidential app, and the API shows it this once.
+// CreatedApp is an app as it was just created. A confidential app's client
+// secret is never part of it: the API holds the secret behind RevealLink, a
+// console address that shows it once to a signed-in member of the workspace.
+// A public app has no secret and no link.
 type CreatedApp struct {
 	App
-	ClientSecret string `json:"client_secret,omitempty" jsonschema:"the client secret of a confidential app, shown only now"`
+	RevealLink      string `json:"reveal_link,omitempty" jsonschema:"the console link that shows the client secret once; the secret is never part of a result"`
+	RevealExpiresAt string `json:"reveal_expires_at,omitempty" jsonschema:"when the link stops opening"`
 }
 
 // appGrants are the grants a new app may use: the code flow, and refresh
@@ -408,8 +411,9 @@ func (c *Client) ListApps(ctx context.Context, projectID string) ([]App, error) 
 }
 
 // CreateApp adds an OIDC app to a project. clientType is confidential or
-// public; a confidential app comes back with its client secret. Each address
-// is sent as given. No post-logout addresses leaves the field out of the request.
+// public; a confidential app comes back with a reveal link in place of its
+// client secret, which the API never answers to this client. Each address is
+// sent as given. No post-logout addresses leaves the field out of the request.
 func (c *Client) CreateApp(ctx context.Context, projectID, name, clientType string, redirectURIs, postLogoutURIs []string) (CreatedApp, error) {
 	pid, err := ParseProjectID(projectID)
 	if err != nil {
@@ -430,17 +434,40 @@ func (c *Client) CreateApp(ctx context.Context, projectID, name, clientType stri
 	if len(postLogoutURIs) > 0 {
 		req.PostLogoutRedirectUris = &postLogoutURIs
 	}
-	resp, err := c.gen.AppsCreateWithResponse(ctx, ws, pid, req)
+	link := platformclient.SecretDeliveryLink
+	resp, err := c.gen.AppsCreateWithResponse(ctx, ws, pid, &platformclient.AppsCreateParams{SecretDelivery: &link}, req)
 	if err != nil {
 		return CreatedApp{}, err
 	}
-	if resp.JSON201 == nil {
+	if resp.HTTPResponse == nil || resp.HTTPResponse.StatusCode != http.StatusCreated {
 		return CreatedApp{}, c.statusError(resp.HTTPResponse, resp.Body)
 	}
-	a := resp.JSON201
+	// The answer is read into a type that has no secret field, so a server
+	// that answered the secret anyway cannot pass it on. The client ID is
+	// answered as clientId, or as oauthId by the reveal-link shape.
+	var a struct {
+		ID                     *platformclient.Id          `json:"id"`
+		Name                   string                      `json:"name"`
+		ClientID               *string                     `json:"clientId"`
+		OauthID                *string                     `json:"oauthId"`
+		ClientType             string                      `json:"clientType"`
+		Protocol               *platformclient.AppProtocol `json:"protocol"`
+		RedirectURIs           []string                    `json:"redirectUris"`
+		PostLogoutRedirectURIs *[]string                   `json:"postLogoutRedirectUris"`
+		RevealLink             string                      `json:"revealLink"`
+		RevealExpiresAt        string                      `json:"revealExpiresAt"`
+	}
+	if err := json.Unmarshal(resp.Body, &a); err != nil {
+		return CreatedApp{}, fmt.Errorf("read the created app: %w", err)
+	}
+	clientID := a.ClientID
+	if clientID == nil {
+		clientID = a.OauthID
+	}
 	return CreatedApp{
-		App:          appFromAPI(a.Id, a.Name, a.ClientId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris),
-		ClientSecret: deref(a.ClientSecret),
+		App:             appFromAPI(a.ID, a.Name, clientID, a.ClientType, a.Protocol, a.RedirectURIs, a.PostLogoutRedirectURIs),
+		RevealLink:      a.RevealLink,
+		RevealExpiresAt: a.RevealExpiresAt,
 	}, nil
 }
 
