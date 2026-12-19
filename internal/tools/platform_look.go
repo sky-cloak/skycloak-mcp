@@ -26,6 +26,8 @@ type LookAPI interface {
 	PublishLook(ctx context.Context, projectID string) (platform.Look, error)
 	RestorePreviousLook(ctx context.Context, projectID string) (platform.Look, error)
 	RemoveLogo(ctx context.Context, projectID string) (platform.Look, error)
+	SetLookImage(ctx context.Context, projectID, kind, contentType string, data []byte) (platform.Look, error)
+	RemoveLookImage(ctx context.Context, projectID, kind string) (platform.Look, error)
 	UploadBackgroundImage(ctx context.Context, projectID, contentType string, data []byte) (platform.BackgroundImage, error)
 	GetBackgroundImage(ctx context.Context, projectID string) (platform.BackgroundImage, error)
 	DeleteBackgroundImage(ctx context.Context, projectID string) error
@@ -37,7 +39,7 @@ const notLive = "Nothing is live until the draft is published with skycloak_publ
 func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleURL string) {
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_get_look",
-		Description: "Read the live look of a project's hosted sign-in page and its emails: brand color, accent, background and text colors, font, layout, corners, product name, links and logo.",
+		Description: "Read the live look of a project's hosted sign-in page and its emails: brand color, accent, background and text colors, font, layout, corners, logo position, product name, links and logo.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get look"},
 	}, getLookHandler(api))
 	addTool(s, &mcp.Tool{
@@ -52,7 +54,7 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 	}, listLookChangesHandler(api))
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_list_look_presets",
-		Description: "List the look presets a draft can start from (classic, ink, paper, lagoon, bloom), each with its colors and font.",
+		Description: "List the look presets a draft can start from (classic, ink, paper, lagoon, bloom), each with its colors and font, and the colors it gives the page in light and dark mode.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "List look presets"},
 	}, listLookPresetsHandler(api))
 
@@ -67,7 +69,7 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 	}
 	addTool(s, &mcp.Tool{
 		Name: "skycloak_save_look_draft",
-		Description: "Change fields of a project's look draft: brand color, accent, background and text colors, font, layout, corners, product name and links. Fields left out keep their draft value. " +
+		Description: "Change fields of a project's look draft: brand color, accent, background and text colors, font, layout, corners, logo position, product name and links. Fields left out keep their draft value. " +
 			"An empty accent, background or text color drops the override, so the color is derived from the brand color again; an empty product name removes it; an empty links list removes the links. " +
 			"The logo is not part of the draft and cannot be changed here. " + notLive,
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), IdempotentHint: true, Title: "Save look draft"},
@@ -117,6 +119,16 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 		Description: "Remove a project's logo: the hosted sign-in pages and the emails sent from then on show the product name, or nothing, in its place. Takes effect at once and does not touch the look draft. The stored file is kept and its old address still serves it, so an email already sent keeps showing it. A project with no logo is left as it is. Needs confirm=true, given only after the person agrees. Returns the live look.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(true), IdempotentHint: true, Title: "Remove project logo"},
 	}, removeProjectLogoHandler(api))
+	addTool(s, &mcp.Tool{
+		Name:        "skycloak_set_look_image",
+		Description: "Set one image of a project's live look from base64 bytes of a PNG, JPEG or SVG of at most 512 KB: the logo, the square logo icon or the favicon, each for light or dark mode. Dark mode falls back to the light image, the logo icon to the logo and the favicon to the logo icon. Takes effect at once on the hosted sign-in pages and new emails and does not touch the look draft; every other image stays as it is. Needs confirm=true, given only after the person agrees. Returns the live look.",
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(true), IdempotentHint: true, Title: "Set look image"},
+	}, setLookImageHandler(api))
+	addTool(s, &mcp.Tool{
+		Name:        "skycloak_remove_look_image",
+		Description: "Remove one image of a project's live look: the logo, the square logo icon or the favicon, each for light or dark mode. The page then uses the fallback (dark mode the light image, the logo icon the logo, the favicon the logo icon). Takes effect at once and does not touch the look draft; the stored file is kept, so an email already sent keeps showing it. An image that is not set is left as it is. Needs confirm=true, given only after the person agrees. Returns the live look.",
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(true), IdempotentHint: true, Title: "Remove look image"},
+	}, removeLookImageHandler(api))
 }
 
 func lookText(s string) *mcp.CallToolResult {
@@ -181,6 +193,11 @@ func listLookChangesHandler(api LookAPI) mcp.ToolHandlerFor[ProjectInput, platfo
 	}
 }
 
+// colorsText lists every color one mode gives the page.
+func colorsText(c platform.LookColors) string {
+	return fmt.Sprintf("page %s, card %s, text %s, link %s, focus %s, button %s, hover %s", c.Page, c.Card, c.Text, c.Link, c.Focus, c.Button, c.Hover)
+}
+
 func valueText(v any) string {
 	if v == nil {
 		return "(none)"
@@ -206,6 +223,7 @@ func listLookPresetsHandler(api LookAPI) mcp.ToolHandlerFor[ProjectInput, ListLo
 		fmt.Fprintf(&b, "%d preset(s).", len(ps))
 		for _, p := range ps {
 			fmt.Fprintf(&b, "\n- %s (%s): brand %s, accent %s, background %s, text %s, font %s", p.Name, p.ID, p.PrimaryColor, p.AccentColor, p.BackgroundColor, p.TextColor, p.Font)
+			fmt.Fprintf(&b, "; light: %s; dark: %s", colorsText(p.Light), colorsText(p.Dark))
 		}
 		return lookText(b.String()), ListLookPresetsOutput{Presets: ps}, nil
 	}
@@ -222,13 +240,14 @@ type SaveLookDraftInput struct {
 	Font            *string              `json:"font,omitempty" jsonschema:"system, inter, lato, merriweather, montserrat or roboto"`
 	Layout          *string              `json:"layout,omitempty" jsonschema:"card, split or full"`
 	Corners         *string              `json:"corners,omitempty" jsonschema:"rounded, square or pill"`
+	LogoPosition    *string              `json:"logo_position,omitempty" jsonschema:"inside (default) or outside the card, above it"`
 	ProductName     *string              `json:"product_name,omitempty" jsonschema:"the product name shown on the page and in the emails, at most 60 characters; empty for none"`
 	Links           *[]platform.LookLink `json:"links,omitempty" jsonschema:"the links at the foot of the page and the emails, at most five, each an https address; empty for none. Replaces the whole list"`
 }
 
 func (in SaveLookDraftInput) empty() bool {
 	return in.PrimaryColor == nil && in.AccentColor == nil && in.BackgroundColor == nil && in.TextColor == nil &&
-		in.Font == nil && in.Layout == nil && in.Corners == nil && in.ProductName == nil && in.Links == nil
+		in.Font == nil && in.Layout == nil && in.Corners == nil && in.LogoPosition == nil && in.ProductName == nil && in.Links == nil
 }
 
 // apply lays the given fields over a draft's look.
@@ -245,6 +264,7 @@ func (in SaveLookDraftInput) apply(l platform.Look) platform.Look {
 	set(&l.Font, in.Font)
 	set(&l.Layout, in.Layout)
 	set(&l.Corners, in.Corners)
+	set(&l.LogoPosition, in.LogoPosition)
 	set(&l.ProductName, in.ProductName)
 	if in.Links != nil {
 		l.Links = slices.Clone(*in.Links)
@@ -276,7 +296,7 @@ func saveLookDraftHandler(api LookAPI) mcp.ToolHandlerFor[SaveLookDraftInput, pl
 // RevertLookFieldInput is the input of skycloak_revert_look_field.
 type RevertLookFieldInput struct {
 	ProjectID string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
-	Field     string `json:"field" jsonschema:"the field to set back: primaryColor, accentColor, backgroundColor, textColor, font, layout, corners, productName or links"`
+	Field     string `json:"field" jsonschema:"the field to set back: primaryColor, accentColor, backgroundColor, textColor, font, layout, corners, logoPosition, productName or links"`
 }
 
 func revertLookFieldHandler(api LookAPI) mcp.ToolHandlerFor[RevertLookFieldInput, platform.LookDraft] {
