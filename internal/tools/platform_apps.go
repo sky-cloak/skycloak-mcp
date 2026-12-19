@@ -25,7 +25,7 @@ func registerPlatformApps(s *mcp.Server, api PlatformAPI, allowWrites bool) {
 	if allowWrites {
 		addTool(s, &mcp.Tool{
 			Name:        "skycloak_create_app",
-			Description: "Create an app in a project: a name, a type (confidential for a server that can keep a secret, public for a browser or mobile app) the redirect URIs users are sent back to after sign-in, and optionally post-logout redirect URIs, the addresses users are sent back to after sign-out. A post-logout address must match exactly what the app sends at sign-out, with no slash added or removed. A confidential app's client secret is never returned here and never appears in the chat: the result holds a reveal link instead, a console address that shows the secret once to a signed-in member of the workspace, so open it and store the secret then. The link opens for 10 minutes. The result also includes a connection template with the issuer, client ID and redirect URIs.",
+			Description: "Create an app in a project: a name, a type (confidential for a server that can keep a secret, public for a browser or mobile app) the redirect URIs users are sent back to after sign-in, and optionally post-logout redirect URIs, the addresses users are sent back to after sign-out. A post-logout address must match exactly what the app sends at sign-out, with no slash added or removed. A confidential app's client secret is never returned here and never appears in the chat: the result holds a reveal link instead, a console address that shows the secret once to a signed-in member of the workspace, so open it and store the secret then. See reveal_expires_at for the time the link expires. The result also includes a connection template with the issuer, client ID and redirect URIs.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), Title: "Create app"},
 		}, createAppHandler(api))
 		addTool(s, &mcp.Tool{
@@ -212,7 +212,7 @@ func createAppHandler(api PlatformAPI) mcp.ToolHandlerFor[CreateAppInput, Create
 			}
 			fmt.Fprintf(&b, "\n%s", out.Note)
 		case typ == "confidential":
-			out.Note = "No reveal link was returned. The app was created, but its client secret can no longer be read. Generate a new client secret in the console."
+			out.Note = "No reveal link was returned. The app was created, but its client secret can no longer be read. In the console, open the project, select this app and generate a new client secret."
 			fmt.Fprintf(&b, "\n%s", out.Note)
 		}
 		fmt.Fprintf(&b, "\n\n%s%s", tmpl.Text(), issuerNote)

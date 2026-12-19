@@ -50,6 +50,16 @@ func TestListProjectAppsHandlerRefusal(t *testing.T) {
 	}
 }
 
+func TestCreateAppDescriptionPointsToRevealExpiry(t *testing.T) {
+	tool := advertisedTools(t)["skycloak_create_app"]
+	if tool == nil {
+		t.Fatal("skycloak_create_app is not registered")
+	}
+	if !strings.Contains(tool.Description, "reveal_expires_at") || strings.Contains(tool.Description, "10 minutes") {
+		t.Errorf("description should use the returned expiry: %q", tool.Description)
+	}
+}
+
 const testRevealLink = "https://console.example.test/reveal/r1"
 
 func TestCreateAppHandlerReturnsRevealLinkAndTemplate(t *testing.T) {
@@ -139,7 +149,7 @@ func TestCreateAppHandlerConfidentialAppReportsMissingRevealLink(t *testing.T) {
 	if err != nil || res.IsError {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
-	if txt := resultText(res); !strings.Contains(out.Note, "No reveal link") || !strings.Contains(out.Note, "Generate a new client secret in the console") || !strings.Contains(txt, out.Note) {
+	if txt := resultText(res); !strings.Contains(out.Note, "No reveal link") || !strings.Contains(out.Note, "open the project, select this app and generate a new client secret") || !strings.Contains(txt, out.Note) {
 		t.Errorf("text = %q, note = %q", txt, out.Note)
 	}
 }
