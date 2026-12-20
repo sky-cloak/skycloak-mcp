@@ -3157,7 +3157,7 @@ type RevertRecipeConflict struct {
 
 // RevertRecipeRequest defines model for RevertRecipeRequest.
 type RevertRecipeRequest struct {
-	// Force Defaults to false. Set true only after reviewing the changes returned by a 409.
+	// Force Defaults to false. Set true only after reviewing the changes returned by a 409. This overwrites manual edits or restores defaults when saved settings are unavailable.
 	Force *bool `json:"force,omitempty"`
 }
 
@@ -4105,7 +4105,7 @@ type WAFConfig struct {
 	Preset        WAFPreset `json:"preset"`
 }
 
-// WAFExclusionTarget The part of a request a per-target exclusion applies to.
+// WAFExclusionTarget The part of a request a per-target exclusion applies to. ARGS: query and request body parameters. ARGS_GET: query parameters. ARGS_POST: request body parameters. REQUEST_COOKIES: cookie values. REQUEST_COOKIES_NAMES: cookie names. REQUEST_HEADERS: request headers.
 type WAFExclusionTarget string
 
 // WAFExclusions defines model for WAFExclusions.
