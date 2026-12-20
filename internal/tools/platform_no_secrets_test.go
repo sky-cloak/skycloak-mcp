@@ -72,7 +72,12 @@ func fakePlatformAPI(t *testing.T, refuse bool) *platform.Client {
 			problem["detail"] = "Service unavailable."
 			switch {
 			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/apps"):
+				problem["type"] = "about:blank"
+				problem["title"] = http.StatusText(http.StatusServiceUnavailable)
+				problem["status"] = http.StatusServiceUnavailable
+				problem["code"] = "not_available_yet"
 				problem["detail"] = "Reveal links are unavailable."
+				problem["message"] = problem["detail"]
 			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/broker/providers"):
 				problem["detail"] = "Invalid client secret: " + plantedInput
 			}
@@ -222,7 +227,7 @@ func checkPlatformResults(t *testing.T, refuse bool) {
 		if refuse && !strings.Contains(resultText(res), "503") {
 			t.Errorf("%s: missing API refusal", tool.Name)
 		}
-		if refuse && tool.Name == "skycloak_create_app" && !strings.Contains(resultText(res), "503: Reveal links are unavailable.") {
+		if refuse && tool.Name == "skycloak_create_app" && !strings.Contains(resultText(res), "503 (not_available_yet): Reveal links are unavailable.") {
 			t.Error("create_app did not report the reveal link refusal")
 		}
 		structured, err := json.Marshal(res.StructuredContent)
