@@ -2824,7 +2824,7 @@ type ProviderConfig struct {
 	// ButtonText Label of the SSO login button shown to end users.
 	ButtonText *string `json:"button_text,omitempty"`
 
-	// IconUrl URL to the logo displayed on the login button.
+	// IconUrl Custom icon for the login button, as an absolute http(s) URL. Providers created from a template or recipe return the bundled icon's path instead, such as `/images/microsoft.svg`, which is accepted back unchanged.
 	IconUrl *string `json:"icon_url,omitempty"`
 
 	// Ldap LDAP-specific settings. Required when `type` is `ldap`.
