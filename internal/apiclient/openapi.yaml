@@ -9098,6 +9098,8 @@ paths:
         Imports a realm (configuration, users, and credentials) into the cluster via the Keycloak Admin
         API. Preflight validates the target Keycloak version, refuses a name collision, and blocks on
         missing password-hash providers.
+        Inline JavaScript authorization policies (type `js`) are refused with 422. Remove them or
+        replace them with role or group policies, then import again.
         An `upload_s3_key` whose object was never uploaded, or whose upload did not finish, is refused
         with 422 on `/upload_s3_key`. Poll `GET /realm-imports/{import_id}` until `status` is
         `completed` or `failed`.
