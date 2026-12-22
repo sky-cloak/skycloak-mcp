@@ -40,6 +40,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The http transport tells an `sk_plt_` key from an `sk_sc_` key by its prefix. A caller with an `sk_plt_` key, as a bearer or `API-Key`, gets the project, app and sign-in tools against the configured project endpoint (default `https://api.skycloak.io`, logged at startup) using its own key, with write tools behind `--allow-writes`. Every other credential is served as before.
 
 ### Changed
+- The README and listings now lead with Skycloak and describe what you can manage from any MCP client.
 - The live look and the draft now include `logo_position`. Use `skycloak_save_look_draft` to set `logo_position` to `inside` (the default) or `outside` to show the logo inside the card or above it. To restore the live position, pass `logoPosition` to `skycloak_revert_look_field`.
 - `skycloak_get_look` and the other tools that return the live look now also show the dark logo, the logo icon, the dark logo icon, the favicon and the dark favicon addresses, when set. `skycloak_list_look_presets` now also returns the colors each preset gives the page in light and dark mode.
 - **Breaking:** the provider result field `oauth_id` is now `client_id` (`skycloak_list_providers`, `skycloak_add_google_provider`, `skycloak_add_github_provider`), and the session result field `oauth_ids` is now `client_ids` (`skycloak_list_user_sessions`, `skycloak_list_project_sessions`). Callers that read the old names must switch.

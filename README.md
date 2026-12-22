@@ -1,8 +1,8 @@
-# skycloak-mcp
+# Skycloak
 
 [![Smithery](https://img.shields.io/badge/Smithery-skycloak%2Fkeycloak--mcp-ea580c)](https://smithery.ai/servers/skycloak/keycloak-mcp)
 
-Official [Model Context Protocol](https://modelcontextprotocol.io) server for **Skycloak** (managed Keycloak): manage your clusters, realms, applications, and SSO from any MCP client (Claude Desktop, Claude Code, Cursor).
+Manage Skycloak from any MCP client: Keycloak clusters, realms, apps, SSO, users, domains, audit events.
 
 > **Status:** early release. Tool coverage is growing; see the changelog for what's available.
 
