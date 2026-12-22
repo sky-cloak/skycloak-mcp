@@ -121,11 +121,11 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 	verifier := oauth.NewVerifier(cfg.platformIssuer, nil)
 	exchanger := platform.NewExchanger(endpoint, nil)
 	exchanger.SetLogger(cfg.logf)
-	signInTools := cfg.platformSurface(platform.WithSignIn())
+	projectTools := cfg.projectSurface()
 	// The renewal is added once, when the grant's server is built: the grant
 	// carries the subject and the workspace the request named.
 	servers := newSurfaceCache(projectServerOptions, func(server *mcp.Server, g grant) {
-		signInTools(server, g)
+		projectTools(server, g)
 		server.AddReceivingMiddleware(renewOnRefusal(exchanger, g.subject, g.requestedWorkspace))
 	})
 

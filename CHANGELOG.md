@@ -58,6 +58,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The hosted project path accepts tokens with no `openid` scope and advertises the scopes configured for it (none when unset) instead of the OpenID ones.
 
 ### Fixed
+- On a connection that holds both products, `skycloak_get_workspace` and the connect instructions name both workspaces and say which tools act on which, instead of naming the Managed Keycloak one as the only one. The result adds `project_workspace`. A session holding only the project product offers the tool too, and one whose project workspace still has to be picked says so.
 - A workspace named with `?workspace=<id>` is remembered for as long as the session uses it, rather than for ten minutes from the first request.
 - After a refused project key is renewed, later requests that named no workspace reuse the new key instead of asking again and possibly getting another default workspace.
 - `skycloak_get_security_logs` now lists every matched WAF rule ID and its variable when recorded, in both the structured result and the text summary. The summary now uses a hyphen before each log message. The tool description explains the default one-hour window and how to look back up to 90 days.

@@ -24,8 +24,20 @@ type PlatformWorkspace struct {
 // Beside is the connect instructions of a session that acts on the Managed
 // Keycloak workspace managed.
 func (p PlatformWorkspace) Beside(managed Workspace) string {
-	if len(p.Choices) == 0 && !p.Current.sanitized().Known() {
+	project, mk := p.Current.sanitized(), managed.sanitized()
+	if len(p.Choices) == 0 && !project.Known() {
 		return managed.Instructions()
+	}
+	if len(p.Choices) == 0 && mk.Known() {
+		text := "This session acts on two Skycloak workspaces, one per product. Managed Keycloak tool calls read and change the Managed Keycloak workspace " + mk.label() + "."
+		if r := reasonText(mk.Reason); r != "" {
+			text += " It was picked because " + r + "."
+		}
+		text += " The project tools read and change the Skycloak Platform workspace " + project.label() + ". Call skycloak_get_workspace to check them again, and tell the user which workspace you are acting on before making a change."
+		if mk.Reason == ReasonPickedAtSignIn || project.Reason == ReasonPickedAtSignIn {
+			text += " To switch to another workspace, sign in to this server again."
+		}
+		return text
 	}
 	return strings.TrimSpace(managed.instructions("Every Managed Keycloak tool call") + "\n\n" + p.Instructions())
 }

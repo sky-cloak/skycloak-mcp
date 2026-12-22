@@ -120,33 +120,89 @@ func (w Workspace) instructions(calls string) string {
 	return text
 }
 
-// RegisterWorkspace adds skycloak_get_workspace. It needs no scope, because the
+// RegisterWorkspace adds skycloak_get_workspace for a session with one Managed
+// Keycloak workspace.
+func RegisterWorkspace(s *mcp.Server, w Workspace) { RegisterWorkspaces(s, w, PlatformWorkspace{}) }
+
+// sessionWorkspaces is the answer of a session with a project workspace. The
+// top level stays the Managed Keycloak one, empty when there is none.
+type sessionWorkspaces struct {
+	Workspace
+	Project *Workspace `json:"project_workspace,omitempty" jsonschema:"the Skycloak Platform workspace the project tools act on"`
+}
+
+const (
+	projectToolsText = "The project tools (projects, apps, sign-in providers, sessions and looks)"
+	allReasons       = "requested, only_membership, owned, oldest_membership or picked_at_sign_in"
+	pendingText      = "This account also has Skycloak Platform projects, but no Skycloak Platform workspace has been picked, so the project tools are missing from this session."
+)
+
+// howToSwitch says how to act on another workspace than these.
+func howToSwitch(ws ...Workspace) string {
+	for _, w := range ws {
+		if w.Reason == ReasonPickedAtSignIn {
+			return "sign in to this server again."
+		}
+	}
+	return "reconnect with ?workspace=<id> on the server URL."
+}
+
+// answer is one workspace as get_workspace words it. w must be sanitized.
+func (w Workspace) answer(kind string) string {
+	text := kind + ": " + w.label()
+	if r := reasonText(w.Reason); r != "" {
+		text += ". Picked because " + r
+	}
+	return text
+}
+
+// RegisterWorkspaces adds skycloak_get_workspace, naming the Managed Keycloak
+// workspace, the project one of p, or both. It needs no scope, because the
 // answer is what the session was connected with rather than anything read from
-// the API, and nothing is registered when the workspace is not known.
-func RegisterWorkspace(s *mcp.Server, w Workspace) {
-	if !w.sanitized().Known() {
-		return
+// the API, and nothing is registered when neither is known.
+func RegisterWorkspaces(s *mcp.Server, managed Workspace, p PlatformWorkspace) {
+	managed, project := managed.sanitized(), p.Current.sanitized()
+	tool := func(description string) *mcp.Tool {
+		return &mcp.Tool{
+			Name:        "skycloak_get_workspace",
+			Description: description,
+			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get workspace"},
+		}
 	}
-	reasons := "requested, only_membership, owned or oldest_membership"
-	howToSwitch := "reconnect with ?workspace=<id> on the server URL."
-	if w.Reason == ReasonPickedAtSignIn {
-		reasons = ReasonPickedAtSignIn
-		howToSwitch = "sign in to this server again."
+	switch {
+	case project.Known():
+		out := sessionWorkspaces{Workspace: managed, Project: &project}
+		text := project.answer("Skycloak Platform workspace") + ". The project tools act on it."
+		description := "Get the Skycloak Platform workspace this session acts on: its name, its ID and why it was picked (" + allReasons + "). " +
+			projectToolsText + " read and change the workspace " + project.label() + " only. To act on another one, " + howToSwitch(project)
+		if managed.Known() {
+			text = managed.answer("Managed Keycloak workspace") + ". Every tool but the project tools acts on it.\n" + text
+			description = "Get the two workspaces this session acts on, one per product: the name and ID of each and why it was picked (" + allReasons + "). " +
+				projectToolsText + " act on the Skycloak Platform workspace " + project.label() + ". Every other tool acts on the Managed Keycloak workspace " + managed.label() + ". To change one, " + howToSwitch(managed, project)
+		}
+		addTool(s, tool(description), func(context.Context, *mcp.CallToolRequest, NoInput) (*mcp.CallToolResult, sessionWorkspaces, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, out, nil
+		})
+	case !managed.Known():
+	case len(p.Choices) > 0:
+		text := managed.answer("Managed Keycloak workspace") + ".\n" + pendingText + " Call skycloak_list_project_workspaces to see the choices."
+		description := "Get the Managed Keycloak workspace this session acts on: its name, its ID and why it was picked (" + allReasons + "). " +
+			pendingText + " skycloak_list_project_workspaces lists the choices. The Managed Keycloak tools read and change this workspace only. To act on another one, " + howToSwitch(managed)
+		addTool(s, tool(description), func(context.Context, *mcp.CallToolRequest, NoInput) (*mcp.CallToolResult, Workspace, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, managed, nil
+		})
+	default:
+		reasons := "requested, only_membership, owned or oldest_membership"
+		if managed.Reason == ReasonPickedAtSignIn {
+			reasons = ReasonPickedAtSignIn
+		}
+		addTool(s, tool("Get the workspace this session acts on: its name, its ID and why it was picked ("+reasons+"). Every other tool reads and changes this workspace only. To act on another one, "+howToSwitch(managed)), getWorkspaceHandler(managed))
 	}
-	addTool(s, &mcp.Tool{
-		Name:        "skycloak_get_workspace",
-		Description: "Get the workspace this session acts on: its name, its ID and why it was picked (" + reasons + "). Every other tool reads and changes this workspace only. To act on another one, " + howToSwitch,
-		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get workspace"},
-	}, getWorkspaceHandler(w))
 }
 
 func getWorkspaceHandler(w Workspace) mcp.ToolHandlerFor[NoInput, Workspace] {
 	w = w.sanitized()
 	return func(context.Context, *mcp.CallToolRequest, NoInput) (*mcp.CallToolResult, Workspace, error) {
-		text := "Workspace: " + w.label()
-		if r := reasonText(w.Reason); r != "" {
-			text += ". Picked because " + r
-		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, w, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: w.answer("Workspace")}}}, w, nil
 	}
 }

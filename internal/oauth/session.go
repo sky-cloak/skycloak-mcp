@@ -99,8 +99,8 @@ type Session struct {
 // API key, and remembers the result until it is nearly spent.
 //
 // The cache is keyed by a digest of the token's subject, the requested
-// workspace and the token's grant_id when it has one, never by the token or the
-// key: two tokens of one grant are the same session, a reconnect (a new grant)
+// workspace, its workspaces claim and its grant_id when it has them, never by
+// the token or the key: two tokens of one grant are the same session, a reconnect (a new grant)
 // never reuses the key of the grant it replaced, and nothing secret is used as a
 // map key. Tokens with no grant_id share one session per (user, workspace).
 //
