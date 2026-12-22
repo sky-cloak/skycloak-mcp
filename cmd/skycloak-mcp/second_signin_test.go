@@ -39,6 +39,8 @@ type fakeSecondAPI struct {
 	keys []string
 	// revoked keys get a 401 from every /v1 call.
 	revoked map[string]bool
+	// member, when set, is the only workspace a caller may name.
+	member string
 }
 
 func newFakeSecondAPI(t *testing.T) *fakeSecondAPI {
@@ -52,6 +54,11 @@ func newFakeSecondAPI(t *testing.T) *fakeSecondAPI {
 			a.calls++
 			a.auth = append(a.auth, r.Header.Get("Authorization"))
 			a.queries = append(a.queries, r.URL.Query().Get("workspace"))
+			if ws := r.URL.Query().Get("workspace"); a.member != "" && ws != "" && ws != a.member {
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "not a member of that workspace"})
+				return
+			}
 			if a.status != 0 {
 				w.WriteHeader(a.status)
 				_ = json.NewEncoder(w).Encode(a.body)

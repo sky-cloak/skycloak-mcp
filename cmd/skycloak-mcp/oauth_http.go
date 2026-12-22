@@ -201,6 +201,12 @@ type resolvedCredential struct {
 	// project one, and project stays false.
 	projectKey      string
 	projectReadOnly bool
+	// projectUnnamed is true when the caller's ?workspace= named a Managed
+	// Keycloak workspace, so the project session was opened without it.
+	projectUnnamed bool
+	// platformWorkspace is what to tell a two-sided session about the project
+	// side's workspace.
+	platformWorkspace tools.PlatformWorkspace
 }
 
 // hasProject is true when a project session is held, alone or beside Managed
@@ -706,14 +712,34 @@ func (b *oauthBridge) resolveBothSides(ctx context.Context, token, workspaceID s
 	project, projectErr := b.projectCredential(ctx, token, workspaceID, claims)
 	<-done
 
+	// A named workspace belongs to one side. Once that side has accepted it, the
+	// other one opens its session as if none was named instead of being lost.
+	projectUnnamed := false
+	switch {
+	case workspaceID == "":
+	case projectErr == nil && refusedWorkspace(managedErr):
+		managed, managedErr = b.managedCredential(ctx, b.exchanger, token, "", claims)
+	case managedErr == nil && refusedWorkspace(projectErr):
+		project, projectErr = b.projectCredential(ctx, token, "", claims)
+		projectUnnamed = true
+	}
+
 	switch {
 	case managedErr == nil && projectErr == nil:
 		managed.projectKey = project.apiKey
 		managed.projectReadOnly = project.readOnly
+		managed.projectUnnamed = projectUnnamed
+		managed.platformWorkspace.Current = project.workspace
 		managed.subject = claims.Subject
 		return managed, nil
 	case managedErr == nil:
 		b.logSideFailure("project", projectErr)
+		var refusal *platform.ExchangeError
+		if errors.As(projectErr, &refusal) {
+			for _, c := range refusal.Workspaces {
+				managed.platformWorkspace.Choices = append(managed.platformWorkspace.Choices, tools.Workspace{ID: c.ID, Name: c.Name})
+			}
+		}
 		return managed, nil
 	case projectErr == nil:
 		b.logSideFailure("managed_keycloak", managedErr)
@@ -723,6 +749,17 @@ func (b *oauthBridge) resolveBothSides(ctx context.Context, token, workspaceID s
 	// Managed Keycloak one is what the caller is told, as for a single side.
 	b.logSideFailure("project", projectErr)
 	return resolvedCredential{}, managedErr
+}
+
+// refusedWorkspace reports whether a side's exchange answered 403, which is how
+// each refuses a workspace the person is not a member of.
+func refusedWorkspace(err error) bool {
+	var dashboard *oauth.StatusError
+	if errors.As(err, &dashboard) {
+		return dashboard.Status == http.StatusForbidden
+	}
+	var project *platform.ExchangeError
+	return errors.As(err, &project) && project.Status == http.StatusForbidden
 }
 
 // logSideFailure records that one side of a two-sided sign-in was left out of
