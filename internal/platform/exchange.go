@@ -110,8 +110,8 @@ var ErrConnectAgain = errors.New("the sign-in for this connection has ended: rec
 
 // Exchanger swaps a verified sign-in for a session key and keeps it until it
 // lapses. The cache is keyed by a digest of the token's subject, the named
-// workspace and the token's grant_id when it has one, never by the token or the
-// key: a key minted for a grant that has ended is never served to the next one.
+// workspace, its workspaces claim and its grant_id when it has them, never by
+// the token or the key: a key minted for a grant that has ended is never served to the next one.
 type Exchanger struct {
 	endpoint string
 	hc       *http.Client

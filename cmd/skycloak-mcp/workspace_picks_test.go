@@ -339,6 +339,7 @@ func TestSecondPathHonoursThePick(t *testing.T) {
 	if text := first.InitializeResult().Instructions; !strings.Contains(text, projectWorkspace) || !strings.Contains(text, "sign in to this server again") {
 		t.Errorf("instructions = %q", text)
 	}
+	wantAll(t, "text", askWorkspace(t, first).text, "Skycloak Platform workspace", projectWorkspace, "chose it when signing in")
 	st.api.set(func(a *fakeSecondAPI) { a.revoked = map[string]bool{"sk_plt_first": true} })
 	for session, want := range map[*mcp.ClientSession]string{first: "sk_plt_renewed", second: "sk_plt_second"} {
 		callOK(t, session, "skycloak_list_projects")

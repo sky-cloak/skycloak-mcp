@@ -234,7 +234,7 @@ func runServer(ctx context.Context, args []string) {
 // connect instructions and behind skycloak_get_workspace.
 func newMCPServer(api tools.API, allowWrites bool, scopes tools.Scopes, ws tools.Workspace) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "skycloak-mcp", Version: version}, managedServerOptions(ws))
-	registerManagedTools(server, api, allowWrites, scopes, ws)
+	registerManagedTools(server, api, allowWrites, scopes, ws, tools.PlatformWorkspace{})
 	return server
 }
 
@@ -249,9 +249,9 @@ func managedServerOptions(ws tools.Workspace) *mcp.ServerOptions {
 }
 
 // registerManagedTools registers what a Managed Keycloak credential may use.
-func registerManagedTools(server *mcp.Server, api tools.API, allowWrites bool, scopes tools.Scopes, ws tools.Workspace) {
+func registerManagedTools(server *mcp.Server, api tools.API, allowWrites bool, scopes tools.Scopes, ws tools.Workspace, project tools.PlatformWorkspace) {
 	tools.Register(server, api, allowWrites, scopes)
-	tools.RegisterWorkspace(server, ws)
+	tools.RegisterWorkspaces(server, ws, project)
 }
 
 // httpConfig holds what the HTTP transport needs to build a per-caller client.
@@ -567,17 +567,28 @@ func (c httpConfig) platformSurface(opts ...platform.Option) surface {
 	}
 }
 
+// projectSurface is what a signed-in session holding only the project product
+// gets: its tools, and the workspace they act on.
+func (c httpConfig) projectSurface() surface {
+	signInTools := c.platformSurface(platform.WithSignIn())
+	return func(server *mcp.Server, g grant) {
+		signInTools(server, g)
+		tools.RegisterWorkspaces(server, tools.Workspace{}, tools.PlatformWorkspace{Current: g.workspace, ManagedUnreachable: g.platformWorkspace.ManagedUnreachable})
+	}
+}
+
 // keySurface registers the tools for a credential sent to /mcp. The key's own
 // prefix picks the surface, so a Platform caller never reaches the Managed
 // Keycloak client or the other way round.
 func (c httpConfig) keySurface() surface {
 	platformTools := c.platformSurface()
 	signInTools := c.platformSurface(platform.WithSignIn())
+	projectTools := c.projectSurface()
 	return func(server *mcp.Server, g grant) {
 		if g.projectKey != "" {
 			// Both sides of a broker sign-in on one server. Each side's tools are
 			// built on that side's own key, so a call can only reach its own side.
-			registerManagedTools(server, skycloak.New(c.endpoint, g.apiKey, c.apiVersion, skycloak.WithUserAgent(c.userAgent)), g.allowWrites, g.scopes, g.workspace)
+			registerManagedTools(server, skycloak.New(c.endpoint, g.apiKey, c.apiVersion, skycloak.WithUserAgent(c.userAgent)), g.allowWrites, g.scopes, g.workspace, g.platformWorkspace)
 			projectGrant := g
 			projectGrant.apiKey = g.projectKey
 			projectGrant.allowWrites = g.allowWrites && !g.projectReadOnly
@@ -587,7 +598,7 @@ func (c httpConfig) keySurface() surface {
 		if g.project {
 			// The project side of a broker sign-in: the same tools as the signed-in
 			// path, and never the Managed Keycloak client.
-			signInTools(server, g)
+			projectTools(server, g)
 			return
 		}
 		if strings.HasPrefix(g.apiKey, platform.KeyPrefix) {
@@ -595,7 +606,7 @@ func (c httpConfig) keySurface() surface {
 			return
 		}
 		api := skycloak.New(c.endpoint, g.apiKey, c.apiVersion, skycloak.WithUserAgent(c.userAgent))
-		registerManagedTools(server, api, g.allowWrites, g.scopes, g.workspace)
+		registerManagedTools(server, api, g.allowWrites, g.scopes, g.workspace, g.platformWorkspace)
 		tools.RegisterPlatformWorkspaces(server, g.platformWorkspace)
 	}
 }
@@ -615,12 +626,14 @@ func keyServerOptions(g grant) mcp.ServerOptions {
 }
 
 // projectServerOptions are what a signed-in project grant starts with: its
-// workspace is named only when it was picked at sign-in.
+// workspace is named only when it was picked at sign-in, and a Managed Keycloak
+// side that did not answer is said.
 func projectServerOptions(g grant) mcp.ServerOptions {
-	if g.workspace.Reason != tools.ReasonPickedAtSignIn {
-		return mcp.ServerOptions{}
+	p := tools.PlatformWorkspace{ManagedUnreachable: g.platformWorkspace.ManagedUnreachable}
+	if g.workspace.Reason == tools.ReasonPickedAtSignIn {
+		p.Current = g.workspace
 	}
-	return mcp.ServerOptions{Instructions: tools.PlatformWorkspace{Current: g.workspace}.Instructions()}
+	return mcp.ServerOptions{Instructions: p.Instructions()}
 }
 
 // credentialFromRequest extracts the caller's Skycloak API key.

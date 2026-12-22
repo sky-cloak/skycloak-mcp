@@ -99,8 +99,8 @@ type Session struct {
 // API key, and remembers the result until it is nearly spent.
 //
 // The cache is keyed by a digest of the token's subject, the requested
-// workspace and the token's grant_id when it has one, never by the token or the
-// key: two tokens of one grant are the same session, a reconnect (a new grant)
+// workspace, its workspaces claim and its grant_id when it has them, never by
+// the token or the key: two tokens of one grant are the same session, a reconnect (a new grant)
 // never reuses the key of the grant it replaced, and nothing secret is used as a
 // map key. Tokens with no grant_id share one session per (user, workspace).
 //
@@ -276,7 +276,7 @@ func (e *Exchanger) request(ctx context.Context, token, workspaceID, organizatio
 	if err != nil {
 		// http.Client errors quote the request URL but never headers, so the
 		// token cannot ride along here.
-		return nil, fmt.Errorf("%w: %s", ErrExchangeFailed, err)
+		return nil, fmt.Errorf("%w: %w", ErrExchangeFailed, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -286,7 +286,7 @@ func (e *Exchanger) request(ctx context.Context, token, workspaceID, organizatio
 
 	var out sessionKeyResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
-		return nil, fmt.Errorf("%w: decoding the response: %s", ErrExchangeFailed, err)
+		return nil, fmt.Errorf("%w: decoding the response: %w", ErrExchangeFailed, err)
 	}
 	if out.APIKey == "" {
 		return nil, fmt.Errorf("%w: the dashboard returned no key", ErrExchangeFailed)

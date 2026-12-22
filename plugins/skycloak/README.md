@@ -68,7 +68,8 @@ signs in, but has no workspace to act on.
 
 The server URL accepts two optional query parameters. Append `?readonly=true` to force a read-only tool surface,
 and `?workspace=<workspace-id>` to pin the session to one workspace when your account can reach several. The
-default URL in this plugin uses neither.
+default URL in this plugin uses neither. If you picked a workspace when signing in, `?workspace=` cannot switch
+away from it: sign in again to switch.
 
 ## What data it sends
 
