@@ -372,6 +372,11 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 			}
 			g.subject = resolved.subject
 			g.requestedWorkspace, _ = workspaceParam(r) // validated before the handler runs
+			if resolved.projectKey != "" {
+				// The workspace the session was told it acts on: the one named may be
+				// the other side's, and the default can change.
+				g.requestedWorkspace = resolved.platformWorkspace.Current.ID
+			}
 		}
 		return servers.get(g)
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
@@ -588,6 +593,7 @@ func (c httpConfig) keySurface() surface {
 		}
 		api := skycloak.New(c.endpoint, g.apiKey, c.apiVersion, skycloak.WithUserAgent(c.userAgent))
 		registerManagedTools(server, api, g.allowWrites, g.scopes, g.workspace)
+		tools.RegisterPlatformWorkspaces(server, g.platformWorkspace)
 	}
 }
 
@@ -597,7 +603,9 @@ func keyServerOptions(g grant) mcp.ServerOptions {
 	if g.project || strings.HasPrefix(g.apiKey, platform.KeyPrefix) {
 		return mcp.ServerOptions{}
 	}
-	return *managedServerOptions(g.workspace)
+	opts := *managedServerOptions(g.workspace)
+	opts.Instructions = g.platformWorkspace.Beside(g.workspace)
+	return opts
 }
 
 // credentialFromRequest extracts the caller's Skycloak API key.

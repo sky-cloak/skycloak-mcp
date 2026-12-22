@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
@@ -113,6 +114,10 @@ type fakeSessionKeyAPI struct {
 	scopes []string
 	status int
 	body   any
+	// member, when set, is the only workspace a caller may name; any other is
+	// answered with foreign, or 403.
+	member  string
+	foreign int
 }
 
 func newFakeSessionKeyAPI(t *testing.T, scopes []string) *fakeSessionKeyAPI {
@@ -141,6 +146,9 @@ func newFakeSessionKeyAPI(t *testing.T, scopes []string) *fakeSessionKeyAPI {
 		d.authz = append(d.authz, r.Header.Get("Authorization"))
 		d.orgs = append(d.orgs, req["mk_org"])
 		status, body, scopes := d.status, d.body, d.scopes
+		if ws := req["workspace_id"]; d.member != "" && ws != "" && ws != d.member {
+			status, body = cmp.Or(d.foreign, http.StatusForbidden), map[string]string{"error": "not a member of this workspace"}
+		}
 		d.mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
