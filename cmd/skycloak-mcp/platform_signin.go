@@ -181,7 +181,7 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 		workspace = cmp.Or(pick, workspace)
 		session, err := exchanger.Session(r.Context(), raw, claims.Subject, workspace)
 		if err != nil {
-			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspace, err: pickFailure(pick, err)})
+			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspace, err: err})
 			return
 		}
 		resolved := resolvedCredential{
@@ -206,8 +206,6 @@ func writePlatformSignInError(w http.ResponseWriter, r *http.Request, cfg httpCo
 	status, body := http.StatusBadGateway, "could not obtain a session key; try again shortly"
 	var exchangeErr *platform.ExchangeError
 	switch {
-	case errors.Is(f, errPickRefused):
-		status, body = http.StatusForbidden, errPickRefused.Error()
 	case errors.Is(f, errNoPick), errors.Is(f, errOtherWorkspace):
 		status, body = http.StatusForbidden, f.Error()
 	case errors.Is(f, oauth.ErrInvalidToken):

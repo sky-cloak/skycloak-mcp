@@ -189,7 +189,8 @@ func TestPickedConnectionRefusesAnotherWorkspace(t *testing.T) {
 	}
 }
 
-// Losing access to a picked workspace never moves the connection to another.
+// Losing access to a picked workspace never moves the connection to another,
+// and the person is told why in the product's own words.
 func TestARefusedPickIsNotReplaced(t *testing.T) {
 	st := newModeStack(t, true)
 	st.dash.member = otherManagedWorkspace
@@ -199,21 +200,85 @@ func TestARefusedPickIsNotReplaced(t *testing.T) {
 	if slices.Contains(names, "skycloak_list_clusters") || !slices.Contains(names, "skycloak_list_projects") {
 		t.Fatalf("tools = %v, want the project side only", names)
 	}
-	status, body, _ := postStatus(t, st.ts.URL+"/mcp", pickedToken(t, st, map[string]string{"managed_keycloak": managedWorkspace}))
-	if status != http.StatusForbidden || !strings.Contains(body, "sign in again") || strings.Contains(body, "?workspace=") {
-		t.Fatalf("status = %d body = %q", status, body)
-	}
-	status, body, _ = postStatus(t, st.ts.URL+"/mcp", pickedToken(t, st, map[string]string{"platform": otherProjectWorkspace}))
-	if status != http.StatusForbidden || !strings.Contains(body, "sign in again") || strings.Contains(body, "?workspace=") {
-		t.Fatalf("status = %d body = %q", status, body)
+	for picks, reason := range map[[2]string]string{
+		{"managed_keycloak", managedWorkspace}: "not a member of this workspace",
+		{"platform", otherProjectWorkspace}:    "not a member of that workspace",
+	} {
+		status, body, _ := postStatus(t, st.ts.URL+"/mcp", pickedToken(t, st, map[string]string{picks[0]: picks[1]}))
+		if status != http.StatusForbidden || !strings.Contains(body, reason) || strings.Contains(body, "?workspace=") {
+			t.Errorf("%s: status = %d body = %q", picks[0], status, body)
+		}
 	}
 	// Naming the refused side's pick does not serve the other side in its place.
-	status, _, _ = postStatus(t, st.ts.URL+"/mcp?workspace="+managedWorkspace, pickedToken(t, st, bothPicks(managedWorkspace, projectWorkspace)))
+	status, _, _ := postStatus(t, st.ts.URL+"/mcp?workspace="+managedWorkspace, pickedToken(t, st, bothPicks(managedWorkspace, projectWorkspace)))
 	if status != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", status)
 	}
 	if _, asked, _ := st.dash.snapshot(); slices.Contains(asked, "") {
 		t.Errorf("Managed Keycloak exchanges asked for %q", asked)
+	}
+}
+
+// An answer for another workspace than the pick is a failed exchange: its key is
+// never used, on either product or address, at sign-in or on a renewal.
+func TestAnAnswerForAnotherWorkspaceIsNeverServed(t *testing.T) {
+	both := bothPicks(managedWorkspace, projectWorkspace)
+
+	t.Run("one side", func(t *testing.T) {
+		st := newModeStack(t, true)
+		st.api.set(func(a *fakeSecondAPI) { a.answers = otherProjectWorkspace })
+		names, _ := signedInTools(t, st.ts.URL+"/mcp", pickedToken(t, st, both))
+		if !slices.Contains(names, "skycloak_list_clusters") || slices.Contains(names, "skycloak_list_projects") {
+			t.Fatalf("tools = %v, want Managed Keycloak only", names)
+		}
+		status, _, _ := postStatus(t, st.ts.URL, pickedToken(t, st, map[string]string{"platform": projectWorkspace}))
+		if status != http.StatusBadGateway {
+			t.Errorf("project only = %d, want 502", status)
+		}
+		st.dash.mu.Lock()
+		st.dash.answers = otherManagedWorkspace
+		st.dash.mu.Unlock()
+		status, _, _ = postStatus(t, st.ts.URL, pickedToken(t, st, map[string]string{"managed_keycloak": otherManagedWorkspace}))
+		if status != http.StatusOK {
+			t.Errorf("matching answer = %d, want 200", status)
+		}
+		status, _, _ = postStatus(t, st.ts.URL, pickedToken(t, st, map[string]string{"managed_keycloak": projectWorkspace}))
+		if status != http.StatusBadGateway {
+			t.Errorf("Managed Keycloak only = %d, want 502", status)
+		}
+	})
+
+	t.Run("second address", func(t *testing.T) {
+		st := newSecondStack(t, true)
+		st.api.set(func(a *fakeSecondAPI) { a.answers = otherProjectWorkspace })
+		token := st.brokerToken(t, func(c jwt.MapClaims) { c["workspaces"] = map[string]string{"platform": projectWorkspace} })
+		if status, _, _ := postStatus(t, st.ts.URL+secondPath, token); status != http.StatusBadGateway {
+			t.Errorf("status = %d, want 502", status)
+		}
+	})
+
+	t.Run("renewal", func(t *testing.T) {
+		st := newModeStack(t, true)
+		st.api.set(func(a *fakeSecondAPI) { a.keys = []string{"sk_plt_first", "sk_plt_other"} })
+		_, session := signedInTools(t, st.ts.URL+"/mcp", pickedToken(t, st, both))
+		st.api.set(func(a *fakeSecondAPI) {
+			a.answers, a.revoked = otherProjectWorkspace, map[string]bool{"sk_plt_first": true}
+		})
+		if ok, text := listProjects(t, session); ok {
+			t.Fatalf("result = %q, want a failure", text)
+		}
+		if _, _, _, toolAuth := st.api.snapshot(); slices.Contains(toolAuth, "Bearer sk_plt_other") {
+			t.Errorf("the key of another workspace was used: %v", toolAuth)
+		}
+	})
+}
+
+// A sign-in that never picks is refused when it carries the claim anyway.
+func TestARealmTokenWithPicksIsRefused(t *testing.T) {
+	st := newBrokerStack(t, writeSessionScopes)
+	status, _, _ := postStatus(t, st.ts.URL, st.brokerToken(t, func(c jwt.MapClaims) { c["workspaces"] = "x" }))
+	if status != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", status)
 	}
 }
 

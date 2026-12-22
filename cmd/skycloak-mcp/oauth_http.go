@@ -504,7 +504,7 @@ func (b *oauthBridge) managedCredential(ctx context.Context, exchanger *oauth.Ex
 	workspaceID = cmp.Or(pick, workspaceID)
 	session, err := exchanger.SessionFor(ctx, token, claims.Subject, workspaceID, claims.Organization)
 	if err != nil {
-		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: pickFailure(pick, err)}
+		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: err}
 	}
 	if len(session.Scopes) == 0 {
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoScopes}
@@ -529,8 +529,6 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 	var dashStatus *oauth.StatusError
 	var exchangeErr *platform.ExchangeError
 	switch {
-	case errors.Is(err, errPickRefused):
-		status, body = http.StatusForbidden, errPickRefused.Error()
 	case errors.Is(err, oauth.ErrInvalidToken),
 		errors.As(err, &dashStatus) && dashStatus.Status == http.StatusUnauthorized:
 		// Re-challenge: the client's token is stale or wrong, and the challenge is
@@ -706,7 +704,7 @@ func (b *oauthBridge) projectCredential(ctx context.Context, token, workspaceID 
 	workspaceID = cmp.Or(pick, workspaceID)
 	session, err := b.projectSession(ctx, token, claims.Subject, workspaceID)
 	if err != nil {
-		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, project: true, err: pickFailure(pick, err)}
+		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, project: true, err: err}
 	}
 	return resolvedCredential{
 		apiKey:    session.APIKey,

@@ -1,9 +1,7 @@
 package main
 
 import (
-	"cmp"
 	"errors"
-	"fmt"
 
 	"github.com/google/uuid"
 
@@ -17,7 +15,6 @@ import (
 var (
 	errOtherWorkspace = errors.New("this connection is limited to the workspace picked at sign-in: sign in again to switch, or remove ?workspace= from the server address")
 	errNoPick         = errors.New("no workspace was picked at sign-in for what this address serves: sign in again to pick one")
-	errPickRefused    = errors.New("access to the workspace picked at sign-in was refused: sign in again to pick another")
 )
 
 // pickedSides narrows the sides an address would serve to those a workspace was
@@ -53,21 +50,11 @@ func sameWorkspace(a, b string) bool {
 	return errA == nil && errB == nil && x == y
 }
 
-// pickFailure says to sign in again when a picked workspace is refused, rather
-// than pointing at the server address.
-func pickFailure(pick string, err error) error {
-	if pick == "" || !refusedWorkspace(err) {
-		return err
-	}
-	return fmt.Errorf("%w (%w)", errPickRefused, err)
-}
-
 // pickedAs marks ws as the workspace picked at sign-in, when there is a pick.
+// The exchangers refuse an answer for any other workspace.
 func pickedAs(ws tools.Workspace, pick string) tools.Workspace {
-	if pick == "" {
-		return ws
+	if pick != "" {
+		ws.Reason = tools.ReasonPickedAtSignIn
 	}
-	ws.ID = cmp.Or(ws.ID, pick)
-	ws.Reason = tools.ReasonPickedAtSignIn
 	return ws
 }

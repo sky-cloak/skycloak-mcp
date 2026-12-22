@@ -302,8 +302,7 @@ func TestRenewKeepsTheEntriesItDropped(t *testing.T) {
 func TestARefusedRenewalOfAPickDoesNotPointAtTheAddress(t *testing.T) {
 	s := newStubExchange(t)
 	e := NewExchanger(s.srv.URL, s.srv.Client())
-	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"workspaces":{"platform":"3f1c2a7e-0000-4000-8000-000000000001"}}`))
-	tok := "h." + payload + ".sig"
+	tok := pickedToken("3f1c2a7e-0000-4000-8000-000000000001")
 	if _, err := e.Session(t.Context(), tok, "person-1", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -311,5 +310,42 @@ func TestARefusedRenewalOfAPickDoesNotPointAtTheAddress(t *testing.T) {
 	_, err := e.Renew(t.Context(), tok, "person-1", "", "sk_plt_session")
 	if !errors.Is(err, ErrConnectAgain) || strings.Contains(err.Error(), "?workspace=") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func pickedToken(workspace string) string {
+	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"workspaces":{"platform":"` + workspace + `"}}`))
+	return "h." + payload + ".sig"
+}
+
+func TestAKeyForAnotherWorkspaceThanThePickIsNeverServed(t *testing.T) {
+	s := newStubExchange(t) // answers for 3f1c2a7e-0000-4000-8000-000000000001
+	e := NewExchanger(s.srv.URL, s.srv.Client())
+	const pick = "22222222-0000-4000-8000-000000000002"
+	for range 2 {
+		got, err := e.Session(t.Context(), pickedToken(pick), "person-1", pick)
+		var refusal *ExchangeError
+		if got != nil || err == nil || errors.As(err, &refusal) {
+			t.Fatalf("session = %+v, err = %v", got, err)
+		}
+	}
+	if s.calls != 2 {
+		t.Errorf("exchanges = %d, want the refused answer not kept", s.calls)
+	}
+}
+
+// A refused pick is told in the product's own words, not as an address to fix.
+func TestARefusedPickKeepsTheProductsReason(t *testing.T) {
+	const pick = "3f1c2a7e-0000-4000-8000-000000000001"
+	for _, reason := range []string{
+		"The sign-in has no verified email address.",
+		"You are not a member of the workspace picked at sign-in: sign in again.",
+	} {
+		s := newStubExchange(t)
+		s.set(http.StatusForbidden, map[string]any{"error": reason})
+		_, err := NewExchanger(s.srv.URL, s.srv.Client()).Session(t.Context(), pickedToken(pick), "person-1", pick)
+		if err == nil || err.Error() != reason {
+			t.Errorf("err = %v, want %q", err, reason)
+		}
 	}
 }

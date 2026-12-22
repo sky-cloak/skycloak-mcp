@@ -56,11 +56,17 @@ type WorkspaceChoice struct {
 type ExchangeError struct {
 	Status int
 	// Detail is the exchange's own sentence, when it gave one.
-	Detail     string
+	Detail string
+	// Picked is true when the sign-in had picked the workspace, so the server
+	// address has nothing to do with a refusal of it.
+	Picked     bool
 	Workspaces []WorkspaceChoice
 }
 
 func (e *ExchangeError) Error() string {
+	if e.Picked && e.Status == http.StatusForbidden {
+		return orText(e.Detail, "access to the workspace picked at sign-in was refused")
+	}
 	switch e.Status {
 	case http.StatusBadRequest:
 		if len(e.Workspaces) > 0 {
@@ -167,11 +173,16 @@ func (e *Exchanger) Session(ctx context.Context, token, subject, workspaceID str
 		}
 		// Detached: the result serves every caller waiting on this flight.
 		s, err := e.request(context.WithoutCancel(ctx), token, workspaceID)
+		pick := grant.Pick(token, grant.SidePlatform)
+		if err == nil && !grant.Answers(pick, s.WorkspaceID) {
+			err = errors.New("session key exchange: the answer is for another workspace than the one picked at sign-in")
+		}
 		if err != nil {
 			status := 0
 			var refusal *ExchangeError
 			if errors.As(err, &refusal) {
 				status = refusal.Status
+				refusal.Picked = pick != ""
 			}
 			e.log("session key exchange: request=%s grant=%q workspace=%q result=refused status=%d", requestID(ctx), grant.Label(token), workspaceID, status)
 			return nil, err
@@ -209,10 +220,6 @@ func (e *Exchanger) Renew(ctx context.Context, token, subject, workspaceID, stal
 	s, err := e.Session(ctx, token, subject, workspaceID)
 	var refusal *ExchangeError
 	if errors.As(err, &refusal) && (refusal.Status == http.StatusUnauthorized || refusal.Status == http.StatusForbidden) {
-		if grant.Picked(token) {
-			// The refusal points at the server address, which cannot change a pick.
-			return nil, ErrConnectAgain
-		}
 		return nil, fmt.Errorf("%w (%s)", ErrConnectAgain, refusal.Error())
 	}
 	if err != nil {

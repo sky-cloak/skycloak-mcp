@@ -9,6 +9,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // maxGrantID bounds a claim value used as a key or logged.
@@ -32,9 +34,31 @@ func Key(token string) string {
 	return key
 }
 
-// Picked reports whether token limits its connection to workspaces picked at
-// sign-in.
-func Picked(token string) bool { return claimsOf(token).picks() != "" }
+// Sides of a sign-in a workspace can be picked for.
+const (
+	SideManagedKeycloak = "managed_keycloak"
+	SidePlatform        = "platform"
+)
+
+// Pick is the workspace token's sign-in picked for side, empty when none was.
+func Pick(token, side string) string {
+	var picks map[string]string
+	if json.Unmarshal(claimsOf(token).Workspaces, &picks) != nil {
+		return ""
+	}
+	return picks[side]
+}
+
+// Answers reports whether a key for workspaceID serves a connection that picked
+// pick. With no pick any workspace does.
+func Answers(pick, workspaceID string) bool {
+	if pick == "" {
+		return true
+	}
+	want, errWant := uuid.Parse(pick)
+	got, errGot := uuid.Parse(workspaceID)
+	return errWant == nil && errGot == nil && want == got
+}
 
 // Label is a short, non-secret name of token's grant for log lines.
 func Label(token string) string {

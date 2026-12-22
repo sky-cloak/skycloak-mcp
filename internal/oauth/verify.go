@@ -29,6 +29,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"golang.org/x/sync/singleflight"
+
+	"github.com/sky-cloak/skycloak-mcp/internal/grant"
 )
 
 // ErrInvalidToken wraps every rejection, so callers can answer 401 without
@@ -157,7 +159,8 @@ type Claims struct {
 	Scope string
 	// Workspaces is the `workspaces` claim: the workspace picked at sign-in for
 	// each side. Nil when the token has none; when set, the connection is limited
-	// to these. Only VerifyBroker and VerifyAudience set it.
+	// to these. Only VerifyBroker and VerifyAudience set it; the others refuse a
+	// token that carries it.
 	Workspaces map[string]string
 }
 
@@ -226,6 +229,9 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	if err := checkAccessGrant(claims.Type, claims.Scope, true); err != nil {
 		return nil, err
 	}
+	if err := checkNeverPicked(claims.Workspaces); err != nil {
+		return nil, err
+	}
 	return &Claims{Subject: claims.Subject}, nil
 }
 
@@ -284,6 +290,8 @@ type realmClaims struct {
 	// grant. The two mean different things here: one is a realm that does not
 	// emit the claim, the other is a token that was granted nothing.
 	Scope *string `json:"scope"`
+	// Workspaces is read only to be refused: see checkNeverPicked.
+	Workspaces json.RawMessage `json:"workspaces"`
 }
 
 // keyFor resolves the signing key for a token.
@@ -494,8 +502,8 @@ func getJSON(ctx context.Context, hc *http.Client, url string, into any) error {
 // Sides a broker token can name. They are the broker's values and the server
 // only reads them: which side a person has is decided by the broker.
 const (
-	SideManagedKeycloak = "managed_keycloak"
-	SidePlatform        = "platform"
+	SideManagedKeycloak = grant.SideManagedKeycloak
+	SidePlatform        = grant.SidePlatform
 )
 
 // HasSide reports whether the sign-in covers the named side.
@@ -585,6 +593,15 @@ func pickedWorkspaces(raw json.RawMessage) (map[string]string, error) {
 	return picks, nil
 }
 
+// checkNeverPicked refuses the `workspaces` claim from a sign-in where no
+// workspace is picked. Ignoring it would serve more than the token says.
+func checkNeverPicked(raw json.RawMessage) error {
+	if len(raw) > 0 {
+		return rejected(ReasonBadWorkspaces, "this sign-in does not take a workspaces claim")
+	}
+	return nil
+}
+
 // consoleKeyIDPrefix starts the key id of every console key that signs MCP
 // access tokens.
 const consoleKeyIDPrefix = "mcp-"
@@ -631,6 +648,9 @@ func (v *Verifier) VerifyConsole(ctx context.Context, raw string, audiences []st
 	}
 	if claims.IssuedAt == nil {
 		return nil, rejected(ReasonNoIssuedAt, "token carries no issued-at time")
+	}
+	if err := checkNeverPicked(claims.Workspaces); err != nil {
+		return nil, err
 	}
 	out := &Claims{Subject: claims.Subject, Organization: claims.Organization, WorkspaceID: claims.WorkspaceID}
 	if claims.Scope != nil {
