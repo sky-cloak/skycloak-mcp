@@ -67,9 +67,9 @@ func reasonText(reason string) string {
 	switch reason {
 	case ReasonPickedAtSignIn:
 		return "the person chose it when signing in"
-	case "requested":
+	case "requested", "named":
 		return "it was named in the connection URL"
-	case "only_membership":
+	case "only_membership", "only_workspace":
 		return "it is the only workspace this account belongs to"
 	case "owned":
 		return "this account owns it and no workspace was named"
@@ -133,7 +133,7 @@ type sessionWorkspaces struct {
 
 const (
 	projectToolsText = "The project tools (projects, apps, sign-in providers, sessions and looks)"
-	allReasons       = "requested, only_membership, owned, oldest_membership or picked_at_sign_in"
+	allReasons       = "requested, named, only_membership, only_workspace, owned, oldest_membership or picked_at_sign_in"
 	pendingText      = "This account also has Skycloak Platform projects, but no Skycloak Platform workspace has been picked, so the project tools are missing from this session."
 )
 
