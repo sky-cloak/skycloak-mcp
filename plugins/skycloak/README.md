@@ -1,8 +1,6 @@
 # Skycloak
 
-Skycloak is an identity-as-a-service provider. Its main managed option today is managed Keycloak: you get
-production Keycloak clusters, realms, applications and enterprise single sign-on without running the
-infrastructure yourself.
+Manage Skycloak from any MCP client: Keycloak clusters, realms, apps, SSO, users, domains, audit events.
 
 This plugin connects your agent to the hosted Skycloak MCP server at `https://mcp.skycloak.io`, so you can run
 your Skycloak workspace from a conversation. The same folder is the plugin bundle for Antigravity
