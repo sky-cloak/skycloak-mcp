@@ -573,7 +573,7 @@ func (c httpConfig) projectSurface() surface {
 	signInTools := c.platformSurface(platform.WithSignIn())
 	return func(server *mcp.Server, g grant) {
 		signInTools(server, g)
-		tools.RegisterWorkspaces(server, tools.Workspace{}, tools.PlatformWorkspace{Current: g.workspace})
+		tools.RegisterWorkspaces(server, tools.Workspace{}, tools.PlatformWorkspace{Current: g.workspace, ManagedUnreachable: g.platformWorkspace.ManagedUnreachable})
 	}
 }
 
@@ -626,12 +626,14 @@ func keyServerOptions(g grant) mcp.ServerOptions {
 }
 
 // projectServerOptions are what a signed-in project grant starts with: its
-// workspace is named only when it was picked at sign-in.
+// workspace is named only when it was picked at sign-in, and a Managed Keycloak
+// side that did not answer is said.
 func projectServerOptions(g grant) mcp.ServerOptions {
-	if g.workspace.Reason != tools.ReasonPickedAtSignIn {
-		return mcp.ServerOptions{}
+	p := tools.PlatformWorkspace{ManagedUnreachable: g.platformWorkspace.ManagedUnreachable}
+	if g.workspace.Reason == tools.ReasonPickedAtSignIn {
+		p.Current = g.workspace
 	}
-	return mcp.ServerOptions{Instructions: tools.PlatformWorkspace{Current: g.workspace}.Instructions()}
+	return mcp.ServerOptions{Instructions: p.Instructions()}
 }
 
 // credentialFromRequest extracts the caller's Skycloak API key.

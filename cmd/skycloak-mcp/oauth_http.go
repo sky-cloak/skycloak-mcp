@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -787,15 +788,32 @@ func (b *oauthBridge) resolveBothSides(ctx context.Context, token, workspaceID s
 			}
 			managed.platformWorkspace.ReplacesNamed = named == oauth.SideManagedKeycloak
 		}
+		managed.platformWorkspace.ProjectUnreachable = claims.Workspaces[oauth.SidePlatform] != "" && unreachable(projectErr)
 		return managed, nil
 	case projectErr == nil:
 		b.logSideFailure("managed_keycloak", managedErr)
+		project.platformWorkspace.ManagedUnreachable = claims.Workspaces[oauth.SideManagedKeycloak] != "" && unreachable(managedErr)
 		return project, nil
 	}
 	// Neither side answered. The project failure is logged here and the
 	// Managed Keycloak one is what the caller is told, as for a single side.
 	b.logSideFailure("project", projectErr)
 	return resolvedCredential{}, managedErr
+}
+
+// unreachable reports whether an exchange failed without refusing anything: no
+// answer, or a server error.
+func unreachable(err error) bool {
+	var dashboard *oauth.StatusError
+	if errors.As(err, &dashboard) {
+		return dashboard.Status >= http.StatusInternalServerError
+	}
+	var project *platform.ExchangeError
+	if errors.As(err, &project) {
+		return project.Status >= http.StatusInternalServerError
+	}
+	var network net.Error
+	return errors.As(err, &network) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // refusedWorkspace reports whether a side's exchange answered 403, which is how

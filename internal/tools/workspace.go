@@ -180,14 +180,23 @@ func RegisterWorkspaces(s *mcp.Server, managed Workspace, p PlatformWorkspace) {
 			description = "Get the two workspaces this session acts on, one per product: the name and ID of each and why it was picked (" + allReasons + "). " +
 				projectToolsText + " act on the Skycloak Platform workspace " + project.label() + ". Every other tool acts on the Managed Keycloak workspace " + managed.label() + ". To change one, " + howToSwitch(managed, project)
 		}
+		if p.ManagedUnreachable {
+			text += "\n" + managedUnreachableText
+			description += " " + managedUnreachableText
+		}
 		addTool(s, tool(description), func(context.Context, *mcp.CallToolRequest, NoInput) (*mcp.CallToolResult, sessionWorkspaces, error) {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, out, nil
 		})
 	case !managed.Known():
-	case len(p.Choices) > 0:
-		text := managed.answer("Managed Keycloak workspace") + ".\n" + pendingText + " Call skycloak_list_project_workspaces to see the choices."
+	case len(p.Choices) > 0 || p.ProjectUnreachable:
+		// Why the project tools are missing, and what the text adds to it.
+		why, inText, inDescription := pendingText, " Call skycloak_list_project_workspaces to see the choices.", " skycloak_list_project_workspaces lists the choices."
+		if p.ProjectUnreachable {
+			why, inText, inDescription = projectUnreachableText, "", ""
+		}
+		text := managed.answer("Managed Keycloak workspace") + ".\n" + why + inText
 		description := "Get the Managed Keycloak workspace this session acts on: its name, its ID and why it was picked (" + allReasons + "). " +
-			pendingText + " skycloak_list_project_workspaces lists the choices. The Managed Keycloak tools read and change this workspace only. To act on another one, " + howToSwitch(managed)
+			why + inDescription + " The Managed Keycloak tools read and change this workspace only. To act on another one, " + howToSwitch(managed)
 		addTool(s, tool(description), func(context.Context, *mcp.CallToolRequest, NoInput) (*mcp.CallToolResult, Workspace, error) {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, managed, nil
 		})

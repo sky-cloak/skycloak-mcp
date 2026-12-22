@@ -19,16 +19,25 @@ type PlatformWorkspace struct {
 	// ReplacesNamed is true when the address already names a Managed Keycloak
 	// workspace, which picking one of Choices takes the place of.
 	ReplacesNamed bool
+	// ProjectUnreachable and ManagedUnreachable mark a product picked at
+	// sign-in that did not answer this time, so its tools are missing.
+	ProjectUnreachable bool
+	ManagedUnreachable bool
 }
+
+const (
+	projectUnreachableText = "A Skycloak Platform workspace was also picked at sign-in. It could not be reached just now, so the project tools are missing from this session. This is temporary: reconnect this server in a moment. Do not tell the user there are no projects."
+	managedUnreachableText = "A Managed Keycloak workspace was also picked at sign-in. It could not be reached just now, so the Managed Keycloak tools are missing from this session. This is temporary: reconnect this server in a moment. Do not tell the user there are no clusters or realms."
+)
 
 // Beside is the connect instructions of a session that acts on the Managed
 // Keycloak workspace managed.
 func (p PlatformWorkspace) Beside(managed Workspace) string {
 	project, mk := p.Current.sanitized(), managed.sanitized()
-	if len(p.Choices) == 0 && !project.Known() {
+	if len(p.Choices) == 0 && !project.Known() && !p.ProjectUnreachable {
 		return managed.Instructions()
 	}
-	if len(p.Choices) == 0 && mk.Known() {
+	if len(p.Choices) == 0 && project.Known() && mk.Known() {
 		text := "This session acts on two Skycloak workspaces, one per product. Managed Keycloak tool calls read and change the Managed Keycloak workspace " + mk.label() + "."
 		if r := reasonText(mk.Reason); r != "" {
 			text += " It was picked because " + r + "."
@@ -44,12 +53,22 @@ func (p PlatformWorkspace) Beside(managed Workspace) string {
 
 // Instructions is the text added to the connect instructions.
 func (p PlatformWorkspace) Instructions() string {
+	if p.ProjectUnreachable {
+		return projectUnreachableText
+	}
 	if len(p.Choices) > 0 {
 		return "This account also has Skycloak Platform projects, but it belongs to several Platform workspaces and none was picked, so the project tools are missing from this session. " +
 			"When the user asks about projects, apps or Platform sign-in, do not say there are none: tell them to pick a workspace. " + p.pickText()
 	}
 	if w := p.Current.sanitized(); w.Known() {
-		return "The project and app tools act on the Skycloak Platform workspace " + w.label() + ", which is separate from any Managed Keycloak workspace." + w.switchText()
+		text := "The project and app tools act on the Skycloak Platform workspace " + w.label() + ", which is separate from any Managed Keycloak workspace." + w.switchText()
+		if p.ManagedUnreachable {
+			text += "\n\n" + managedUnreachableText
+		}
+		return text
+	}
+	if p.ManagedUnreachable {
+		return managedUnreachableText
 	}
 	return ""
 }

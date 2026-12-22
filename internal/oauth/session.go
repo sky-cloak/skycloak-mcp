@@ -276,7 +276,7 @@ func (e *Exchanger) request(ctx context.Context, token, workspaceID, organizatio
 	if err != nil {
 		// http.Client errors quote the request URL but never headers, so the
 		// token cannot ride along here.
-		return nil, fmt.Errorf("%w: %s", ErrExchangeFailed, err)
+		return nil, fmt.Errorf("%w: %w", ErrExchangeFailed, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -286,7 +286,7 @@ func (e *Exchanger) request(ctx context.Context, token, workspaceID, organizatio
 
 	var out sessionKeyResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
-		return nil, fmt.Errorf("%w: decoding the response: %s", ErrExchangeFailed, err)
+		return nil, fmt.Errorf("%w: decoding the response: %w", ErrExchangeFailed, err)
 	}
 	if out.APIKey == "" {
 		return nil, fmt.Errorf("%w: the dashboard returned no key", ErrExchangeFailed)
