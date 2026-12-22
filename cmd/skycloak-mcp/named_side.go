@@ -32,13 +32,18 @@ func namedSideKey(token, subject, workspaceID string) [sha256.Size]byte {
 	return sha256.Sum256([]byte(subject + "\x00" + workspaceID + "\x00" + signin.Key(token)))
 }
 
+// get also extends the entry it serves, so it does not lapse in a session in use.
 func (n *namedSides) get(key [sha256.Size]byte) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if s, ok := n.sides[key]; ok && time.Now().Before(s.until) {
-		return s.side
+	now := time.Now()
+	s, ok := n.sides[key]
+	if !ok || !now.Before(s.until) {
+		return ""
 	}
-	return ""
+	s.until = now.Add(namedSideTTL)
+	n.sides[key] = s
+	return s.side
 }
 
 func (n *namedSides) put(key [sha256.Size]byte, side string) {
