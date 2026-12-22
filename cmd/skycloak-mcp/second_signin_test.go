@@ -44,6 +44,8 @@ type fakeSecondAPI struct {
 	// picked when none is; any other is answered with foreign, or 403.
 	member  string
 	foreign int
+	// answers, when set, is the workspace every exchange answers for.
+	answers string
 }
 
 func newFakeSecondAPI(t *testing.T) *fakeSecondAPI {
@@ -72,7 +74,7 @@ func newFakeSecondAPI(t *testing.T) *fakeSecondAPI {
 				key = a.keys[n]
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"api_key": key, "workspace_id": cmp.Or(a.member, "3f1c2a7e-0000-4000-8000-000000000001"),
+				"api_key": key, "workspace_id": cmp.Or(a.answers, r.URL.Query().Get("workspace"), a.member, "3f1c2a7e-0000-4000-8000-000000000001"),
 				"workspace_name": "Acme", "pick_reason": "only_workspace",
 				"expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
 				"scopes":     []string{"projects:read"}, "read_only": a.readOnly,

@@ -15,8 +15,12 @@ import (
 type Workspace struct {
 	ID     string `json:"workspace_id,omitempty" jsonschema:"the workspace ID the session acts on"`
 	Name   string `json:"workspace_name,omitempty" jsonschema:"the workspace name"`
-	Reason string `json:"pick_reason,omitempty" jsonschema:"why it was picked: requested, only_membership, owned or oldest_membership"`
+	Reason string `json:"pick_reason,omitempty" jsonschema:"why it was picked: requested, only_membership, owned, oldest_membership or picked_at_sign_in"`
 }
+
+// ReasonPickedAtSignIn marks a workspace the person picked when signing in,
+// which the connection is limited to.
+const ReasonPickedAtSignIn = "picked_at_sign_in"
 
 // maxWorkspaceFieldRunes caps how much of a workspace name, ID or reason is
 // passed on to the assistant. A longer value is cut and ends in an ellipsis.
@@ -61,6 +65,8 @@ func (w Workspace) Known() bool {
 // reads as a value.
 func reasonText(reason string) string {
 	switch reason {
+	case ReasonPickedAtSignIn:
+		return "the person chose it when signing in"
 	case "requested":
 		return "it was named in the connection URL"
 	case "only_membership":
@@ -91,7 +97,15 @@ func (w Workspace) label() string {
 
 // Instructions is the text a server hands a client when it connects, naming the
 // workspace the session acts on. It is empty when the workspace is not known.
-func (w Workspace) Instructions() string { return w.instructions("Every tool call") }
+func (w Workspace) Instructions() string { return w.instructions("Every tool call") + w.switchText() }
+
+// switchText says how to change a picked workspace.
+func (w Workspace) switchText() string {
+	if w.Reason != ReasonPickedAtSignIn {
+		return ""
+	}
+	return " To switch to another workspace, sign in to this server again."
+}
 
 func (w Workspace) instructions(calls string) string {
 	w = w.sanitized()
@@ -113,9 +127,15 @@ func RegisterWorkspace(s *mcp.Server, w Workspace) {
 	if !w.sanitized().Known() {
 		return
 	}
+	reasons := "requested, only_membership, owned or oldest_membership"
+	howToSwitch := "reconnect with ?workspace=<id> on the server URL."
+	if w.Reason == ReasonPickedAtSignIn {
+		reasons = ReasonPickedAtSignIn
+		howToSwitch = "sign in to this server again."
+	}
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_get_workspace",
-		Description: "Get the workspace this session acts on: its name, its ID and why it was picked (requested, only_membership, owned or oldest_membership). Every other tool reads and changes this workspace only. To act on another one, reconnect with ?workspace=<id> on the server URL.",
+		Description: "Get the workspace this session acts on: its name, its ID and why it was picked (" + reasons + "). Every other tool reads and changes this workspace only. To act on another one, " + howToSwitch,
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get workspace"},
 	}, getWorkspaceHandler(w))
 }

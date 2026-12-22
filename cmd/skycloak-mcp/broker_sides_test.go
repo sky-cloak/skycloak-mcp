@@ -287,3 +287,14 @@ func TestNamedSides(t *testing.T) {
 		t.Error("a forgotten entry was served")
 	}
 }
+
+func TestNamedSidesStayWhileUsed(t *testing.T) {
+	var n namedSides
+	key := namedSideKey("", "ada", managedWorkspace)
+	n.put(key, oauth.SidePlatform)
+	n.sides[key] = namedSide{side: oauth.SidePlatform, until: time.Now().Add(time.Second)}
+	n.get(key)
+	if left := time.Until(n.sides[key].until); left < namedSideTTL-time.Minute {
+		t.Errorf("an entry in use lapses in %v", left)
+	}
+}

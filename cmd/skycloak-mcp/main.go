@@ -372,10 +372,13 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 			}
 			g.subject = resolved.subject
 			g.requestedWorkspace, _ = workspaceParam(r) // validated before the handler runs
-			if resolved.projectKey != "" {
+			switch {
+			case resolved.projectKey != "":
 				// The workspace the session was told it acts on: the one named may be
 				// the other side's, and the default can change.
 				g.requestedWorkspace = resolved.platformWorkspace.Current.ID
+			case resolved.workspace.Reason == tools.ReasonPickedAtSignIn:
+				g.requestedWorkspace = resolved.workspace.ID
 			}
 		}
 		return servers.get(g)
@@ -600,12 +603,24 @@ func (c httpConfig) keySurface() surface {
 // keyServerOptions are what a grant's server starts with: a Platform key
 // gets none of the Managed Keycloak instructions or skills.
 func keyServerOptions(g grant) mcp.ServerOptions {
-	if g.project || strings.HasPrefix(g.apiKey, platform.KeyPrefix) {
+	if g.project {
+		return projectServerOptions(g)
+	}
+	if strings.HasPrefix(g.apiKey, platform.KeyPrefix) {
 		return mcp.ServerOptions{}
 	}
 	opts := *managedServerOptions(g.workspace)
 	opts.Instructions = g.platformWorkspace.Beside(g.workspace)
 	return opts
+}
+
+// projectServerOptions are what a signed-in project grant starts with: its
+// workspace is named only when it was picked at sign-in.
+func projectServerOptions(g grant) mcp.ServerOptions {
+	if g.workspace.Reason != tools.ReasonPickedAtSignIn {
+		return mcp.ServerOptions{}
+	}
+	return mcp.ServerOptions{Instructions: tools.PlatformWorkspace{Current: g.workspace}.Instructions()}
 }
 
 // credentialFromRequest extracts the caller's Skycloak API key.
