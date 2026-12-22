@@ -46,7 +46,7 @@ func TestAnUnreachablePickedSideIsSaidAndNotKept(t *testing.T) {
 		{"platform", projectTool, clusterTool, "Skycloak Platform"},
 		{"managed_keycloak", clusterTool, projectTool, "Managed Keycloak"},
 	} {
-		for _, status := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable} {
+		for _, status := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusTooManyRequests} {
 			t.Run(tt.side+" "+http.StatusText(status), func(t *testing.T) {
 				st := newModeStack(t, true)
 				token := pickedToken(t, st, bothPicks(managedWorkspace, projectWorkspace))

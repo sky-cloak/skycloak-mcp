@@ -802,18 +802,22 @@ func (b *oauthBridge) resolveBothSides(ctx context.Context, token, workspaceID s
 }
 
 // unreachable reports whether an exchange failed without refusing anything: no
-// answer, or a server error.
+// answer, a server error or a rate limit.
 func unreachable(err error) bool {
 	var dashboard *oauth.StatusError
 	if errors.As(err, &dashboard) {
-		return dashboard.Status >= http.StatusInternalServerError
+		return temporaryStatus(dashboard.Status)
 	}
 	var project *platform.ExchangeError
 	if errors.As(err, &project) {
-		return project.Status >= http.StatusInternalServerError
+		return temporaryStatus(project.Status)
 	}
 	var network net.Error
 	return errors.As(err, &network) || errors.Is(err, io.ErrUnexpectedEOF)
+}
+
+func temporaryStatus(status int) bool {
+	return status >= http.StatusInternalServerError || status == http.StatusTooManyRequests
 }
 
 // refusedWorkspace reports whether a side's exchange answered 403, which is how

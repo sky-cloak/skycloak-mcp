@@ -128,7 +128,14 @@ func RegisterWorkspace(s *mcp.Server, w Workspace) { RegisterWorkspaces(s, w, Pl
 // top level stays the Managed Keycloak one, empty when there is none.
 type sessionWorkspaces struct {
 	Workspace
-	Project *Workspace `json:"project_workspace,omitempty" jsonschema:"the Skycloak Platform workspace the project tools act on"`
+	Project *projectWorkspace `json:"project_workspace,omitempty" jsonschema:"the Skycloak Platform workspace the project tools act on"`
+}
+
+// projectWorkspace is Workspace with the project product's reasons in its schema.
+type projectWorkspace struct {
+	ID     string `json:"workspace_id,omitempty" jsonschema:"the workspace ID the project tools act on"`
+	Name   string `json:"workspace_name,omitempty" jsonschema:"the workspace name"`
+	Reason string `json:"pick_reason,omitempty" jsonschema:"why it was picked: requested, named, only_membership, only_workspace, owned, oldest_membership or picked_at_sign_in"`
 }
 
 const (
@@ -171,7 +178,8 @@ func RegisterWorkspaces(s *mcp.Server, managed Workspace, p PlatformWorkspace) {
 	}
 	switch {
 	case project.Known():
-		out := sessionWorkspaces{Workspace: managed, Project: &project}
+		info := projectWorkspace(project)
+		out := sessionWorkspaces{Workspace: managed, Project: &info}
 		text := project.answer("Skycloak Platform workspace") + ". The project tools act on it."
 		description := "Get the Skycloak Platform workspace this session acts on: its name, its ID and why it was picked (" + allReasons + "). " +
 			projectToolsText + " read and change the workspace " + project.label() + " only. To act on another one, " + howToSwitch(project)

@@ -7,8 +7,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// A session with one product is told exactly what it was told before two were
-// supported.
+// A Managed Keycloak session is told exactly what it was told before two
+// products were supported.
 func TestOneWorkspaceToolIsUnchanged(t *testing.T) {
 	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
 	RegisterWorkspace(s, Workspace{ID: "ws-1", Name: "Acme", Reason: "owned"})
