@@ -201,9 +201,6 @@ type resolvedCredential struct {
 	// project one, and project stays false.
 	projectKey      string
 	projectReadOnly bool
-	// projectUnnamed is true when the caller's ?workspace= named a Managed
-	// Keycloak workspace, so the project session was opened without it.
-	projectUnnamed bool
 	// platformWorkspace is what to tell a two-sided session about the project
 	// side's workspace.
 	platformWorkspace tools.PlatformWorkspace
@@ -357,6 +354,8 @@ type oauthBridge struct {
 	budget time.Duration
 	// platformExchanger swaps a token that covers the project side for a key.
 	platformExchanger *platform.Exchanger
+	// namedSides remembers which side each named workspace belongs to.
+	namedSides namedSides
 	// cfg is kept to log a side that failed while the other was served.
 	cfg httpConfig
 }
@@ -699,7 +698,21 @@ func (b *oauthBridge) projectCredential(ctx context.Context, token, workspaceID 
 // resolveBothSides exchanges the token on both sides at once, so the second
 // exchange does not spend the first one's share of the budget. Each side gets
 // its own session; nothing links the two accounts.
+//
+// A named workspace belongs to one side. Once that side has accepted it, the
+// other one opens its session as if none was named, and while the first side
+// does not accept it nothing is served in its place.
 func (b *oauthBridge) resolveBothSides(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
+	key := namedSideKey(token, claims.Subject, workspaceID)
+	managedWorkspace, projectWorkspace := workspaceID, workspaceID
+	named := b.namedSides.get(key)
+	switch named {
+	case oauth.SideManagedKeycloak:
+		projectWorkspace = ""
+	case oauth.SidePlatform:
+		managedWorkspace = ""
+	}
+
 	var (
 		managed    resolvedCredential
 		managedErr error
@@ -707,28 +720,33 @@ func (b *oauthBridge) resolveBothSides(ctx context.Context, token, workspaceID s
 	)
 	go func() {
 		defer close(done)
-		managed, managedErr = b.managedCredential(ctx, b.exchanger, token, workspaceID, claims)
+		managed, managedErr = b.managedCredential(ctx, b.exchanger, token, managedWorkspace, claims)
 	}()
-	project, projectErr := b.projectCredential(ctx, token, workspaceID, claims)
+	project, projectErr := b.projectCredential(ctx, token, projectWorkspace, claims)
 	<-done
 
-	// A named workspace belongs to one side. Once that side has accepted it, the
-	// other one opens its session as if none was named instead of being lost.
-	projectUnnamed := false
 	switch {
 	case workspaceID == "":
-	case projectErr == nil && refusedWorkspace(managedErr):
-		managed, managedErr = b.managedCredential(ctx, b.exchanger, token, "", claims)
+	case named == oauth.SideManagedKeycloak && managedErr != nil:
+		b.namedSides.forget(key)
+		return resolvedCredential{}, managedErr
+	case named == oauth.SidePlatform && projectErr != nil:
+		b.namedSides.forget(key)
+		return resolvedCredential{}, projectErr
+	case named != "":
 	case managedErr == nil && refusedWorkspace(projectErr):
+		named = oauth.SideManagedKeycloak
+		b.namedSides.put(key, named)
 		project, projectErr = b.projectCredential(ctx, token, "", claims)
-		projectUnnamed = true
+	case projectErr == nil && refusedWorkspace(managedErr):
+		b.namedSides.put(key, oauth.SidePlatform)
+		managed, managedErr = b.managedCredential(ctx, b.exchanger, token, "", claims)
 	}
 
 	switch {
 	case managedErr == nil && projectErr == nil:
 		managed.projectKey = project.apiKey
 		managed.projectReadOnly = project.readOnly
-		managed.projectUnnamed = projectUnnamed
 		managed.platformWorkspace.Current = project.workspace
 		managed.subject = claims.Subject
 		return managed, nil
@@ -739,6 +757,7 @@ func (b *oauthBridge) resolveBothSides(ctx context.Context, token, workspaceID s
 			for _, c := range refusal.Workspaces {
 				managed.platformWorkspace.Choices = append(managed.platformWorkspace.Choices, tools.Workspace{ID: c.ID, Name: c.Name})
 			}
+			managed.platformWorkspace.ReplacesNamed = named == oauth.SideManagedKeycloak
 		}
 		return managed, nil
 	case projectErr == nil:

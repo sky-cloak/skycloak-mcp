@@ -91,7 +91,9 @@ func (w Workspace) label() string {
 
 // Instructions is the text a server hands a client when it connects, naming the
 // workspace the session acts on. It is empty when the workspace is not known.
-func (w Workspace) Instructions() string {
+func (w Workspace) Instructions() string { return w.instructions("Every tool call") }
+
+func (w Workspace) instructions(calls string) string {
 	w = w.sanitized()
 	if !w.Known() {
 		return ""
@@ -100,7 +102,7 @@ func (w Workspace) Instructions() string {
 	if r := reasonText(w.Reason); r != "" {
 		text += " It was picked because " + r + "."
 	}
-	text += " Every tool call reads and changes that workspace only. Call skycloak_get_workspace to check it again, and tell the user which workspace you are acting on before making a change."
+	text += " " + calls + " reads and changes that workspace only. Call skycloak_get_workspace to check it again, and tell the user which workspace you are acting on before making a change."
 	return text
 }
 

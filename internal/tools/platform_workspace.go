@@ -16,6 +16,18 @@ type PlatformWorkspace struct {
 	// Choices are the workspaces to pick from. When there are any, the session
 	// has no project tools.
 	Choices []Workspace
+	// ReplacesNamed is true when the address already names a Managed Keycloak
+	// workspace, which picking one of Choices takes the place of.
+	ReplacesNamed bool
+}
+
+// Beside is the connect instructions of a session that acts on the Managed
+// Keycloak workspace managed.
+func (p PlatformWorkspace) Beside(managed Workspace) string {
+	if len(p.Choices) == 0 && !p.Current.sanitized().Known() {
+		return managed.Instructions()
+	}
+	return strings.TrimSpace(managed.instructions("Every Managed Keycloak tool call") + "\n\n" + p.Instructions())
 }
 
 // Instructions is the text added to the connect instructions.
@@ -25,7 +37,7 @@ func (p PlatformWorkspace) Instructions() string {
 			"When the user asks about projects, apps or Platform sign-in, do not say there are none: tell them to pick a workspace. " + p.pickText()
 	}
 	if w := p.Current.sanitized(); w.Known() {
-		return "The project and app tools act on the Skycloak Platform workspace " + w.label() + " instead. It is separate from the workspace the other tools act on."
+		return "The project and app tools act on the Skycloak Platform workspace " + w.label() + ", which is separate from any Managed Keycloak workspace."
 	}
 	return ""
 }
@@ -36,7 +48,11 @@ func (p PlatformWorkspace) pickText() string {
 	for _, c := range p.Choices {
 		labels = append(labels, c.sanitized().label())
 	}
-	return "To pick one, add ?workspace=<id> to this server's address and connect again. Platform workspaces: " + strings.Join(labels, ", ") + "."
+	text := "To pick one, add ?workspace=<id> to this server's address and connect again. Platform workspaces: " + strings.Join(labels, ", ") + "."
+	if p.ReplacesNamed {
+		text += " It takes the place of the Managed Keycloak workspace the address names now, so the Managed Keycloak tools then act on this account's default workspace, or need a connection of their own to keep acting on this one."
+	}
+	return text
 }
 
 // PlatformWorkspaces is the answer of skycloak_list_project_workspaces.

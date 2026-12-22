@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -39,8 +40,10 @@ type fakeSecondAPI struct {
 	keys []string
 	// revoked keys get a 401 from every /v1 call.
 	revoked map[string]bool
-	// member, when set, is the only workspace a caller may name.
-	member string
+	// member, when set, is the only workspace a caller may name, and the one
+	// picked when none is; any other is answered with foreign, or 403.
+	member  string
+	foreign int
 }
 
 func newFakeSecondAPI(t *testing.T) *fakeSecondAPI {
@@ -55,7 +58,7 @@ func newFakeSecondAPI(t *testing.T) *fakeSecondAPI {
 			a.auth = append(a.auth, r.Header.Get("Authorization"))
 			a.queries = append(a.queries, r.URL.Query().Get("workspace"))
 			if ws := r.URL.Query().Get("workspace"); a.member != "" && ws != "" && ws != a.member {
-				w.WriteHeader(http.StatusForbidden)
+				w.WriteHeader(cmp.Or(a.foreign, http.StatusForbidden))
 				_ = json.NewEncoder(w).Encode(map[string]string{"error": "not a member of that workspace"})
 				return
 			}
@@ -69,7 +72,7 @@ func newFakeSecondAPI(t *testing.T) *fakeSecondAPI {
 				key = a.keys[n]
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"api_key": key, "workspace_id": "3f1c2a7e-0000-4000-8000-000000000001",
+				"api_key": key, "workspace_id": cmp.Or(a.member, "3f1c2a7e-0000-4000-8000-000000000001"),
 				"workspace_name": "Acme", "pick_reason": "only_workspace",
 				"expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
 				"scopes":     []string{"projects:read"}, "read_only": a.readOnly,

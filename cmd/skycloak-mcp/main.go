@@ -371,8 +371,11 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 				g.allowWrites = g.allowWrites && !resolved.readOnly
 			}
 			g.subject = resolved.subject
-			if !resolved.projectUnnamed {
-				g.requestedWorkspace, _ = workspaceParam(r) // validated before the handler runs
+			g.requestedWorkspace, _ = workspaceParam(r) // validated before the handler runs
+			if resolved.projectKey != "" {
+				// The workspace the session was told it acts on: the one named may be
+				// the other side's, and the default can change.
+				g.requestedWorkspace = resolved.platformWorkspace.Current.ID
 			}
 		}
 		return servers.get(g)
@@ -601,7 +604,7 @@ func keyServerOptions(g grant) mcp.ServerOptions {
 		return mcp.ServerOptions{}
 	}
 	opts := *managedServerOptions(g.workspace)
-	opts.Instructions = strings.TrimSpace(opts.Instructions + "\n\n" + g.platformWorkspace.Instructions())
+	opts.Instructions = g.platformWorkspace.Beside(g.workspace)
 	return opts
 }
 

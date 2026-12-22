@@ -2,12 +2,16 @@ package main
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/sky-cloak/skycloak-mcp/internal/oauth"
 )
 
 var bothSides = []string{"managed_keycloak", "platform"}
@@ -174,8 +178,9 @@ func TestBrokerModeANamedWorkspaceKeepsBothSides(t *testing.T) {
 			st.dash.member = managedWorkspace
 			st.api.set(func(a *fakeSecondAPI) {
 				a.member = projectWorkspace
+				// The key of the first session opened, after a refused name or at once.
 				a.keys = []string{"sk_plt_first", "sk_plt_second"}
-				a.revoked = map[string]bool{"sk_plt_first": true}
+				a.revoked = map[string]bool{"sk_plt_first": true, "sk_plt_second": named == managedWorkspace}
 			})
 
 			names, session := signedInTools(t, st.ts.URL+"/mcp?workspace="+named, sidesToken(t, st, bothSides...))
@@ -185,9 +190,25 @@ func TestBrokerModeANamedWorkspaceKeepsBothSides(t *testing.T) {
 			if text := session.InitializeResult().Instructions; !strings.Contains(text, "Platform workspace") {
 				t.Errorf("instructions = %q, want the Platform workspace named", text)
 			}
-			// The key is refused once, so its renewal has to ask for the same workspace.
-			if res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "skycloak_list_projects"}); err != nil || res.IsError {
-				t.Fatalf("project call: res = %+v, err = %v", res, err)
+			// From here a side asked again for the other's workspace fails in a way
+			// that says nothing about who it belongs to.
+			st.dash.mu.Lock()
+			st.dash.foreign = http.StatusTooManyRequests
+			st.dash.mu.Unlock()
+			st.api.set(func(a *fakeSecondAPI) { a.foreign = http.StatusTooManyRequests })
+			// The first project key is refused once, so this renews it.
+			for _, tool := range []string{"skycloak_list_projects", "skycloak_list_clusters", "skycloak_list_projects"} {
+				if res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: tool}); err != nil || res.IsError {
+					t.Fatalf("%s: res = %+v, err = %v", tool, res, err)
+				}
+			}
+			_, _, queries, _ := st.api.snapshot()
+			if named == managedWorkspace {
+				if len(queries) < 3 || queries[0] != named || queries[1] != "" || queries[2] != projectWorkspace {
+					t.Errorf("project exchanges asked for %q, want the name, none, then the renewal in the same workspace", queries)
+				}
+			} else if slices.ContainsFunc(queries, func(q string) bool { return q != named }) {
+				t.Errorf("project exchanges asked for %q, want %s only", queries, named)
 			}
 		})
 	}
@@ -201,5 +222,68 @@ func TestBrokerModeAWorkspaceNeitherSideHasIsRefused(t *testing.T) {
 	status, _, _ := postStatus(t, st.ts.URL+"/mcp?workspace=33333333-0000-4000-8000-000000000003", sidesToken(t, st, bothSides...))
 	if status != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", status)
+	}
+}
+
+// Once a workspace is known to be one side's, a failure of that side is not
+// answered with the other side's default workspace.
+func TestANamedWorkspaceIsNotReplacedWhenItsSideFails(t *testing.T) {
+	for _, tt := range []struct{ side, workspace string }{
+		{oauth.SideManagedKeycloak, managedWorkspace}, {oauth.SidePlatform, projectWorkspace},
+	} {
+		t.Run(tt.side, func(t *testing.T) {
+			st := newModeStack(t, true)
+			st.dash.member, st.dash.foreign = "none", http.StatusBadGateway
+			st.api.set(func(a *fakeSecondAPI) { a.member, a.foreign = "none", http.StatusBadGateway })
+			b := newOAuthBridge(httpConfig{
+				endpoint: st.upstream.srv.URL, brokerURL: st.realm.srv.URL, brokerMode: true, dashboardURL: st.dash.srv.URL,
+				publicURL: brokerResource, platformEndpoint: st.api.srv.URL, logger: log.New(st.logs, "", 0),
+			})
+			token := sidesToken(t, st, bothSides...)
+			claims := &oauth.Claims{}
+			claims.Subject = "ada"
+			key := namedSideKey(token, claims.Subject, tt.workspace)
+			b.namedSides.put(key, tt.side)
+
+			if got, err := b.resolveBothSides(context.Background(), token, tt.workspace, claims); err == nil {
+				t.Fatalf("served %+v, want the failure", got.workspace)
+			}
+			if b.namedSides.get(key) != "" {
+				t.Error("the entry is kept after its side failed")
+			}
+		})
+	}
+}
+
+func TestBrokerModeSaysAPickReplacesTheNamedWorkspace(t *testing.T) {
+	st := newModeStack(t, true)
+	st.dash.member = managedWorkspace
+	st.api.set(func(a *fakeSecondAPI) {
+		a.member, a.status = projectWorkspace, http.StatusBadRequest
+		a.body = map[string]any{"workspaces": []map[string]string{{"id": projectWorkspace, "name": "Acme"}}}
+	})
+	_, session := signedInTools(t, st.ts.URL+"/mcp?workspace="+managedWorkspace, sidesToken(t, st, bothSides...))
+	if text := session.InitializeResult().Instructions; !strings.Contains(text, "takes the place of") || strings.Contains(text, "Every tool call") {
+		t.Errorf("instructions = %q", text)
+	}
+}
+
+func TestNamedSides(t *testing.T) {
+	var n namedSides
+	a, b := namedSideKey("", "ada", managedWorkspace), namedSideKey("", "grace", managedWorkspace)
+	n.put(a, oauth.SidePlatform)
+	if n.get(a) != oauth.SidePlatform || n.get(b) != "" {
+		t.Fatal("an entry is served to its own person only")
+	}
+	n.sides[a] = namedSide{side: oauth.SidePlatform, until: time.Now().Add(-time.Second)}
+	if n.get(a) != "" {
+		t.Error("a lapsed entry was served")
+	}
+	n.put(b, oauth.SidePlatform)
+	if len(n.sides) != 1 {
+		t.Error("a lapsed entry was kept")
+	}
+	if n.forget(b); n.get(b) != "" {
+		t.Error("a forgotten entry was served")
 	}
 }
