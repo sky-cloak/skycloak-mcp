@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -123,7 +124,7 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 	signInTools := cfg.platformSurface(platform.WithSignIn())
 	// The renewal is added once, when the grant's server is built: the grant
 	// carries the subject and the workspace the request named.
-	servers := newSurfaceCache(func(grant) mcp.ServerOptions { return mcp.ServerOptions{} }, func(server *mcp.Server, g grant) {
+	servers := newSurfaceCache(projectServerOptions, func(server *mcp.Server, g grant) {
 		signInTools(server, g)
 		server.AddReceivingMiddleware(renewOnRefusal(exchanger, g.subject, g.requestedWorkspace))
 	})
@@ -140,6 +141,9 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 		g := signInGrant(cfg, resolved, readonly)
 		g.subject = resolved.subject
 		g.requestedWorkspace, _ = workspaceParam(r) // validated before the handler runs
+		if resolved.workspace.Reason == tools.ReasonPickedAtSignIn {
+			g.requestedWorkspace = resolved.workspace.ID
+		}
 		return servers.get(g)
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
 
@@ -169,16 +173,22 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageVerify, workspace: workspace, err: err})
 			return
 		}
+		if _, err := pickedSides(claims, workspace, oauth.SidePlatform); err != nil {
+			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspace, err: err})
+			return
+		}
+		pick := claims.Workspaces[oauth.SidePlatform]
+		workspace = cmp.Or(pick, workspace)
 		session, err := exchanger.Session(r.Context(), raw, claims.Subject, workspace)
 		if err != nil {
-			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspace, err: err})
+			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspace, err: pickFailure(pick, err)})
 			return
 		}
 		resolved := resolvedCredential{
 			apiKey:    session.APIKey,
 			subject:   claims.Subject,
 			readOnly:  session.ReadOnly,
-			workspace: tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason},
+			workspace: pickedAs(tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason}, pick),
 		}
 		handler.ServeHTTP(w, r.WithContext(withResolvedCredential(r.Context(), resolved)))
 	})
@@ -196,6 +206,10 @@ func writePlatformSignInError(w http.ResponseWriter, r *http.Request, cfg httpCo
 	status, body := http.StatusBadGateway, "could not obtain a session key; try again shortly"
 	var exchangeErr *platform.ExchangeError
 	switch {
+	case errors.Is(f, errPickRefused):
+		status, body = http.StatusForbidden, errPickRefused.Error()
+	case errors.Is(f, errNoPick), errors.Is(f, errOtherWorkspace):
+		status, body = http.StatusForbidden, f.Error()
 	case errors.Is(f, oauth.ErrInvalidToken):
 		status, body = http.StatusUnauthorized, "the access token was not accepted; sign in again"
 	case errors.As(f, &exchangeErr):

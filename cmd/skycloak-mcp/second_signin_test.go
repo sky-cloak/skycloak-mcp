@@ -72,7 +72,7 @@ func newFakeSecondAPI(t *testing.T) *fakeSecondAPI {
 				key = a.keys[n]
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"api_key": key, "workspace_id": cmp.Or(a.member, "3f1c2a7e-0000-4000-8000-000000000001"),
+				"api_key": key, "workspace_id": cmp.Or(r.URL.Query().Get("workspace"), a.member, "3f1c2a7e-0000-4000-8000-000000000001"),
 				"workspace_name": "Acme", "pick_reason": "only_workspace",
 				"expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
 				"scopes":     []string{"projects:read"}, "read_only": a.readOnly,

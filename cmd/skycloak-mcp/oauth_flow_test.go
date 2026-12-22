@@ -159,7 +159,7 @@ func newFakeSessionKeyAPI(t *testing.T, scopes []string) *fakeSessionKeyAPI {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"api_key":        "sk_sc_session_" + string(rune('0'+n)),
-			"workspace_id":   "ws-1",
+			"workspace_id":   cmp.Or(req["workspace_id"], "ws-1"),
 			"workspace_name": "Acme",
 			"pick_reason":    "oldest_membership",
 			"expires_at":     time.Now().Add(time.Hour).UTC().Format(time.RFC3339),

@@ -195,6 +195,8 @@ Add `?readonly=true` to a hosted HTTP URL to expose only read-only tools for tha
 
 Add `?workspace=<uuid>` to pick which workspace an OAuth session acts on. Without it the server picks one: your only workspace if you have one, otherwise the workspace you own, otherwise the one you joined first (when you own several, the oldest of them; on a tie, the lowest ID). The pick is the same on every connection while your memberships do not change. Name a workspace to override it; naming one you do not belong to is refused with `403`. The server's connect instructions say which workspace the session acts on and why it was picked, and `get_workspace` returns its name, ID and the reason (`requested`, `only_membership`, `owned` or `oldest_membership`). `get_workspace` is offered on OAuth sessions only, because an API key does not report its workspace to the server. With writes on, check the workspace before changing anything.
 
+When the sign-in asked you to pick a workspace, the connection is limited to that pick (one per product) for as long as it lasts. Naming another one with `?workspace=` is refused; sign in again to switch.
+
 ### Running the HTTP transport
 
 ```bash

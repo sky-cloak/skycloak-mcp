@@ -191,25 +191,42 @@ func (e *Exchanger) Session(ctx context.Context, token, subject, workspaceID str
 
 // Renew is Session after the API refused stale, a key this sign-in was
 // served: every cached entry holding it is dropped and, unless another call
-// already replaced it, the token is exchanged again. A refusal of that exchange
-// is ErrConnectAgain.
+// already replaced it, the token is exchanged again. The new session takes the
+// place of the dropped ones of its workspace, so a request that named none does
+// not exchange again and land in another default. A refusal of that exchange is
+// ErrConnectAgain.
 func (e *Exchanger) Renew(ctx context.Context, token, subject, workspaceID, stale string) (*Session, error) {
-	dropped := 0
+	dropped := map[string]string{} // cache key to the workspace it served
 	e.mu.Lock()
 	for k, s := range e.sessions {
 		if s.APIKey == stale {
 			delete(e.sessions, k)
-			dropped++
+			dropped[k] = s.WorkspaceID
 		}
 	}
 	e.mu.Unlock()
-	e.log("session key evicted after an API 401: request=%s grant=%q key=%s entries=%d", requestID(ctx), grant.Label(token), keyID(stale), dropped)
+	e.log("session key evicted after an API 401: request=%s grant=%q key=%s entries=%d", requestID(ctx), grant.Label(token), keyID(stale), len(dropped))
 	s, err := e.Session(ctx, token, subject, workspaceID)
 	var refusal *ExchangeError
 	if errors.As(err, &refusal) && (refusal.Status == http.StatusUnauthorized || refusal.Status == http.StatusForbidden) {
+		if grant.Picked(token) {
+			// The refusal points at the server address, which cannot change a pick.
+			return nil, ErrConnectAgain
+		}
 		return nil, fmt.Errorf("%w (%s)", ErrConnectAgain, refusal.Error())
 	}
-	return s, err
+	if err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for k, workspace := range dropped {
+		if _, taken := e.sessions[k]; !taken && workspace == s.WorkspaceID {
+			e.evictLocked(e.clock())
+			e.sessions[k] = s
+		}
+	}
+	return s, nil
 }
 
 func (e *Exchanger) cached(key string) *Session {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -474,6 +475,9 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 	if b.broker && !claims.HasSide(oauth.SideManagedKeycloak) {
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoSide}
 	}
+	if _, err := pickedSides(claims, workspaceID, oauth.SideManagedKeycloak); err != nil {
+		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: err}
+	}
 	// The tools this server registers call the Managed Keycloak API, so a console
 	// token without `mk_org` has nothing to act on here. Refusing it before the
 	// exchange means no session key is ever asked for without an organization.
@@ -496,9 +500,11 @@ func unverifiedIssuer(raw string) string {
 
 // managedCredential swaps a verified token for a Managed Keycloak session key.
 func (b *oauthBridge) managedCredential(ctx context.Context, exchanger *oauth.Exchanger, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
+	pick := claims.Workspaces[oauth.SideManagedKeycloak]
+	workspaceID = cmp.Or(pick, workspaceID)
 	session, err := exchanger.SessionFor(ctx, token, claims.Subject, workspaceID, claims.Organization)
 	if err != nil {
-		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: err}
+		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: pickFailure(pick, err)}
 	}
 	if len(session.Scopes) == 0 {
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoScopes}
@@ -506,11 +512,11 @@ func (b *oauthBridge) managedCredential(ctx context.Context, exchanger *oauth.Ex
 	return resolvedCredential{
 		apiKey: session.APIKey,
 		scopes: tools.NewScopes(session.Scopes),
-		workspace: tools.Workspace{
+		workspace: pickedAs(tools.Workspace{
 			ID:     session.WorkspaceID,
 			Name:   session.WorkspaceName,
 			Reason: session.PickReason,
-		},
+		}, pick),
 	}, nil
 }
 
@@ -523,6 +529,8 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 	var dashStatus *oauth.StatusError
 	var exchangeErr *platform.ExchangeError
 	switch {
+	case errors.Is(err, errPickRefused):
+		status, body = http.StatusForbidden, errPickRefused.Error()
 	case errors.Is(err, oauth.ErrInvalidToken),
 		errors.As(err, &dashStatus) && dashStatus.Status == http.StatusUnauthorized:
 		// Re-challenge: the client's token is stale or wrong, and the challenge is
@@ -544,7 +552,8 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 		case http.StatusBadRequest, http.StatusForbidden, http.StatusTooManyRequests:
 			status, body = exchangeErr.Status, exchangeErr.Error()
 		}
-	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, errNoSides), errors.Is(err, errNoOrganization), errors.Is(err, oauth.ErrNotPermitted):
+	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, errNoSides), errors.Is(err, errNoOrganization), errors.Is(err, oauth.ErrNotPermitted),
+		errors.Is(err, errNoPick), errors.Is(err, errOtherWorkspace):
 		status, body = http.StatusForbidden, err.Error()
 	default:
 		// The exchange itself failed. That is our dependency, not the caller's
@@ -668,30 +677,43 @@ func hostOf(raw string) string {
 // exchange fails, the person keeps the other side's tools and the failure is
 // logged; only when every exchange fails is the sign-in refused.
 func (b *oauthBridge) resolveSide(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
-	managed, project := claims.HasSide(oauth.SideManagedKeycloak), claims.HasSide(oauth.SidePlatform)
+	var named []string
+	for _, side := range []string{oauth.SideManagedKeycloak, oauth.SidePlatform} {
+		if claims.HasSide(side) {
+			named = append(named, side)
+		}
+	}
+	if len(named) == 0 {
+		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoSides}
+	}
+	served, err := pickedSides(claims, workspaceID, named...)
+	if err != nil {
+		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: err}
+	}
+	managed, project := slices.Contains(served, oauth.SideManagedKeycloak), slices.Contains(served, oauth.SidePlatform)
 	switch {
 	case managed && project:
 		return b.resolveBothSides(ctx, token, workspaceID, claims)
 	case managed:
 		return b.managedCredential(ctx, b.exchanger, token, workspaceID, claims)
-	case project:
-		return b.projectCredential(ctx, token, workspaceID, claims)
 	}
-	return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoSides}
+	return b.projectCredential(ctx, token, workspaceID, claims)
 }
 
 // projectCredential swaps a verified token for a project session key.
 func (b *oauthBridge) projectCredential(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
+	pick := claims.Workspaces[oauth.SidePlatform]
+	workspaceID = cmp.Or(pick, workspaceID)
 	session, err := b.projectSession(ctx, token, claims.Subject, workspaceID)
 	if err != nil {
-		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, project: true, err: err}
+		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, project: true, err: pickFailure(pick, err)}
 	}
 	return resolvedCredential{
 		apiKey:    session.APIKey,
 		subject:   claims.Subject,
 		readOnly:  session.ReadOnly,
 		project:   true,
-		workspace: tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason},
+		workspace: pickedAs(tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason}, pick),
 	}, nil
 }
 
@@ -701,7 +723,8 @@ func (b *oauthBridge) projectCredential(ctx context.Context, token, workspaceID 
 //
 // A named workspace belongs to one side. Once that side has accepted it, the
 // other one opens its session as if none was named, and while the first side
-// does not accept it nothing is served in its place.
+// does not accept it nothing is served in its place. With picks each side asks
+// for its own, so there is no owner to find.
 func (b *oauthBridge) resolveBothSides(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
 	key := namedSideKey(token, claims.Subject, workspaceID)
 	managedWorkspace, projectWorkspace := workspaceID, workspaceID
@@ -727,6 +750,13 @@ func (b *oauthBridge) resolveBothSides(ctx context.Context, token, workspaceID s
 
 	switch {
 	case workspaceID == "":
+	case claims.Workspaces != nil:
+		if managedErr != nil && sameWorkspace(workspaceID, claims.Workspaces[oauth.SideManagedKeycloak]) {
+			return resolvedCredential{}, managedErr
+		}
+		if projectErr != nil && sameWorkspace(workspaceID, claims.Workspaces[oauth.SidePlatform]) {
+			return resolvedCredential{}, projectErr
+		}
 	case named == oauth.SideManagedKeycloak && managedErr != nil:
 		b.namedSides.forget(key)
 		return resolvedCredential{}, managedErr

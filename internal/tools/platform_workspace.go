@@ -37,7 +37,7 @@ func (p PlatformWorkspace) Instructions() string {
 			"When the user asks about projects, apps or Platform sign-in, do not say there are none: tell them to pick a workspace. " + p.pickText()
 	}
 	if w := p.Current.sanitized(); w.Known() {
-		return "The project and app tools act on the Skycloak Platform workspace " + w.label() + ", which is separate from any Managed Keycloak workspace."
+		return "The project and app tools act on the Skycloak Platform workspace " + w.label() + ", which is separate from any Managed Keycloak workspace." + w.switchText()
 	}
 	return ""
 }

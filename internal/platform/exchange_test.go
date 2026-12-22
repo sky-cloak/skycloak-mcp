@@ -275,3 +275,41 @@ func TestARefusedRenewalSaysConnectAgain(t *testing.T) {
 		}
 	}
 }
+
+// A renewal made by naming the workspace also serves the unnamed session it
+// replaced, which would otherwise exchange again and could land elsewhere.
+func TestRenewKeepsTheEntriesItDropped(t *testing.T) {
+	const workspace = "3f1c2a7e-0000-4000-8000-000000000001"
+	s := newStubExchange(t)
+	s.keys = []string{"sk_plt_revoked", "sk_plt_renewed"}
+	e := NewExchanger(s.srv.URL, s.srv.Client())
+	tok := grantToken("grant-1", 1)
+
+	if _, err := e.Session(t.Context(), tok, "person-1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Renew(t.Context(), tok, "person-1", workspace, "sk_plt_revoked"); err != nil {
+		t.Fatal(err)
+	}
+	for _, named := range []string{"", workspace} {
+		got, err := e.Session(t.Context(), tok, "person-1", named)
+		if err != nil || got.APIKey != "sk_plt_renewed" || s.calls != 2 {
+			t.Fatalf("named %q: %+v, %v after %d exchanges", named, got, err, s.calls)
+		}
+	}
+}
+
+func TestARefusedRenewalOfAPickDoesNotPointAtTheAddress(t *testing.T) {
+	s := newStubExchange(t)
+	e := NewExchanger(s.srv.URL, s.srv.Client())
+	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"workspaces":{"platform":"3f1c2a7e-0000-4000-8000-000000000001"}}`))
+	tok := "h." + payload + ".sig"
+	if _, err := e.Session(t.Context(), tok, "person-1", ""); err != nil {
+		t.Fatal(err)
+	}
+	s.set(http.StatusForbidden, map[string]any{"error": "not a member"})
+	_, err := e.Renew(t.Context(), tok, "person-1", "", "sk_plt_session")
+	if !errors.Is(err, ErrConnectAgain) || strings.Contains(err.Error(), "?workspace=") {
+		t.Fatalf("err = %v", err)
+	}
+}
