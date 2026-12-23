@@ -11,6 +11,11 @@ set -euo pipefail
 
 image="${1:-skycloak-mcp:stdio-smoke}"
 
+# Name the test and its result in the log, however the script ends.
+name="scripts/docker-stdio-smoke.sh"
+passed=""
+trap '[ -n "$passed" ] || echo "FAIL $name"' EXIT
+
 transcript=$(
   {
     printf '%s\n' \
@@ -43,4 +48,5 @@ if [ "$count" -lt 1 ]; then
   echo "tools/list returned $count tools, want at least one" >&2
   exit 1
 fi
-echo "ok: $image answered tools/list with $count tools and no credentials"
+passed=1
+echo "ok   $name: $image answered tools/list with $count tools and no credentials"
