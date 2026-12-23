@@ -72,9 +72,21 @@ func TestPublicAccessRefusalsPassThrough(t *testing.T) {
 		if !strings.Contains(resultText(res), strconv.Itoa(status)) {
 			t.Errorf("status %d missing from %q", status, resultText(res))
 		}
+		if status == 403 && strings.Contains(resultText(res), "lacks the required scope") {
+			t.Errorf("status 403 should not add the scope hint: %q", resultText(res))
+		}
 	}
-	res, _, _ := getClusterPublicAccessHandler(stubAPI{err: errors.New("boom")})(context.Background(), nil, ListDomainsInput{ClusterID: "c1"})
-	if !res.IsError {
-		t.Fatal("a read failure should be a tool error")
+	api403 := &skycloak.APIError{StatusCode: 403}
+	api403.Problem.Detail = "plan lacks private networking"
+	res, _, err := getClusterPublicAccessHandler(stubAPI{err: api403})(context.Background(), nil, ListDomainsInput{ClusterID: "c1"})
+	if err != nil || !res.IsError || !strings.Contains(resultText(res), "plan lacks private networking") {
+		t.Fatalf("read 403: err=%v res=%v", err, res)
+	}
+	if strings.Contains(resultText(res), "lacks the required scope") {
+		t.Errorf("read 403 should not add the scope hint: %q", resultText(res))
+	}
+	res, _, err = getClusterPublicAccessHandler(stubAPI{err: errors.New("boom")})(context.Background(), nil, ListDomainsInput{ClusterID: "c1"})
+	if err != nil || !res.IsError {
+		t.Fatalf("a read failure should be a tool error, got err=%v res=%v", err, res)
 	}
 }

@@ -32,7 +32,7 @@ func getClusterPublicAccessHandler(api API) mcp.ToolHandlerFor[ListDomainsInput,
 		}
 		pa, err := api.GetClusterPublicAccess(ctx, in.ClusterID)
 		if err != nil {
-			return toolError(err), skycloak.PublicAccess{}, nil
+			return publicAccessToolError(err), skycloak.PublicAccess{}, nil
 		}
 		return okResult(publicAccessText(pa)), *pa, nil
 	}
@@ -55,10 +55,20 @@ func setClusterPublicAccessHandler(api API) mcp.ToolHandlerFor[SetClusterPublicA
 		}
 		pa, err := api.SetClusterPublicAccess(ctx, in.ClusterID, in.Enabled)
 		if err != nil {
-			return toolError(err), skycloak.PublicAccess{}, nil
+			return publicAccessToolError(err), skycloak.PublicAccess{}, nil
 		}
 		return okResult("Updated public access. " + publicAccessText(pa)), *pa, nil
 	}
+}
+
+// publicAccessToolError returns the API's own 403 refusal without toolError's
+// scope hint, because a 403 on public access can mean the plan has no private
+// networking rather than a missing scope.
+func publicAccessToolError(err error) *mcp.CallToolResult {
+	if apiErr, ok := skycloak.AsAPIError(err); ok && apiErr.StatusCode == 403 {
+		return errResult(apiErr.Error())
+	}
+	return toolError(err)
 }
 
 func publicAccessText(p *skycloak.PublicAccess) string {
