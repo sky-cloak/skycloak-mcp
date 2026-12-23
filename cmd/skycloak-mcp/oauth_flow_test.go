@@ -110,6 +110,9 @@ type fakeSessionKeyAPI struct {
 	// dashboard it refuses a bearer signed in by anyone else with 401. It reads
 	// the claim without verifying the signature, which the real exchange does.
 	issuer string
+	// keyByIssuer, when set, is the key handed to a bearer of each issuer, in
+	// place of the numbered one.
+	keyByIssuer map[string]string
 
 	scopes []string
 	status int
@@ -161,7 +164,7 @@ func newFakeSessionKeyAPI(t *testing.T, scopes []string) *fakeSessionKeyAPI {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"api_key":        "sk_sc_session_" + string(rune('0'+n)),
+			"api_key":        cmp.Or(d.keyByIssuer[bearerIssuer(r.Header.Get("Authorization"))], "sk_sc_session_"+string(rune('0'+n))),
 			"workspace_id":   cmp.Or(answers, req["workspace_id"], "ws-1"),
 			"workspace_name": "Acme",
 			"pick_reason":    "oldest_membership",

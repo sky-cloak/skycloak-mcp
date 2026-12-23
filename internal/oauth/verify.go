@@ -176,6 +176,8 @@ type Claims struct {
 type Verifier struct {
 	issuer string
 	hc     *http.Client
+	// anySlash is set by IgnoreTrailingSlash.
+	anySlash bool
 
 	mu      sync.Mutex
 	jwksURI string
@@ -204,6 +206,24 @@ func NewVerifier(issuer string, hc *http.Client) *Verifier {
 	}
 }
 
+// IgnoreTrailingSlash makes Verify accept a token that names the issuer with or
+// without a trailing slash. Call it before the Verifier is used.
+func (v *Verifier) IgnoreTrailingSlash() { v.anySlash = true }
+
+// expectedIssuer is the issuer Verify requires raw to name. The name is read
+// before the signature is checked, so it is taken only when it differs from the
+// configured issuer by trailing slashes and nothing else.
+func (v *Verifier) expectedIssuer(raw string) string {
+	if !v.anySlash {
+		return v.issuer
+	}
+	var claims jwt.RegisteredClaims
+	if _, _, err := jwt.NewParser().ParseUnverified(raw, &claims); err != nil || strings.TrimRight(claims.Issuer, "/") != v.issuer {
+		return v.issuer
+	}
+	return claims.Issuer
+}
+
 // Verify checks a raw access token and returns its claims.
 func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	if strings.TrimSpace(raw) == "" {
@@ -213,7 +233,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	var claims realmClaims
 	_, err := jwt.ParseWithClaims(raw, &claims,
 		func(t *jwt.Token) (any, error) { return v.keyFor(ctx, t) },
-		parserOptions(v.issuer)...,
+		parserOptions(v.expectedIssuer(raw))...,
 	)
 	if err != nil {
 		// The token itself never appears in the message: it is a live credential,
