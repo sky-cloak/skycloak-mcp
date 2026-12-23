@@ -39,12 +39,17 @@ const (
 	// scope and serve each side of a broker token on its own. Unset is off.
 	envBrokerMode = "SKYCLOAK_BROKER_MODE"
 
-	// envTrustHubIssuer, when true with a broker set, also accepts tokens of the
+	// envTrustRealmIssuer, when true with a broker set, also accepts tokens of the
 	// login realm, which are served Managed Keycloak only. Unset is off.
-	envTrustHubIssuer = "SKYCLOAK_TRUST_HUB_ISSUER"
+	envTrustRealmIssuer = "SKYCLOAK_TRUST_REALM_ISSUER"
 
-	// envAdvertiseHubIssuer, when true with envTrustHubIssuer, makes the metadata
+	// envAdvertiseRealmIssuer, when true with envTrustRealmIssuer, makes the metadata
 	// name the login realm instead of the broker. Unset names the broker.
+	envAdvertiseRealmIssuer = "SKYCLOAK_ADVERTISE_REALM_ISSUER"
+
+	// envTrustHubIssuer and envAdvertiseHubIssuer are the earlier names of the
+	// two settings above, still read when the current name is unset.
+	envTrustHubIssuer     = "SKYCLOAK_TRUST_HUB_ISSUER"
 	envAdvertiseHubIssuer = "SKYCLOAK_ADVERTISE_HUB_ISSUER"
 
 	// envConsoleURL is the address of the console itself, which the look preview

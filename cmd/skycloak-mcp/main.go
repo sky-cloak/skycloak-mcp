@@ -179,34 +179,33 @@ func runServer(ctx context.Context, args []string) {
 		if err != nil {
 			log.Fatalf("http config: %v", err)
 		}
-		trustHub, err := boolFromEnv(os.Getenv, envTrustHubIssuer)
+		trustRealm, err := renamedBoolFromEnv(os.Getenv, envTrustRealmIssuer, envTrustHubIssuer)
 		if err != nil {
 			log.Fatalf("http config: %v", err)
 		}
-		advertiseHub, err := boolFromEnv(os.Getenv, envAdvertiseHubIssuer)
+		advertiseRealm, err := renamedBoolFromEnv(os.Getenv, envAdvertiseRealmIssuer, envAdvertiseHubIssuer)
 		if err != nil {
 			log.Fatalf("http config: %v", err)
 		}
 		cfg := httpConfig{
-			endpoint:           endpoint,
-			apiVersion:         apiVersion,
-			userAgent:          userAgent,
-			allowWrites:        *allowWrites,
-			platformEndpoint:   getenv(platform.EnvEndpoint, platform.DefaultEndpoint),
-			issuer:             authCfg.Issuer,
-			dashboardURL:       authCfg.DashboardURL,
-			publicURL:          os.Getenv("SKYCLOAK_PUBLIC_URL"),
-			brokerURL:          os.Getenv("SKYCLOAK_BROKER_URL"),
-			brokerMode:         brokerMode,
-			trustHubIssuer:     trustHub,
-			advertiseHubIssuer: advertiseHub,
-			consoleIssuer:      strings.TrimSpace(os.Getenv(envConsoleIssuer)),
-			consoleURL:         consoleAddr,
-			platformIssuer:     strings.TrimSpace(os.Getenv(envPlatformIssuer)),
-			platformAudience:   strings.TrimSpace(os.Getenv(envPlatformAudience)),
-			platformScopes:     strings.Fields(os.Getenv(envPlatformScopes)),
-
-			openAIChallenge: os.Getenv("OPENAI_APPS_CHALLENGE_TOKEN"),
+			endpoint:             endpoint,
+			apiVersion:           apiVersion,
+			userAgent:            userAgent,
+			allowWrites:          *allowWrites,
+			platformEndpoint:     getenv(platform.EnvEndpoint, platform.DefaultEndpoint),
+			issuer:               authCfg.Issuer,
+			dashboardURL:         authCfg.DashboardURL,
+			publicURL:            os.Getenv("SKYCLOAK_PUBLIC_URL"),
+			brokerURL:            os.Getenv("SKYCLOAK_BROKER_URL"),
+			brokerMode:           brokerMode,
+			trustRealmIssuer:     trustRealm,
+			advertiseRealmIssuer: advertiseRealm,
+			consoleIssuer:        strings.TrimSpace(os.Getenv(envConsoleIssuer)),
+			consoleURL:           consoleAddr,
+			platformIssuer:       strings.TrimSpace(os.Getenv(envPlatformIssuer)),
+			platformAudience:     strings.TrimSpace(os.Getenv(envPlatformAudience)),
+			platformScopes:       strings.Fields(os.Getenv(envPlatformScopes)),
+			openAIChallenge:      os.Getenv("OPENAI_APPS_CHALLENGE_TOKEN"),
 		}
 		if err := cfg.validate(); err != nil {
 			log.Fatalf("http config: %v", err)
@@ -287,13 +286,13 @@ type httpConfig struct {
 	// brokerMode, with brokerURL set, makes /mcp ask for the sides scope and serve
 	// each side of a broker token on its own. Off keeps the sign-in as it is.
 	brokerMode bool
-	// trustHubIssuer, with brokerURL set, also accepts tokens of the login
+	// trustRealmIssuer, with brokerURL set, also accepts tokens of the login
 	// realm (issuer), served Managed Keycloak only. Tokens of any other issuer
 	// are still refused with 401.
-	trustHubIssuer bool
-	// advertiseHubIssuer, with trustHubIssuer, makes the metadata name the login
+	trustRealmIssuer bool
+	// advertiseRealmIssuer, with trustRealmIssuer, makes the metadata name the login
 	// realm instead of the broker, while tokens of both are accepted.
-	advertiseHubIssuer bool
+	advertiseRealmIssuer bool
 	// consoleIssuer, when set, replaces both of the above: it is the one
 	// authorization server the metadata names, and tokens must be signed by its
 	// key set and issued for this server's address. Tokens from any other
@@ -715,6 +714,15 @@ func platformFromEnv(getenv func(string) string, userAgent string) (tools.Platfo
 // is not a boolean is an error, so a typo cannot quietly leave the mode off.
 func brokerModeFromEnv(get func(string) string) (bool, error) {
 	return boolFromEnv(get, envBrokerMode)
+}
+
+// renamedBoolFromEnv is boolFromEnv for a setting that has an earlier name,
+// which is read only when the current one is unset.
+func renamedBoolFromEnv(get func(string) string, name, earlier string) (bool, error) {
+	if strings.TrimSpace(get(name)) == "" && strings.TrimSpace(get(earlier)) != "" {
+		name = earlier
+	}
+	return boolFromEnv(get, name)
 }
 
 // boolFromEnv reads an on or off setting. Unset is off; a value that is not a
