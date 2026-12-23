@@ -6,6 +6,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-23
+
+Releases `0.22.0` to `0.39.0` were tagged on main without changelog sections of
+their own, so the entries below cover changes since `0.21.0` through `0.40.0`,
+including cluster private link, cluster public access, and realm `frontend_url`
+support.
+
 ### Added
 - `skycloak_get_cluster_public_access` and `skycloak_set_cluster_public_access`,
   covering the `public_access` field of `GET`/`PATCH /clusters/{cluster_id}`.
