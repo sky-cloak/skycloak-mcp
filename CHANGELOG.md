@@ -7,6 +7,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- `skycloak_get_cluster_public_access` and `skycloak_set_cluster_public_access`,
+  covering the `public_access` field of `GET`/`PATCH /clusters/{cluster_id}`.
+  The read tool reports whether the cluster's public hostname is served or the
+  cluster is reachable only through its private link hostname. The write tool
+  turns it on or off and sends nothing else, so the cluster's other settings
+  are untouched; turning it off needs `confirm=true`. The API's refusals come
+  back as tool errors with its status and message: `403` when the plan has no
+  private networking, `422` when the cluster's site has no Azure private link,
+  and `409` unless private link is enabled and ready on the cluster. The tools
+  use the `clusters:read` and `clusters:write` scopes.
 - A sign-in can be limited to one workspace per product, picked when signing in. The token then carries a `workspaces` claim and the server asks each product for that workspace only: `?workspace=<id>` naming another one is refused with a message to sign in again to switch, the connect instructions and `skycloak_get_workspace` name the picked workspace, a product with no pick is left out, and a claim that is not an object of workspace IDs is refused with `401`, as is the claim on a token from a sign-in that never picks, and a session key answered for any workspace other than the pick is never used. Two connections of one person with different picks never share a session key or a tool list. A token without the claim behaves as before.
 - A sign-in with both products whose person belongs to several project workspaces, and who named none, gets `skycloak_list_project_workspaces` and connect instructions that say to pick one with `?workspace=<id>`. Before, the project tools were missing with no explanation. Naming a workspace of one product no longer drops the other product's tools.
 - `skycloak_revert_recipe` restores Passkeys or MFA settings with `confirm=true`. A refused revert lists the settings it would overwrite and whether it would use defaults. Retry with `force=true` only after the person approves those changes.
