@@ -13,37 +13,40 @@ import (
 )
 
 type stubAPI struct {
-	clusters     []skycloak.Cluster
-	cluster      *skycloak.Cluster
-	realms       []skycloak.Realm
-	apps         []skycloak.Application
-	idps         []skycloak.IdentityProvider
-	logs         []skycloak.LogEntry
-	secLogs      []skycloak.SecurityLogEntry
-	events       []skycloak.EventEntry
-	domains      []skycloak.Domain
-	domain       *skycloak.Domain
-	themes       []skycloak.Theme
-	assign       *skycloak.ThemeAssignment
-	login        *skycloak.LoginBranding
-	email        *skycloak.EmailBranding
-	catalog      []skycloak.ExtensionInfo
-	clusExts     []skycloak.ClusterExtension
-	exports      []skycloak.Export
-	fgaInstances []skycloak.OpenFGAInstance
-	fgaInstance  *skycloak.OpenFGAInstance
-	themeArchive []byte
-	export       *skycloak.Export
-	rroles       []skycloak.RealmRole
-	rgroups      []skycloak.RealmGroup
-	rusers       []skycloak.RealmUser
-	ruser        *skycloak.RealmUser
-	appRoles     []skycloak.ApplicationRole
-	appSess      []skycloak.ApplicationSession
-	locations    []skycloak.ClusterLocationInfo
-	ctypes       []skycloak.ClusterTypeInfo
-	features     []skycloak.ClusterFeatureInfo
-	versionInfo  []skycloak.ClusterTypeVersion
+	clusters        []skycloak.Cluster
+	cluster         *skycloak.Cluster
+	realms          []skycloak.Realm
+	apps            []skycloak.Application
+	idps            []skycloak.IdentityProvider
+	logs            []skycloak.LogEntry
+	secLogs         []skycloak.SecurityLogEntry
+	gotSecLogQuery  *skycloak.SecurityLogQuery
+	events          []skycloak.EventEntry
+	domains         []skycloak.Domain
+	domain          *skycloak.Domain
+	themes          []skycloak.Theme
+	assign          *skycloak.ThemeAssignment
+	login           *skycloak.LoginBranding
+	email           *skycloak.EmailBranding
+	catalog         []skycloak.ExtensionInfo
+	clusterFeatures *skycloak.ClusterFeatures
+	featuresUpdate  *skycloak.ClusterFeaturesUpdate
+	clusExts        []skycloak.ClusterExtension
+	exports         []skycloak.Export
+	fgaInstances    []skycloak.OpenFGAInstance
+	fgaInstance     *skycloak.OpenFGAInstance
+	themeArchive    []byte
+	export          *skycloak.Export
+	rroles          []skycloak.RealmRole
+	rgroups         []skycloak.RealmGroup
+	rusers          []skycloak.RealmUser
+	ruser           *skycloak.RealmUser
+	appRoles        []skycloak.ApplicationRole
+	appSess         []skycloak.ApplicationSession
+	locations       []skycloak.ClusterLocationInfo
+	ctypes          []skycloak.ClusterTypeInfo
+	features        []skycloak.ClusterFeatureInfo
+	versionInfo     []skycloak.ClusterTypeVersion
 	// realmErrFor fails specific clusters, so a partial fleet answer is testable.
 	realmErrFor   map[string]error
 	upgrades      []skycloak.ClusterUpgrade
@@ -161,7 +164,10 @@ func (s stubAPI) GetLogs(_ context.Context, _ string, q skycloak.LogQuery) ([]sk
 	return s.logs, s.err
 }
 
-func (s stubAPI) GetSecurityLogs(context.Context, string, skycloak.SecurityLogQuery) ([]skycloak.SecurityLogEntry, error) {
+func (s stubAPI) GetSecurityLogs(_ context.Context, _ string, q skycloak.SecurityLogQuery) ([]skycloak.SecurityLogEntry, error) {
+	if s.gotSecLogQuery != nil {
+		*s.gotSecLogQuery = q
+	}
 	return s.secLogs, s.err
 }
 
@@ -418,6 +424,20 @@ func (s stubAPI) ListClusterFeatures(context.Context) ([]skycloak.ClusterFeature
 	return s.features, s.err
 }
 
+func (s stubAPI) GetClusterFeatures(context.Context, string) (*skycloak.ClusterFeatures, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.clusterFeatures, nil
+}
+
+func (s stubAPI) SetClusterFeatures(_ context.Context, _ string, _ []string, _ bool) (*skycloak.ClusterFeaturesUpdate, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.featuresUpdate, nil
+}
+
 func (s stubAPI) ClusterTypeVersions(context.Context, string) ([]skycloak.ClusterTypeVersion, error) {
 	return s.versionInfo, s.err
 }
@@ -615,6 +635,23 @@ func (s stubAPI) SetClusterPublicAccess(_ context.Context, _ string, enabled boo
 	return &skycloak.PublicAccess{Enabled: enabled}, nil
 }
 
+func (s stubAPI) GetClusterMtls(context.Context, string) (*skycloak.Mtls, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &skycloak.Mtls{
+		MtlsHost: "auth.example.com", Host: "auth.example.com", HostValid: true,
+		Realms:             []skycloak.MtlsRealm{{Name: "acme", Hostnames: []string{"acme.mtls.auth.example.com"}}},
+		CustomDomainRecord: &skycloak.MtlsDNSRecord{Name: "*.mtls.auth.example.com", Type: "CNAME", Value: "edge.example.net"},
+	}, nil
+}
+
+func (s stubAPI) UpdateClusterMtls(_ context.Context, _ string, host string) (*skycloak.Mtls, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &skycloak.Mtls{MtlsHost: host, Host: host, HostValid: true, Realms: []skycloak.MtlsRealm{}}, nil
+}
 func (s stubAPI) ListClusterCAPTCHADomains(context.Context, string) (*skycloak.CAPTCHADomainsInfo, error) {
 	if s.err != nil {
 		return nil, s.err

@@ -18,14 +18,19 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"golang.org/x/sync/singleflight"
+
+	"github.com/sky-cloak/skycloak-mcp/internal/grant"
 )
 
 // ErrInvalidToken wraps every rejection, so callers can answer 401 without
@@ -53,6 +58,10 @@ const (
 	ReasonNoOpenIDScope  VerifyReason = "no_openid_scope"
 	ReasonNoSubject      VerifyReason = "no_subject"
 	ReasonNoExpiry       VerifyReason = "no_expiry"
+	ReasonNoIssuedAt     VerifyReason = "no_issued_at"
+	ReasonWrongAudience  VerifyReason = "wrong_audience"
+	ReasonNoSides        VerifyReason = "no_sides"
+	ReasonBadWorkspaces  VerifyReason = "bad_workspaces"
 	ReasonRejected       VerifyReason = "rejected"
 )
 
@@ -128,7 +137,7 @@ const minRSAModulusBits = 2048
 
 // discoveryTimeout bounds the calls to the realm. They sit in the request path,
 // so a hanging Keycloak must not hold the caller open.
-const discoveryTimeout = 10 * time.Second
+const discoveryTimeout = 3 * time.Second
 
 // Claims is what the server needs from a verified token: who the caller is.
 // Expiry is enforced during verification rather than returned, because every
@@ -136,6 +145,23 @@ const discoveryTimeout = 10 * time.Second
 type Claims struct {
 	// Subject is the Keycloak user id (`sub`). It keys the session-key cache.
 	Subject string
+	// Sides is what the broker's `sides` claim says the sign-in covers. Only
+	// VerifyBroker sets it.
+	Sides []string
+	// Organization is the console token's `mk_org` claim: the Managed Keycloak
+	// organization the sign-in covers, empty when the claim is absent. Only
+	// VerifyConsole sets it.
+	Organization string
+	// WorkspaceID is the console token's `workspace_id` claim, empty when no
+	// Platform workspace was picked. Only VerifyConsole sets it.
+	WorkspaceID string
+	// Scope is the console token's `scope` claim. Only VerifyConsole sets it.
+	Scope string
+	// Workspaces is the `workspaces` claim: the workspace picked at sign-in for
+	// each side. Nil when the token has none; when set, the connection is limited
+	// to these. Only VerifyBroker and VerifyAudience set it; the others refuse a
+	// token that carries it.
+	Workspaces map[string]string
 }
 
 // Verifier validates realm-issued access tokens against the realm's published
@@ -150,6 +176,8 @@ type Claims struct {
 type Verifier struct {
 	issuer string
 	hc     *http.Client
+	// anySlash is set by IgnoreTrailingSlash.
+	anySlash bool
 
 	mu      sync.Mutex
 	jwksURI string
@@ -178,6 +206,24 @@ func NewVerifier(issuer string, hc *http.Client) *Verifier {
 	}
 }
 
+// IgnoreTrailingSlash makes Verify accept a token that names the issuer with or
+// without a trailing slash. Call it before the Verifier is used.
+func (v *Verifier) IgnoreTrailingSlash() { v.anySlash = true }
+
+// expectedIssuer is the issuer Verify requires raw to name. The name is read
+// before the signature is checked, so it is taken only when it differs from the
+// configured issuer by trailing slashes and nothing else.
+func (v *Verifier) expectedIssuer(raw string) string {
+	if !v.anySlash {
+		return v.issuer
+	}
+	var claims jwt.RegisteredClaims
+	if _, _, err := jwt.NewParser().ParseUnverified(raw, &claims); err != nil || strings.TrimRight(claims.Issuer, "/") != v.issuer {
+		return v.issuer
+	}
+	return claims.Issuer
+}
+
 // Verify checks a raw access token and returns its claims.
 func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	if strings.TrimSpace(raw) == "" {
@@ -187,7 +233,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	var claims realmClaims
 	_, err := jwt.ParseWithClaims(raw, &claims,
 		func(t *jwt.Token) (any, error) { return v.keyFor(ctx, t) },
-		parserOptions(v.issuer)...,
+		parserOptions(v.expectedIssuer(raw))...,
 	)
 	if err != nil {
 		// The token itself never appears in the message: it is a live credential,
@@ -200,6 +246,18 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	if claims.ExpiresAt == nil {
 		return nil, rejected(ReasonNoExpiry, "token carries no expiry")
 	}
+	if err := checkAccessGrant(claims.Type, claims.Scope, true); err != nil {
+		return nil, err
+	}
+	if err := checkNeverPicked(claims.Workspaces); err != nil {
+		return nil, err
+	}
+	return &Claims{Subject: claims.Subject}, nil
+}
+
+// checkAccessGrant refuses a token that is not an access token or was granted
+// without openid. Realm and broker tokens share it.
+func checkAccessGrant(typ string, scope *string, requireOpenID bool) error {
 	// The realm signs more than access tokens, and they share an issuer and a
 	// signing key. An ID token in particular is handed to browser front-ends and
 	// handled far more loosely, so accepting one would let anything that can read
@@ -210,8 +268,8 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	// claim is not part of the OAuth core, and refusing on its absence would put
 	// the whole sign-in at the mercy of a realm setting. Issuer, expiry and
 	// signature still bind it.
-	if claims.Type != "" && !strings.EqualFold(claims.Type, "Bearer") {
-		return nil, rejected(ReasonWrongTokenType, fmt.Sprintf("%q is not an access token", claims.Type))
+	if typ != "" && !strings.EqualFold(typ, "Bearer") {
+		return rejected(ReasonWrongTokenType, fmt.Sprintf("%q is not an access token", typ))
 	}
 	// A token granted without `openid` is one Keycloak's userinfo endpoint will
 	// refuse, so the exchange that follows cannot succeed. Refusing it here makes
@@ -223,10 +281,10 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	//
 	// Absence of the claim is allowed, for the same reason `typ` is: it is not
 	// part of the OAuth core, and no sign-in should hinge on a realm setting.
-	if claims.Scope != nil && !slices.Contains(strings.Fields(*claims.Scope), "openid") {
-		return nil, rejected(ReasonNoOpenIDScope, "token was granted without the openid scope")
+	if requireOpenID && scope != nil && !slices.Contains(strings.Fields(*scope), "openid") {
+		return rejected(ReasonNoOpenIDScope, "token was granted without the openid scope")
 	}
-	return &Claims{Subject: claims.Subject}, nil
+	return nil
 }
 
 // parserOptions is every check the token itself must pass, independent of which
@@ -252,6 +310,8 @@ type realmClaims struct {
 	// grant. The two mean different things here: one is a realm that does not
 	// emit the claim, the other is a token that was granted nothing.
 	Scope *string `json:"scope"`
+	// Workspaces is read only to be refused: see checkNeverPicked.
+	Workspaces json.RawMessage `json:"workspaces"`
 }
 
 // keyFor resolves the signing key for a token.
@@ -340,17 +400,46 @@ func (v *Verifier) refetch(ctx context.Context) error {
 	return err
 }
 
+// discoveryURLs lists where the issuer may publish its metadata: the OIDC
+// document first, then the RFC 8414 authorization server document, which is
+// all an issuer that is not an OpenID provider serves. RFC 8414 puts the
+// well-known segment between the host and the issuer's path, so that form is
+// tried before the one appended to the issuer.
+func discoveryURLs(issuer string) []string {
+	const rfc8414 = "/.well-known/oauth-authorization-server"
+	urls := []string{issuer + "/.well-known/openid-configuration"}
+	if u, err := url.Parse(issuer); err == nil && u.Host != "" {
+		if path := strings.TrimRight(u.Path, "/"); path != "" {
+			inserted := *u
+			inserted.Path = rfc8414 + path
+			inserted.RawPath = ""
+			urls = append(urls, inserted.String())
+		}
+	}
+	return append(urls, issuer+rfc8414)
+}
+
+// discoverJWKSURI reads the issuer's metadata from the first location that
+// answers with a jwks_uri. When none does, the error names every location
+// tried and why it was refused.
 func (v *Verifier) discoverJWKSURI(ctx context.Context) (string, error) {
-	var doc struct {
-		JWKSURI string `json:"jwks_uri"`
+	var errs []error
+	for _, u := range discoveryURLs(v.issuer) {
+		var doc struct {
+			Issuer  string `json:"issuer"`
+			JWKSURI string `json:"jwks_uri"`
+		}
+		err := getJSON(ctx, v.hc, u, &doc)
+		if err == nil {
+			err = checkMetadata(v.issuer, doc.Issuer, doc.JWKSURI)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", u, err))
+			continue
+		}
+		return doc.JWKSURI, nil
 	}
-	if err := getJSON(ctx, v.hc, v.issuer+"/.well-known/openid-configuration", &doc); err != nil {
-		return "", fmt.Errorf("discover issuer metadata: %w", err)
-	}
-	if doc.JWKSURI == "" {
-		return "", errors.New("issuer metadata declares no jwks_uri")
-	}
-	return doc.JWKSURI, nil
+	return "", fmt.Errorf("discover issuer metadata: %w", errors.Join(errs...))
 }
 
 // jwk is the subset of a JSON Web Key we need. Only RSA keys are supported:
@@ -428,4 +517,233 @@ func getJSON(ctx context.Context, hc *http.Client, url string, into any) error {
 	}
 	// Cap the body: this is a network peer, and a key set is small.
 	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(into)
+}
+
+// Sides a broker token can name. They are the broker's values and the server
+// only reads them: which side a person has is decided by the broker.
+const (
+	SideManagedKeycloak = grant.SideManagedKeycloak
+	SidePlatform        = grant.SidePlatform
+)
+
+// HasSide reports whether the sign-in covers the named side.
+func (c *Claims) HasSide(side string) bool { return slices.Contains(c.Sides, side) }
+
+// brokerClaims is the registered set plus the broker's `sides` claim. Sides is
+// a pointer so a token that never carried the claim is told apart from one for
+// a person who has no side.
+type brokerClaims struct {
+	jwt.RegisteredClaims
+	Sides *[]string `json:"sides"`
+	Type  string    `json:"typ"`
+	Scope *string   `json:"scope"`
+	// Organization and WorkspaceID are the console issuer's claims.
+	Organization string `json:"mk_org"`
+	WorkspaceID  string `json:"workspace_id"`
+	// Workspaces is raw so a claim that is present but wrong is told apart from
+	// one that is absent.
+	Workspaces json.RawMessage `json:"workspaces"`
+}
+
+// VerifyBroker checks an access token issued by the Platform's broker for this
+// server.
+//
+// Unlike a realm token, the audience is enforced: the broker issues the token
+// for the hosted address, so a token minted for any other resource is refused
+// even when it is correctly signed. audiences lists the resource identifiers
+// this server answers as (the bare address and its MCP path). The token must
+// also carry the `sides` claim, which the server reads and never decides: a
+// token without it did not come through the broker's rules.
+func (v *Verifier) VerifyBroker(ctx context.Context, raw string, audiences []string) (*Claims, error) {
+	claims, err := v.verifyIssuedFor(ctx, raw, audiences, true)
+	if err != nil {
+		return nil, err
+	}
+	if claims.Sides == nil {
+		return nil, rejected(ReasonNoSides, "token carries no sides claim")
+	}
+	if err := checkSubjectAndExpiry(claims); err != nil {
+		return nil, err
+	}
+	picks, err := pickedWorkspaces(claims.Workspaces)
+	if err != nil {
+		return nil, err
+	}
+	return &Claims{Subject: claims.Subject, Sides: *claims.Sides, Workspaces: picks}, nil
+}
+
+// VerifyAudience checks an access token of the issuer that must have been
+// issued for one of audiences: signature against the issuer's keys, issuer,
+// audience and expiry, plus the token kind and grant. It asks the issuer
+// nothing else, so a token is accepted or refused offline once the keys are
+// held.
+func (v *Verifier) VerifyAudience(ctx context.Context, raw string, audiences []string) (*Claims, error) {
+	claims, err := v.verifyIssuedFor(ctx, raw, audiences, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkSubjectAndExpiry(claims); err != nil {
+		return nil, err
+	}
+	picks, err := pickedWorkspaces(claims.Workspaces)
+	if err != nil {
+		return nil, err
+	}
+	return &Claims{Subject: claims.Subject, Workspaces: picks}, nil
+}
+
+// pickedWorkspaces reads the `workspaces` claim: nil when absent, otherwise an
+// object naming a workspace ID per side.
+func pickedWorkspaces(raw json.RawMessage) (map[string]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	bad := rejected(ReasonBadWorkspaces, "the workspaces claim is not an object of workspace IDs")
+	var picks map[string]string
+	if json.Unmarshal(raw, &picks) != nil || picks == nil {
+		return nil, bad
+	}
+	for side, id := range picks {
+		parsed, err := uuid.Parse(id)
+		if err != nil {
+			return nil, bad
+		}
+		picks[side] = parsed.String()
+	}
+	return picks, nil
+}
+
+// checkNeverPicked refuses the `workspaces` claim from a sign-in where no
+// workspace is picked. Ignoring it would serve more than the token says.
+func checkNeverPicked(raw json.RawMessage) error {
+	if len(raw) > 0 {
+		return rejected(ReasonBadWorkspaces, "this sign-in does not take a workspaces claim")
+	}
+	return nil
+}
+
+// consoleKeyIDPrefix starts the key id of every console key that signs MCP
+// access tokens.
+const consoleKeyIDPrefix = "mcp-"
+
+// VerifyConsole checks an access token of the console issuer for this server.
+// It holds the token to what VerifyAudience does and more: RS256 only, a key id
+// that starts with "mcp-" and is in the issuer's published key set, and an issued-at time that is
+// present and not in the future. The claims the console puts in the token
+// (`mk_org`, `workspace_id`, `scope`) are returned for the caller to act on.
+func (v *Verifier) VerifyConsole(ctx context.Context, raw string, audiences []string) (*Claims, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, rejected(ReasonEmptyToken, "empty bearer token")
+	}
+	var claims brokerClaims
+	// The later pin replaces the wider one in parserOptions.
+	opts := append(parserOptions(v.issuer),
+		jwt.WithValidMethods([]string{"RS256"}),
+		jwt.WithIssuedAt(),
+	)
+	_, err := jwt.ParseWithClaims(raw, &claims,
+		func(t *jwt.Token) (any, error) {
+			// The console publishes more than one signing key. Only the ones it
+			// names with the MCP prefix sign access tokens for this server.
+			if kid, _ := t.Header["kid"].(string); kid != "" && !strings.HasPrefix(kid, consoleKeyIDPrefix) {
+				return nil, fmt.Errorf("%w %q", errUnknownKeyID, kid)
+			}
+			return v.keyFor(ctx, t)
+		},
+		opts...,
+	)
+	if err != nil {
+		return nil, rejected(classify(err), err.Error())
+	}
+	if !slices.ContainsFunc(claims.Audience, func(a string) bool {
+		return slices.Contains(audiences, strings.TrimRight(a, "/"))
+	}) {
+		return nil, rejected(ReasonWrongAudience, "token was not issued for this server")
+	}
+	if err := checkAccessGrant(claims.Type, claims.Scope, false); err != nil {
+		return nil, err
+	}
+	if err := checkSubjectAndExpiry(&claims); err != nil {
+		return nil, err
+	}
+	if claims.IssuedAt == nil {
+		return nil, rejected(ReasonNoIssuedAt, "token carries no issued-at time")
+	}
+	if err := checkNeverPicked(claims.Workspaces); err != nil {
+		return nil, err
+	}
+	out := &Claims{Subject: claims.Subject, Organization: claims.Organization, WorkspaceID: claims.WorkspaceID}
+	if claims.Scope != nil {
+		out.Scope = *claims.Scope
+	}
+	return out, nil
+}
+
+// verifyIssuedFor runs the checks VerifyBroker and VerifyAudience share. Only a
+// broker token must carry openid; an issuer that is not an OpenID provider
+// grants its own scopes.
+func (v *Verifier) verifyIssuedFor(ctx context.Context, raw string, audiences []string, requireOpenID bool) (*brokerClaims, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, rejected(ReasonEmptyToken, "empty bearer token")
+	}
+	var claims brokerClaims
+	_, err := jwt.ParseWithClaims(raw, &claims,
+		func(t *jwt.Token) (any, error) { return v.keyFor(ctx, t) },
+		parserOptions(v.issuer)...,
+	)
+	if err != nil {
+		// The token itself never appears in the message.
+		return nil, rejected(classify(err), err.Error())
+	}
+	if !slices.ContainsFunc(claims.Audience, func(a string) bool {
+		return slices.Contains(audiences, strings.TrimRight(a, "/"))
+	}) {
+		return nil, rejected(ReasonWrongAudience, "token was not issued for this server")
+	}
+	if err := checkAccessGrant(claims.Type, claims.Scope, requireOpenID); err != nil {
+		return nil, err
+	}
+	return &claims, nil
+}
+
+func checkSubjectAndExpiry(claims *brokerClaims) error {
+	if claims.Subject == "" {
+		return rejected(ReasonNoSubject, "token carries no subject")
+	}
+	if claims.ExpiresAt == nil {
+		return rejected(ReasonNoExpiry, "token carries no expiry")
+	}
+	return nil
+}
+
+// checkMetadata refuses metadata that does not belong to the configured
+// issuer. RFC 8414 requires the document's issuer to equal the issuer it was
+// fetched for, and the key set it points to must travel over https; plain http
+// is accepted only for a loopback host.
+func checkMetadata(want, issuer, jwksURI string) error {
+	if jwksURI == "" {
+		return errors.New("issuer metadata declares no jwks_uri")
+	}
+	if strings.TrimRight(issuer, "/") != want {
+		return errors.New("issuer metadata names a different issuer")
+	}
+	u, err := url.Parse(jwksURI)
+	if err != nil || u.Host == "" {
+		return errors.New("issuer metadata has an invalid jwks_uri")
+	}
+	if u.Scheme == "https" {
+		return nil
+	}
+	if u.Scheme == "http" && isLoopback(u.Hostname()) {
+		return nil
+	}
+	return errors.New("issuer metadata jwks_uri is not https")
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

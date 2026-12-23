@@ -14,6 +14,7 @@ tags:
   - name: Cluster Types
   - name: Cluster Features
   - name: Cluster Locations
+  - name: Cluster mTLS
   - name: Realms
   - name: Realm Users
   - name: Realm Roles
@@ -31,6 +32,7 @@ tags:
   - name: Login Branding
   - name: Email Branding
   - name: Themes
+  - name: Password Blacklists
   - name: Extensions
   - name: Cluster Extensions
   - name: Exports
@@ -4304,8 +4306,6 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/UserEventType'
-            x-oapi-codegen-extra-tags:
-              validate: omitnil,excluded_if=category,admin
           x-oapi-codegen-extra-tags:
             validate: omitnil,excluded_if=category,admin
         - name: operation_types
@@ -4316,8 +4316,6 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/AdminOperationType'
-            x-oapi-codegen-extra-tags:
-              validate: omitnil,excluded_if=category,user
           x-oapi-codegen-extra-tags:
             validate: omitnil,excluded_if=category,user
         - name: error
@@ -4557,8 +4555,6 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/UserEventType'
-            x-oapi-codegen-extra-tags:
-              validate: omitnil,excluded_if=category,user
           x-oapi-codegen-extra-tags:
             validate: omitnil,excluded_if=category,user
         - name: operation_types
@@ -4569,8 +4565,6 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/AdminOperationType'
-            x-oapi-codegen-extra-tags:
-              validate: omitnil,excluded_if=category,admin
           x-oapi-codegen-extra-tags:
             validate: omitnil,excluded_if=category,admin
         - name: error
@@ -5780,6 +5774,261 @@ paths:
         - ApiKeyAuth: []
       x-scopes:
         - clusters:extensions:write
+  /clusters/{cluster_id}/features:
+    get:
+      operationId: getClusterFeatures
+      summary: Get the cluster's feature flags
+      description: |-
+        Returns the Keycloak feature flags enabled on the cluster and any change still rolling out: `pending` until the
+        cluster's maintenance window, or `applying` while Keycloak restarts. A cluster that is updating for another reason, such as a resize or an upgrade, is also reported as `applying`. Flags that only Skycloak can set are not
+        listed. See `GET /cluster-features` for the flags you can enable.
+
+        Required scope: `clusters:read`
+      parameters:
+        - name: cluster_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClusterId'
+        - $ref: '#/components/parameters/CommonParameters'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterFeatureSet'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Limit:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Remaining:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Reset:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Day:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Day:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '501':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+      tags:
+        - Cluster Operations
+      security:
+        - ApiKeyAuth: []
+      x-scopes:
+        - clusters:read
+    put:
+      operationId: replaceClusterFeatures
+      summary: Replace the cluster's feature flags
+      description: |-
+        Replaces the cluster's whole set of enabled feature flags; flags left out are turned off. Flags that only
+        Skycloak can set are left as they are. A change restarts Keycloak, and the response says so.
+
+        When the cluster has a maintenance window the change stays `pending` until the window opens. Set `apply_now`
+        to restart at once. A cluster without a maintenance window applies the change at once. A request that leaves
+        the set as it was restarts nothing, unless a change is still pending: the response then reports that change, and
+        `apply_now` restarts at once. A cluster that is updating for another reason is reported the same way.
+
+        Returns `422` when a flag is unknown or the cluster's Keycloak version is below the flag's minimum version,
+        `403` when a trial workspace has not been approved to change flags, and `409` when the cluster is not
+        `available`.
+
+        Required scope: `clusters:write`
+      parameters:
+        - name: cluster_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClusterId'
+        - $ref: '#/components/parameters/CommonParameters'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterFeatureUpdate'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorBody'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Limit:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Remaining:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Reset:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Day:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Day:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '501':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+      tags:
+        - Cluster Operations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplaceClusterFeaturesRequest'
+      security:
+        - ApiKeyAuth: []
+      x-scopes:
+        - clusters:write
   /clusters/{cluster_id}/insights/authentication:
     get:
       operationId: getClusterInsightsAuthentication
@@ -7064,6 +7313,238 @@ paths:
         - ApiKeyAuth: []
       x-scopes:
         - clusters:write
+  /clusters/{cluster_id}/mtls:
+    get:
+      operationId: getClusterMtls
+      summary: Get the cluster's mTLS settings
+      description: |-
+        Returns the cluster's mTLS domain choice, the mTLS hostnames of each realm and, for a custom domain, the wildcard
+        DNS record to add. Returns `404` when the cluster does not exist or is not a TideCloak cluster on version 0.14.46
+        or later.
+
+        Required scope: `clusters:read`
+      parameters:
+        - name: cluster_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClusterId'
+        - $ref: '#/components/parameters/CommonParameters'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterMtls'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Limit:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Remaining:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Reset:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Day:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Day:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '501':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+      tags:
+        - Cluster mTLS
+      security:
+        - ApiKeyAuth: []
+      x-scopes:
+        - clusters:read
+    put:
+      operationId: updateClusterMtls
+      summary: Update the cluster's mTLS domain
+      description: |-
+        Selects the domain the cluster serves mTLS on: a verified custom domain of the cluster, or the default domain when
+        `mtls_host` is empty. Returns the updated settings. If the cluster's status cannot be read right after the change,
+        the change is still saved and the response carries the saved choice with no hostnames.
+
+        Returns `422` when `mtls_host` is not a verified custom domain of the cluster, and `404` when the cluster does not
+        exist or is not a TideCloak cluster on version 0.14.46 or later.
+
+        Required scope: `clusters:write`
+      parameters:
+        - name: cluster_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClusterId'
+        - $ref: '#/components/parameters/CommonParameters'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterMtls'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorBody'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Limit:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Remaining:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Reset:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Day:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Day:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '501':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+      tags:
+        - Cluster mTLS
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateClusterMtlsRequest'
+      security:
+        - ApiKeyAuth: []
+      x-scopes:
+        - clusters:write
   /clusters/{cluster_id}/openfga-instances:
     get:
       operationId: listOpenFGAInstances
@@ -7564,6 +8045,531 @@ paths:
         - ApiKeyAuth: []
       x-scopes:
         - openfga:write
+  /clusters/{cluster_id}/password-blacklist-files:
+    get:
+      operationId: listPasswordBlacklistFiles
+      summary: List password blacklist files
+      description: |-
+        Returns the password blacklist files kept for the cluster, with the status of each.
+
+        Required scope: `clusters:password-blacklists:read`
+      parameters:
+        - name: cluster_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClusterId'
+        - $ref: '#/components/parameters/CommonParameters'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PasswordBlacklistFile'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Limit:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Remaining:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Reset:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Day:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Day:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '501':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+      tags:
+        - Password Blacklists
+      security:
+        - ApiKeyAuth: []
+      x-scopes:
+        - clusters:password-blacklists:read
+    post:
+      operationId: uploadPasswordBlacklistFile
+      summary: Upload a password blacklist file
+      description: |-
+        Uploads a password blacklist file to a dedicated cluster, for Keycloak's `passwordBlacklist(<name>)` realm password policy.
+        Shared trial realms need a dedicated cluster first.
+
+        The first file on a cluster adds a small persistent folder to the Keycloak pods, which takes a restart. By default the restart
+        waits for the cluster's maintenance window and the file shows `waiting_for_restart` until then. Set `apply_now` to restart at once.
+        Later files on a cluster that already has the folder need no restart.
+
+        Files cannot be changed after upload: new content needs a new name. A cluster holds at most 10 files of up to 25 MB each.
+        Maximum body size is 25 MB plus the multipart overhead.
+
+        Once the file is `ready`, set the realm password policy `passwordBlacklist(<name>)` to use it.
+
+        Required scope: `clusters:password-blacklists:write`
+      parameters:
+        - name: cluster_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClusterId'
+        - $ref: '#/components/parameters/CommonParameters'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordBlacklistFile'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '413':
+          description: The file is larger than the upload limit.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorBody'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Limit:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Remaining:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Reset:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Day:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Day:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '501':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+      tags:
+        - Password Blacklists
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  x-oapi-codegen-extra-tags:
+                    validate: required,max=255
+                  description: Name of the file on the cluster. Letters, digits, dot, dash and underscore only, up to 255 characters, and unique on the cluster.
+                apply_now:
+                  type: boolean
+                  description: When `true`, the restart that adds the folder runs at once instead of in the maintenance window. Sent as a plain-text multipart field (`true` or `false`). Defaults to `false`. It only matters for the first file on a cluster, or while an earlier file is still waiting for the restart. It is refused with 422 when applying now is not available for the cluster.
+                file:
+                  type: string
+                  format: binary
+                  description: The file content, one password per line. Up to 25 MB.
+              required:
+                - name
+                - file
+            encoding:
+              apply_now:
+                contentType: text/plain
+              file:
+                contentType: application/octet-stream, text/plain
+      security:
+        - ApiKeyAuth: []
+      x-scopes:
+        - clusters:password-blacklists:write
+  /clusters/{cluster_id}/password-blacklist-files/{name}:
+    get:
+      operationId: getPasswordBlacklistFile
+      summary: Get a password blacklist file
+      description: |-
+        Returns one file with its status: `waiting_for_restart`, `delivering`, `ready` or `failed`.
+
+        Required scope: `clusters:password-blacklists:read`
+      parameters:
+        - name: cluster_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClusterId'
+        - name: name
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PasswordBlacklistFileName'
+        - $ref: '#/components/parameters/CommonParameters'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordBlacklistFile'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Limit:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Remaining:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Reset:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Day:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Day:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '501':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+      tags:
+        - Password Blacklists
+      security:
+        - ApiKeyAuth: []
+      x-scopes:
+        - clusters:password-blacklists:read
+    delete:
+      operationId: deletePasswordBlacklistFile
+      summary: Delete a password blacklist file
+      description: |-
+        Removes the file from storage and from the cluster. It is refused with 409 while a realm password policy on the cluster names the file as `passwordBlacklist(<name>)`; change the policy first.
+
+        Required scope: `clusters:password-blacklists:write`
+      parameters:
+        - name: cluster_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClusterId'
+        - name: name
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PasswordBlacklistFileName'
+        - $ref: '#/components/parameters/CommonParameters'
+      responses:
+        '204':
+          description: There is no content to send for this request, but the headers may be useful.
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Limit:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Remaining:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Reset:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Day:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Day:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '501':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+      tags:
+        - Password Blacklists
+      security:
+        - ApiKeyAuth: []
+      x-scopes:
+        - clusters:password-blacklists:write
   /clusters/{cluster_id}/private-link:
     get:
       operationId: getClusterPrivateLink
@@ -7706,6 +8712,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClusterPrivateLink'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
         '401':
           description: Access is unauthorized.
           content:
@@ -8085,7 +9097,11 @@ paths:
       description: |-
         Imports a realm (configuration, users, and credentials) into the cluster via the Keycloak Admin
         API. Preflight validates the target Keycloak version, refuses a name collision, and blocks on
-        missing password-hash providers. Poll `GET /realm-imports/{import_id}` until `status` is
+        missing password-hash providers.
+        Inline JavaScript authorization policies (type `js`) are refused with 422. Remove them or
+        replace them with role or group policies, then import again.
+        An `upload_s3_key` whose object was never uploaded, or whose upload did not finish, is refused
+        with 422 on `/upload_s3_key`. Poll `GET /realm-imports/{import_id}` until `status` is
         `completed` or `failed`.
 
         Required scope: `clusters:imports:write`
@@ -12277,6 +13293,300 @@ paths:
         - ApiKeyAuth: []
       x-scopes:
         - identity-providers:write
+  /clusters/{cluster_id}/realms/{realm_name}/recipes/mfa/revert:
+    post:
+      operationId: revertMFARecipe
+      summary: Revert the MFA recipe
+      description: |-
+        Restores MFA settings and queues cleanup of unfinished setup steps. Registered factors are preserved. Send {} first. If settings changed since apply or Keycloak defaults are needed, a 409 lists the changes without applying them.
+
+        Required scope: `realms:write`
+      parameters:
+        - name: cluster_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClusterId'
+        - name: realm_name
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RealmName'
+        - $ref: '#/components/parameters/CommonParameters'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevertRecipeResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: The request conflicts with the current state of the server.
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/RevertRecipeConflict'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Limit:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Remaining:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Reset:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Day:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Day:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '501':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+      tags:
+        - Realms
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevertRecipeRequest'
+      security:
+        - ApiKeyAuth: []
+      x-scopes:
+        - realms:write
+  /clusters/{cluster_id}/realms/{realm_name}/recipes/passkeys/revert:
+    post:
+      operationId: revertPasskeysRecipe
+      summary: Revert the Passkeys recipe
+      description: |-
+        Restores the browser flow and passkey settings and removes the recipe flow. Send {} first. If settings changed since apply or Keycloak defaults are needed, a 409 lists the changes without applying them.
+
+        Required scope: `realms:write`
+      parameters:
+        - name: cluster_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClusterId'
+        - name: realm_name
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RealmName'
+        - $ref: '#/components/parameters/CommonParameters'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevertRecipeResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: The request conflicts with the current state of the server.
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/RevertRecipeConflict'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Limit:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Remaining:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Reset:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Day:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Day:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '501':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+      tags:
+        - Realms
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevertRecipeRequest'
+      security:
+        - ApiKeyAuth: []
+      x-scopes:
+        - realms:write
   /clusters/{cluster_id}/realms/{realm_name}/roles:
     get:
       operationId: listRealmRoles
@@ -16557,6 +17867,15 @@ paths:
         Requires a Business or Enterprise plan. Returns `402` when the workspace plan does
         not include security features.
 
+        Returns `422` when the WAF settings are refused: an exclusion that is invalid,
+        a path containing `*` with the default `prefix` match type (set `path_match_type` for
+        `exclusions.paths`, or `match_type` on a rule or target exclusion, to
+        `pattern` to use wildcards), or a WAF configuration that does not compile. Nothing
+        is stored in that case. If the WAF check itself errors, the request fails with
+        `503` and nothing is stored. If the check cannot be reached, the settings are
+        saved and checked when they are applied, and a configuration that does not
+        compile is then not applied.
+
         Required scope: `clusters:security:write`
       parameters:
         - name: cluster_id
@@ -16669,6 +17988,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ErrorBody'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
       tags:
         - Cluster Security
       requestBody:
@@ -16752,8 +18077,6 @@ paths:
           schema:
             type: string
             maxLength: 45
-            x-oapi-codegen-extra-tags:
-              validate: ip
           x-oapi-codegen-extra-tags:
             validate: ip
           explode: false
@@ -16766,8 +18089,6 @@ paths:
             pattern: ^[A-Z]{2}$
             minLength: 2
             maxLength: 2
-            x-oapi-codegen-extra-tags:
-              validate: iso3166_1_alpha2
           x-oapi-codegen-extra-tags:
             validate: iso3166_1_alpha2
           explode: false
@@ -22230,6 +23551,8 @@ paths:
       description: |-
         Sends a signed synthetic payload using the saved subscription configuration.
 
+        Test sends are limited per workspace to 10 per minute and 50 per hour, shared by all webhooks and API keys. Over the limit the API answers `429` with a `Retry-After` header holding the seconds until the next test send is allowed. Rejected sends are not delivered and do not count toward the limit.
+
         Required scope: `webhooks:write`
       parameters:
         - name: webhook_id
@@ -23262,6 +24585,11 @@ components:
           format: date-time
           nullable: true
           description: When the installation status last changed.
+        error:
+          type: string
+          x-oapi-codegen-extra-tags:
+            validate: omitnil,max=500
+          description: The build's error line when `status` is `failed` because the image build gave up. Absent otherwise.
       example:
         extension_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
         extension_name: Social Login Bundle
@@ -23280,6 +24608,24 @@ components:
         - active
         - failed
         - removing
+    ClusterFeatureChange:
+      type: object
+      required:
+        - state
+      properties:
+        state:
+          $ref: '#/components/schemas/ClusterFeatureChangeState'
+        next_window:
+          type: string
+          format: date-time
+          description: When the maintenance window next opens. Present for a `pending` change whose window could be resolved.
+      description: A feature flag change that has not finished rolling out.
+    ClusterFeatureChangeState:
+      type: string
+      enum:
+        - pending
+        - applying
+      description: Where a Keycloak feature flag change stands.
     ClusterFeatureInfo:
       type: object
       required:
@@ -23303,6 +24649,12 @@ components:
         preview:
           type: boolean
           description: Whether this feature is currently in preview and may change.
+        experimental:
+          type: boolean
+          description: Whether Keycloak marks this feature experimental. Experimental features may change or be removed between releases.
+        dangerous:
+          type: boolean
+          description: Whether turning this feature on has security implications that need explicit confirmation.
         min_version:
           type: string
           allOf:
@@ -23316,6 +24668,47 @@ components:
           nullable: true
           description: Maximum cluster version this feature is available on.
       description: Metadata about a Keycloak feature flag available for tenant clusters.
+    ClusterFeatureSet:
+      type: object
+      required:
+        - features
+      properties:
+        features:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          description: Enabled feature flags. While a change is pending or applying this is the requested set, which Keycloak runs once the change finishes.
+        change:
+          allOf:
+            - $ref: '#/components/schemas/ClusterFeatureChange'
+          description: The change still rolling out. Absent when nothing is pending.
+      description: The Keycloak feature flags you manage on a cluster. Flags that only Skycloak can set are not listed and are never changed through this API.
+    ClusterFeatureUpdate:
+      type: object
+      required:
+        - features
+        - restarts_keycloak
+      properties:
+        features:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          description: The enabled feature flags after the change.
+        restarts_keycloak:
+          type: boolean
+          description: True when the change restarts Keycloak, including a change from an earlier request that is still pending. False when the request left the set as it was and nothing is pending.
+        change:
+          allOf:
+            - $ref: '#/components/schemas/ClusterFeatureChange'
+          description: Whether the restart is `pending` for the maintenance window or `applying` now. Absent when nothing restarts.
+        impact:
+          type: string
+          description: Customer-facing description of how disruptive the restart is for this cluster's size. Absent when nothing restarts.
+      description: Outcome of replacing a cluster's feature flags.
     ClusterId:
       type: string
       format: uuid
@@ -23401,6 +24794,67 @@ components:
           description: Normalized Keycloak thread name.
           example: executor-thread-1
       description: A Keycloak application log entry.
+    ClusterMtls:
+      type: object
+      required:
+        - mtls_host
+        - host
+        - host_valid
+        - realms
+      properties:
+        mtls_host:
+          type: string
+          description: 'The stored choice: a verified custom domain of the cluster, or an empty string for the default domain.'
+        host:
+          type: string
+          description: The domain the cluster is using for mTLS. It differs from `mtls_host` while the cluster falls back to the default domain, and is empty until the cluster has reported.
+        host_valid:
+          type: boolean
+          description: '`false` when the cluster rejected `mtls_host` and uses the default domain meanwhile.'
+        realms:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClusterMtlsRealm'
+          description: Each realm with its mTLS hostnames, sorted by realm name.
+        custom_domain_record:
+          allOf:
+            - $ref: '#/components/schemas/ClusterMtlsDnsRecord'
+          description: The wildcard record to add when `host` is a custom domain.
+      description: A cluster's mTLS domain choice and the hostnames the cluster reports for it.
+    ClusterMtlsDnsRecord:
+      type: object
+      required:
+        - name
+        - type
+        - value
+      properties:
+        name:
+          type: string
+          description: Record name.
+        type:
+          type: string
+          description: Record type, such as `CNAME`.
+        value:
+          type: string
+          description: Record value.
+      description: The wildcard DNS record to add when the mTLS domain is a custom domain.
+    ClusterMtlsRealm:
+      type: object
+      required:
+        - name
+        - hostnames
+      properties:
+        name:
+          type: string
+          description: Realm name.
+        hostnames:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          description: Hostnames the realm answers on for mTLS, as reported by the cluster.
+      description: One realm's mTLS hostnames.
     ClusterName:
       type: string
       minLength: 1
@@ -23468,6 +24922,13 @@ components:
         dns_name:
           type: string
           description: Private hostname to create in your private DNS zone. Only present while private link is enabled.
+        hostnames:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          description: Hostnames you reach the cluster on through your own proxy or DNS, as bare lowercase hosts. They stay stored while private link is off.
         status:
           $ref: '#/components/schemas/PrivateLinkStatus'
         connections:
@@ -23899,6 +25360,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/KeycloakVersion'
           description: Version of the step in progress. Absent when no step is running. The version the cluster runs is `reached_version`.
+        cancel_requested:
+          type: boolean
+          description: Set once a cancel was accepted while a step is in progress. `status` stays `running` until that step ends, then usually becomes `cancelled`, or `failed` if that step fails. The field stays set on the ended path.
         steps:
           type: array
           items:
@@ -24769,6 +26233,17 @@ components:
           type: integer
           minimum: 1
           description: Maximum requests per minute for this path.
+        scope:
+          allOf:
+            - $ref: '#/components/schemas/EndpointRateLimitScope'
+          description: Whether the limit counts per client IP or across all clients. Defaults to `per_ip` when omitted. The path is matched exactly, ignoring the query string.
+          default: per_ip
+    EndpointRateLimitScope:
+      type: string
+      enum:
+        - per_ip
+        - shared
+      description: How an endpoint limit counts requests.
     EndpointStat:
       type: object
       required:
@@ -25515,6 +26990,14 @@ components:
           description: 'ISO 3166-1 alpha-2 country codes. Overseas territories have their own codes, distinct from their mainland: for example `GP` (Guadeloupe), `MQ` (Martinique) and `RE` (Réunion) are not covered by `FR`, so an allowlist for France and its overseas territories must list them explicitly.'
           x-oapi-codegen-extra-tags:
             validate: dive,iso3166_1_alpha2
+        geo_exception_ips_or_cidrs:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          maxItems: 50
+          description: IPv4 and IPv6 addresses and CIDRs that skip only the country check. Bypasses, the cluster deny list and path rules still apply to them first. At most 50 entries. IPv4 CIDRs must be /16 or narrower and IPv6 CIDRs /48 or narrower. IPv4-mapped IPv6 entries such as `::ffff:192.0.2.1` are rejected; use the IPv4 form. Omit the field to keep the current list; send an empty list to clear it.
     GeoBlockingMode:
       type: string
       enum:
@@ -25554,6 +27037,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/IPPathRule'
+        deny_ips_or_cidrs:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          maxItems: 1000
+          description: IPv4 and IPv6 addresses and CIDRs blocked on every path, before path rules and the geo-blocking check. At most 1000 entries. IPv4 CIDRs must be /8 or narrower and IPv6 CIDRs /32 or narrower, so `0.0.0.0/0` and `::/0` are rejected. IPv4-mapped IPv6 entries such as `::ffff:192.0.2.1` are rejected; use the IPv4 form. The list is enforced only while `enabled` is true. Omit the field to keep the current list; send an empty list to clear it. Send the full list in one call.
     IPPathRule:
       type: object
       required:
@@ -25861,6 +27352,29 @@ components:
         language_selection_mode:
           $ref: '#/components/schemas/LanguageSelectionMode'
       description: Login page internationalization settings.
+    LoginProtectionConfig:
+      type: object
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+        form_rpm:
+          type: integer
+          minimum: 1
+          description: Requests per minute per client IP for each of the sign-in, sign-up and reset form posts. Each form counts on its own and the count is shared by all protected realms. Defaults to 20 when omitted.
+        authorization_rpm:
+          type: integer
+          minimum: 1
+          description: Requests per minute per client IP for the authorization endpoint. Defaults to 120 when omitted.
+        excluded_realms:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          description: Realm names that Login protection does not count.
+      description: 'Per-client-IP limits on the sign-in, sign-up and password reset forms and on the authorization endpoint. Part of Advanced Rate Limiting: it needs the `rate_limiting` plan feature and is enforced only while `rate_limiting.enabled` is true. Off until turned on. Omit the block from a rate limiting update to keep the stored setting.'
     MachineToMachineAnalytics:
       type: object
       required:
@@ -25967,6 +27481,12 @@ components:
           example: sqli
         message:
           type: string
+        matched_variable:
+          type: string
+          description: |-
+            Name of the request variable the rule matched, for example `ARGS:redirect_uri`.
+            Never the matched value. Omitted when the log pipeline did not record a variable name.
+          example: ARGS:redirect_uri
       description: An OWASP CRS rule that matched an incoming request.
     McpSessionsCountResponse:
       type: object
@@ -26178,6 +27698,53 @@ components:
     PaginationHeaders:
       type: object
       description: RFC 8288 pagination headers.
+    PasswordBlacklistFile:
+      type: object
+      required:
+        - name
+        - size
+        - sha256
+        - status
+        - created_at
+        - updated_at
+      properties:
+        name:
+          $ref: '#/components/schemas/PasswordBlacklistFileName'
+        size:
+          type: integer
+          format: int64
+          description: Size of the file in bytes.
+        sha256:
+          type: string
+          x-oapi-codegen-extra-tags:
+            validate: omitnil,max=500
+          description: Hex-encoded SHA-256 of the file content.
+        status:
+          $ref: '#/components/schemas/PasswordBlacklistFileStatus'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      description: 'A password blacklist file kept for a dedicated cluster. Files cannot be changed: new content needs a new name.'
+    PasswordBlacklistFileName:
+      type: string
+      minLength: 1
+      maxLength: 255
+      pattern: ^([A-Za-z0-9_][A-Za-z0-9._-]*|\.[A-Za-z0-9_-][A-Za-z0-9._-]*|\.\.[A-Za-z0-9._-]+)$
+      description: 'Name of a password blacklist file: letters, digits, dot, dash and underscore, up to 255 characters. It is the name a realm password policy refers to, as in `passwordBlacklist(<name>)`.'
+    PasswordBlacklistFileStatus:
+      type: string
+      enum:
+        - waiting_for_restart
+        - delivering
+        - ready
+        - failed
+    PerIpRpmLimit:
+      type: integer
+      minimum: 60
+      description: Per-source-IP requests-per-minute ceiling of at least 60.
     PerformanceMetrics:
       type: object
       required:
@@ -26315,7 +27882,7 @@ components:
           type: string
           maxLength: 2048
           format: uri
-          description: URL to the logo displayed on the login button.
+          description: 'Custom icon for the login button, as an absolute http(s) URL. Providers created from a template or recipe return the bundled icon''s path instead, such as `/images/microsoft.svg`, which is accepted back unchanged.'
         button_text:
           type: string
           maxLength: 100
@@ -26431,13 +27998,27 @@ components:
           minimum: 1
           description: Global requests-per-minute ceiling across all clients.
         per_ip_rpm:
-          type: integer
-          minimum: 1
-          description: Per-source-IP requests-per-minute ceiling.
+          anyOf:
+            - type: number
+              enum:
+                - 0
+            - $ref: '#/components/schemas/PerIpRpmLimit'
+          description: Per-source-IP requests-per-minute ceiling. Must be 0 (disabled) or at least 60.
+          x-go-type: int
         endpoint_limits:
           type: array
           items:
             $ref: '#/components/schemas/EndpointRateLimit'
+        trusted_ips_or_cidrs:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          maxItems: 20
+          description: 'IPv4 and IPv6 addresses and CIDRs whose requests skip every rate limit, including the cluster-wide ceiling. Part of Advanced Rate Limiting: it needs the `rate_limiting` plan feature to be set. At most 20 entries. IPv4 CIDRs must be /16 or narrower and IPv6 CIDRs /32 or narrower. A bare address is a single host, and the same host or range may not appear twice. IPv4-mapped IPv6 entries such as `::ffff:192.0.2.1` are rejected; use the IPv4 form. Trusted addresses skip rate limits only; IP access control and geo-blocking still apply. Omit the field to keep the current list; send an empty list to clear it. Send the full list in one call.'
+        login_protection:
+          $ref: '#/components/schemas/LoginProtectionConfig'
     Realm:
       type: object
       required:
@@ -26895,6 +28476,22 @@ components:
       pattern: ^[A-Za-z0-9._@-]+$
       description: Realm username. Allows letters, digits, dots, hyphens, underscores, and `@`.
       example: john.doe
+    RecipeSettingChange:
+      type: object
+      required:
+        - key
+        - label
+        - previous
+        - proposed
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        previous:
+          description: Current value in the realm.
+        proposed:
+          description: Value to restore.
     RegistrationAnalytics:
       type: object
       required:
@@ -26918,6 +28515,27 @@ components:
           items:
             $ref: '#/components/schemas/EventTimeSeriesPoint'
       description: User registration analytics.
+    ReplaceClusterFeaturesRequest:
+      type: object
+      required:
+        - features
+      properties:
+        features:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          description: The complete set of enabled feature flags. Flags missing from the list are turned off. Flags that only Skycloak can set and that are already on the cluster are ignored; other flags outside the list from `GET /cluster-features` are refused.
+        apply_now:
+          type: boolean
+          description: Restart Keycloak at once instead of waiting for the cluster's maintenance window. Has no effect on a cluster without a maintenance window, which always applies at once. Defaults to `false`.
+          default: false
+      description: Replaces the cluster's whole set of enabled feature flags.
+      example:
+        features:
+          - token-exchange
+        apply_now: false
     ResponseTimeMetrics:
       type: object
       required:
@@ -26941,6 +28559,57 @@ components:
             $ref: '#/components/schemas/EndpointStat'
           description: Per-endpoint breakdown for the top auth endpoints by request volume.
       description: Response time statistics for authentication endpoints.
+    RevertRecipeConflict:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - code
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri
+        code:
+          type: string
+          description: revert_would_overwrite lists settings to review. For cluster_updating, wait for Retry-After and retry without changing force.
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecipeSettingChange'
+        using_defaults:
+          type: boolean
+    RevertRecipeRequest:
+      type: object
+      properties:
+        force:
+          type: boolean
+          description: Defaults to false. Set true only after reviewing the changes returned by a 409. This overwrites manual edits or restores defaults when saved settings are unavailable.
+    RevertRecipeResult:
+      type: object
+      required:
+        - changes
+        - using_defaults
+        - branding_reapplied
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecipeSettingChange'
+        using_defaults:
+          type: boolean
+        branding_reapplied:
+          type: boolean
     S3AuthType:
       type: string
       enum:
@@ -27075,6 +28744,14 @@ components:
           $ref: '#/components/schemas/SIEMHealthStatus'
         failure_count:
           type: integer
+        lag_seconds:
+          type: integer
+          format: int64
+          description: Seconds the destination is behind while events are waiting to be sent; zero when caught up.
+        oldest_undelivered_at:
+          type: string
+          format: date-time
+          description: Time of the last delivered event, the point delivery has reached; the oldest undelivered event follows it. Absent when caught up.
         last_error:
           type: string
           x-oapi-codegen-extra-tags:
@@ -27209,6 +28886,7 @@ components:
         - healthy
         - degraded
         - failed
+        - catching_up
     SIEMS3Config:
       type: object
       required:
@@ -27420,13 +29098,25 @@ components:
           description: Client IP address.
         uri:
           type: string
-          description: Request path and query string.
+          description: Request path. The query string is not stored.
         method:
           type: string
-          description: HTTP method.
+          description: HTTP method. Empty for WAF `detect` events, whose log lines do not carry it.
           example: POST
         message:
           type: string
+        rule_id:
+          type: string
+          description: |-
+            OWASP CRS ID of the primary rule that matched (see `matched_rules` for every rule).
+            Present for `waf` events only.
+          example: '930130'
+        matched_variable:
+          type: string
+          description: |-
+            Name of the request variable the primary rule matched, for example `ARGS:redirect_uri`.
+            Never the matched value. Omitted when the log pipeline did not record a variable name.
+          example: ARGS:redirect_uri
         attack_type:
           type: string
           nullable: true
@@ -27448,6 +29138,49 @@ components:
           nullable: true
           description: ISO 3166-1 alpha-2 country code resolved from the client IP.
           example: US
+        client_id:
+          type: string
+          description: OAuth client id of the request, when it carried one. Never a client secret.
+          example: account-console
+        user_agent:
+          type: string
+          description: User-Agent header of the request.
+        referer:
+          type: string
+          description: 'Referer of the request without its query string or fragment: scheme, host and path.'
+          example: https://app.example.com/login
+        origin:
+          type: string
+          description: Origin of the request reduced to scheme and host.
+          example: https://app.example.com
+        forwarded_for:
+          type: string
+          description: X-Forwarded-For chain of IP addresses as the gateway received it.
+          example: 203.0.113.7, 10.0.0.1
+        has_auth_session_id:
+          type: boolean
+          description: Whether the request carried an `AUTH_SESSION_ID` cookie. The cookie value is never stored.
+        has_keycloak_session:
+          type: boolean
+          description: Whether the request carried a `KEYCLOAK_SESSION` cookie. The cookie value is never stored.
+        has_keycloak_identity:
+          type: boolean
+          description: Whether the request carried a `KEYCLOAK_IDENTITY` cookie. The cookie value is never stored.
+        has_kc_restart:
+          type: boolean
+          description: Whether the request carried a `KC_RESTART` cookie. The cookie value is never stored.
+        keycloak_status:
+          type: integer
+          description: HTTP status Keycloak answered with. Omitted when the request did not reach Keycloak, for example when the gateway blocked it.
+          example: 200
+        asn:
+          type: integer
+          description: Autonomous system number of the client IP, from the GeoLite2 ASN database. Omitted when the address is not in the database.
+          example: 64500
+        asn_org:
+          type: string
+          description: Network owner of the autonomous system of the client IP. Omitted when unknown.
+          example: Example Networks
         matched_rules:
           type: array
           items:
@@ -28124,6 +29857,15 @@ components:
       description: Patch request for updating a client role. At least one field should be provided.
       example:
         description: Read and export invoices
+    UpdateClusterMtlsRequest:
+      type: object
+      required:
+        - mtls_host
+      properties:
+        mtls_host:
+          type: string
+          description: A verified custom domain of the cluster, or an empty string to use the default domain. The value is trimmed and lowercased.
+      description: Selects the domain a cluster serves mTLS on.
     UpdateClusterPrivateLinkRequest:
       type: object
       required:
@@ -28139,6 +29881,13 @@ components:
             x-oapi-codegen-extra-tags:
               validate: omitnil,max=500
           description: Azure subscription IDs (GUIDs, at most 20) allowed to connect. Replaces the stored list; an empty list clears it. When omitted the stored list is kept. At least one is required to enable.
+        hostnames:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          description: 'Hostnames (at most 5) you reach the cluster on, as bare hosts with no scheme, port, path, query or credentials. A host must be a DNS name with at least two labels: IP addresses, localhost and Skycloak domains are refused, and so is a host another workspace already uses. Values are lowercased, trimmed and deduplicated. Replaces the stored list; an empty list clears it. When omitted the stored list is kept.'
       description: Turns a cluster's Azure private link on or off and sets its subscription IDs.
     UpdateClusterRequest:
       type: object
@@ -28773,6 +30522,23 @@ components:
           description: Active rule categories. Required when `preset` is `custom`.
         exclusions:
           $ref: '#/components/schemas/WAFExclusions'
+    WAFExclusionTarget:
+      type: string
+      enum:
+        - ARGS
+        - ARGS_GET
+        - ARGS_POST
+        - REQUEST_COOKIES
+        - REQUEST_COOKIES_NAMES
+        - REQUEST_HEADERS
+      description: 'The part of a request a per-target exclusion applies to. ARGS: query and request body parameters. ARGS_GET: query parameters. ARGS_POST: request body parameters. REQUEST_COOKIES: cookie values. REQUEST_COOKIES_NAMES: cookie names. REQUEST_HEADERS: request headers.'
+      x-enumDescriptions:
+        ARGS: Query and request body parameters.
+        ARGS_GET: Query parameters.
+        ARGS_POST: Request body parameters.
+        REQUEST_COOKIES: Cookie values.
+        REQUEST_COOKIES_NAMES: Cookie names.
+        REQUEST_HEADERS: Request headers.
     WAFExclusions:
       type: object
       properties:
@@ -28783,10 +30549,25 @@ components:
             x-oapi-codegen-extra-tags:
               validate: omitnil,max=500
           description: URL paths exempt from WAF inspection.
+        path_match_type:
+          allOf:
+            - $ref: '#/components/schemas/WAFPathMatchType'
+          description: How `paths` are matched. Defaults to `prefix`. Omit the field to keep the current value.
         rules:
           type: array
           items:
             $ref: '#/components/schemas/WAFRuleExclusion'
+        targets:
+          type: array
+          items:
+            $ref: '#/components/schemas/WAFTargetExclusion'
+          description: Exclusions that remove rule IDs from one named parameter, cookie or header only. Omit the field to keep the current list; send an empty list to clear it.
+    WAFPathMatchType:
+      type: string
+      enum:
+        - prefix
+        - pattern
+      description: How exclusion paths are matched against the request path.
     WAFPreset:
       type: string
       enum:
@@ -28813,6 +30594,45 @@ components:
             x-oapi-codegen-extra-tags:
               validate: omitnil,max=500
           description: Restrict this exclusion to specific URL paths. Applies globally when omitted.
+        match_type:
+          allOf:
+            - $ref: '#/components/schemas/WAFPathMatchType'
+          description: How `paths` are matched. Defaults to `prefix`.
+    WAFTargetExclusion:
+      type: object
+      required:
+        - rule_ids
+        - target
+        - name
+      properties:
+        rule_ids:
+          type: array
+          items:
+            type: string
+            pattern: ^[0-9]+$
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          minItems: 1
+          description: Single OWASP CRS rule identifiers (digits only, no ranges) to remove from the named target.
+        target:
+          allOf:
+            - $ref: '#/components/schemas/WAFExclusionTarget'
+          description: The part of the request the rules stop inspecting.
+        name:
+          type: string
+          minLength: 1
+          description: Literal name of the parameter, cookie or header. It is not a pattern.
+        paths:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          description: Restrict this exclusion to specific URL paths. Applies to every path when omitted.
+        match_type:
+          allOf:
+            - $ref: '#/components/schemas/WAFPathMatchType'
+          description: How `paths` are matched. Defaults to `prefix`.
     WebhookAuthorizationHeader:
       type: string
       maxLength: 2048

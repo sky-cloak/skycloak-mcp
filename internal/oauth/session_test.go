@@ -1,8 +1,10 @@
 package oauth
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -115,8 +117,8 @@ func TestSessionPassesTheRequestedWorkspace(t *testing.T) {
 	}
 }
 
-// The key lasts an hour; minting one per MCP request would rotate the caller's
-// key on every tool call.
+// The key lasts an hour; exchanging on every MCP request would create a key per
+// tool call.
 func TestSessionIsCachedPerSubjectAndWorkspace(t *testing.T) {
 	dash := newFakeDashboard(t)
 	ex := NewExchanger(dash.srv.URL, dash.srv.Client())
@@ -306,9 +308,8 @@ func assertNoSecret(t *testing.T, err error, secrets ...string) {
 }
 
 // Naming your only workspace explicitly is the same session as not naming it.
-// The dashboard rotates one key per (user, workspace) in place, so treating the
-// two spellings as separate sessions would have each mint invalidate the
-// other's key, and both would keep serving a dead one.
+// Treating the two spellings as separate sessions would exchange twice and hold
+// two keys for one session.
 func TestNamingTheResolvedWorkspaceHitsTheSameSession(t *testing.T) {
 	dash := newFakeDashboard(t)
 	dash.keyFor = func(n int) map[string]any {
@@ -338,9 +339,8 @@ func TestNamingTheResolvedWorkspaceHitsTheSameSession(t *testing.T) {
 	}
 }
 
-// An MCP client opens with several requests at once. The dashboard keeps one
-// live key per (user, workspace) and rotates it in place, so two concurrent
-// mints would leave one of the two requests holding a replaced key.
+// An MCP client opens with several requests at once, which must create one key
+// and not one each.
 func TestConcurrentFirstRequestsMintOneKey(t *testing.T) {
 	dash := newFakeDashboard(t)
 	dash.keyFor = func(n int) map[string]any {
@@ -447,5 +447,84 @@ func TestSessionDoesNotCacheFailures(t *testing.T) {
 
 	if _, err := ex.Session(t.Context(), "tok", "user-1", ""); err != nil {
 		t.Fatalf("second attempt after the dashboard recovered: %v", err)
+	}
+}
+
+func TestSessionReadsTheWorkspaceNameAndPickReason(t *testing.T) {
+	dash := newFakeDashboard(t)
+	dash.keyFor = func(int) map[string]any {
+		return map[string]any{
+			"api_key":        "sk_sc_minted",
+			"workspace_id":   "ws-1",
+			"workspace_name": "Acme",
+			"pick_reason":    "owned",
+			"expires_at":     time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+			"scopes":         []string{"clusters:read"},
+		}
+	}
+	s, err := NewExchanger(dash.srv.URL, dash.srv.Client()).Session(t.Context(), "tok", "user-1", "")
+	if err != nil {
+		t.Fatalf("Session: %v", err)
+	}
+	if s.WorkspaceName != "Acme" || s.PickReason != "owned" {
+		t.Fatalf("name %q reason %q, want Acme and owned", s.WorkspaceName, s.PickReason)
+	}
+
+	// An older dashboard sends neither field.
+	old := newFakeDashboard(t)
+	s, err = NewExchanger(old.srv.URL, old.srv.Client()).Session(t.Context(), "tok", "user-1", "")
+	if err != nil {
+		t.Fatalf("Session: %v", err)
+	}
+	if s.WorkspaceName != "" || s.PickReason != "" {
+		t.Fatalf("name %q reason %q, want both empty", s.WorkspaceName, s.PickReason)
+	}
+}
+
+// grantToken is a JWT-shaped token of one grant; n makes each one distinct.
+func grantToken(grantID string, n int) string {
+	enc := base64.RawURLEncoding.EncodeToString
+	payload := fmt.Sprintf(`{"sub":"user-1","iat":%d}`, n)
+	if grantID != "" {
+		payload = fmt.Sprintf(`{"sub":"user-1","grant_id":%q,"iat":%d}`, grantID, n)
+	}
+	return enc([]byte(`{"alg":"RS256"}`)) + "." + enc([]byte(payload)) + ".sig"
+}
+
+func TestSessionsAreKeptPerGrant(t *testing.T) {
+	dash := newFakeDashboard(t)
+	dash.keyFor = func(n int) map[string]any {
+		return map[string]any{
+			"api_key": fmt.Sprintf("sk_sc_minted_%d", n), "workspace_id": "11111111-1111-1111-1111-111111111111",
+			"expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339), "scopes": []string{"clusters:read"},
+		}
+	}
+	ex := NewExchanger(dash.srv.URL, dash.srv.Client())
+
+	old, _ := ex.SessionFor(t.Context(), grantToken("grant-1", 1), "user-1", "", "org-1")
+	refreshed, _ := ex.SessionFor(t.Context(), grantToken("grant-1", 2), "user-1", "", "org-1")
+	if refreshed != old {
+		t.Fatal("a refreshed token of the same grant got another key")
+	}
+	// A reconnect is a new grant: it must not be served the old grant's key.
+	fresh, _ := ex.SessionFor(t.Context(), grantToken("grant-2", 1), "user-1", "", "org-1")
+	if fresh.APIKey == old.APIKey {
+		t.Fatalf("the new grant reused %q", old.APIKey)
+	}
+	if calls, _, _ := dash.snapshot(); calls != 2 {
+		t.Fatalf("exchanges = %d, want 2", calls)
+	}
+}
+
+func TestRefreshedTokensWithoutAGrantShareOneSession(t *testing.T) {
+	dash := newFakeDashboard(t)
+	ex := NewExchanger(dash.srv.URL, dash.srv.Client())
+	a, _ := ex.SessionFor(t.Context(), grantToken("", 1), "user-1", "", "org-1")
+	b, _ := ex.SessionFor(t.Context(), grantToken("", 2), "user-1", "", "org-1")
+	if a == nil || a != b {
+		t.Fatal("a refreshed token got another session")
+	}
+	if calls, _, _ := dash.snapshot(); calls != 1 {
+		t.Fatalf("exchanges = %d, want 1", calls)
 	}
 }

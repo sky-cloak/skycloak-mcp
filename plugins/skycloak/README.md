@@ -1,8 +1,6 @@
 # Skycloak
 
-Skycloak is an identity-as-a-service provider. Its main managed option today is managed Keycloak: you get
-production Keycloak clusters, realms, applications and enterprise single sign-on without running the
-infrastructure yourself.
+Manage Skycloak from any MCP client: Keycloak clusters, realms, apps, SSO, users, domains, audit events.
 
 This plugin connects your agent to the hosted Skycloak MCP server at `https://mcp.skycloak.io`, so you can run
 your Skycloak workspace from a conversation. The same folder is the plugin bundle for Antigravity
@@ -52,6 +50,9 @@ installer receives only this folder. A test in the repository fails if the two s
    ```bash
    agy plugin install ./plugins/skycloak          # Antigravity
    claude plugin validate ./plugins/skycloak      # Claude, before submitting
+
+   /plugin marketplace add sky-cloak/skycloak-mcp   # Claude Code
+   /plugin install skycloak@skycloak-mcp
    ```
 
 2. Sign in when your browser opens. Authentication is OAuth 2.1 against the Skycloak login realm, so there is no
@@ -67,7 +68,8 @@ signs in, but has no workspace to act on.
 
 The server URL accepts two optional query parameters. Append `?readonly=true` to force a read-only tool surface,
 and `?workspace=<workspace-id>` to pin the session to one workspace when your account can reach several. The
-default URL in this plugin uses neither.
+default URL in this plugin uses neither. If you picked a workspace when signing in, `?workspace=` cannot switch
+away from it: sign in again to switch.
 
 ## What data it sends
 
@@ -82,15 +84,16 @@ authentication and its tool surface are documented at [skycloak.io/docs/mcp](htt
 ## Directory updates
 
 The Claude and Antigravity listings track `main` and rescan the commits on it, so every release has to leave a
-new `version` on main for the directories to pick the change up. Four manifests carry that version:
+new `version` on main for the directories to pick the change up. Five manifests carry that version:
 
 - [`.claude-plugin/plugin.json`](./.claude-plugin/plugin.json)
 - [`.antigravity-plugin/plugin.json`](./.antigravity-plugin/plugin.json)
 - the [`plugin.json`](../../plugin.json) at the repository root, for Copilot and Agent Plugins
 - the [`.grok-plugin/plugin.json`](../../.grok-plugin/plugin.json) at the repository root, for Grok
+- the [`gemini-extension.json`](../../gemini-extension.json) at the repository root, for Gemini CLI
 
 CI does the bump. When a `v*` tag is pushed, the `sync-plugin-manifests` job in
-[`release.yml`](../../.github/workflows/release.yml) sets all four `version` fields to the tag without its
+[`release.yml`](../../.github/workflows/release.yml) sets all five `version` fields to the tag without its
 leading `v` and commits the result to main. So releasing is enough, and a pull request that changes the plugin,
 a manifest or a skill does not need to touch a version field.
 

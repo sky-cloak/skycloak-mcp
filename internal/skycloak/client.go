@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -113,6 +115,16 @@ type Problem struct {
 	Status int    `json:"status,omitempty"`
 	Detail string `json:"detail,omitempty"`
 	Code   string `json:"code,omitempty"`
+	// Errors lists the per-field problems of a 422 response, each with the
+	// offending value when the API names it.
+	Errors []FieldProblem `json:"errors,omitempty"`
+}
+
+// FieldProblem is one entry of a validation error response.
+type FieldProblem struct {
+	Field  string `json:"field,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	Value  any    `json:"value,omitempty"`
 }
 
 // APIError wraps a non-2xx response.
@@ -122,6 +134,70 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
+	msg := e.message()
+	for _, f := range e.Problem.Errors {
+		msg += fmt.Sprintf("; %s", f.String())
+	}
+	return msg
+}
+
+// maxEchoedValue caps how much of an offending value is echoed back.
+const maxEchoedValue = 100
+
+// secretFieldHints are field name fragments whose values are hidden by default.
+var secretFieldHints = []string{"secret", "token", "credential", "key", "pass"}
+
+// Only exempt exact field names known to hold non-sensitive values.
+var secretFieldExemptions = []string{"keycloak_version"}
+
+// String renders the field, its offending value and the reason. Only short
+// scalar values are echoed, and never for secret-like fields.
+func (f FieldProblem) String() string {
+	s := f.Field
+	if v, ok := f.echoValue(); ok && v != "" {
+		if s != "" {
+			s += " "
+		}
+		s += v
+	}
+	if s == "" {
+		return f.Detail
+	}
+	if f.Detail != "" {
+		s += ": " + f.Detail
+	}
+	return s
+}
+
+func (f FieldProblem) echoValue() (string, bool) {
+	if f.Value == nil {
+		return "", false
+	}
+	name := strings.ToLower(f.Field)
+	leaf := name[strings.LastIndexByte(name, '.')+1:]
+	if !slices.Contains(secretFieldExemptions, leaf) {
+		for _, h := range secretFieldHints {
+			if strings.Contains(name, h) {
+				return "", false
+			}
+		}
+	}
+	var v string
+	switch x := f.Value.(type) {
+	case string:
+		v = x
+	case float64, bool:
+		v = fmt.Sprintf("%v", x)
+	default:
+		return "", false
+	}
+	if r := []rune(v); len(r) > maxEchoedValue {
+		v = string(r[:maxEchoedValue]) + "..."
+	}
+	return v, true
+}
+
+func (e *APIError) message() string {
 	if e.Problem.Detail != "" {
 		return fmt.Sprintf("skycloak api %d %s: %s", e.StatusCode, e.Problem.Title, e.Problem.Detail)
 	}
@@ -635,7 +711,19 @@ func (c *Client) GetLogs(ctx context.Context, clusterID string, q LogQuery) ([]L
 // SecurityLogQuery filters a security log query.
 type SecurityLogQuery struct {
 	Limit  int
+	Offset int
 	Search string
+
+	// StartTime and EndTime are RFC3339. The API defaults to the last hour when
+	// StartTime is empty.
+	StartTime string
+	EndTime   string
+}
+
+// MatchedSecurityRule identifies a WAF rule and the request variable it matched.
+type MatchedSecurityRule struct {
+	RuleID          string `json:"rule_id"`
+	MatchedVariable string `json:"matched_variable,omitempty"`
 }
 
 // SecurityLogEntry is one WAF/security log line.
@@ -649,6 +737,24 @@ type SecurityLogEntry struct {
 	Method    string `json:"method,omitempty"`
 	URI       string `json:"uri,omitempty"`
 	Message   string `json:"message,omitempty"`
+
+	MatchedRules []MatchedSecurityRule `json:"matched_rules"`
+
+	// Request context. A flag or number that is nil was not recorded for the
+	// entry, which is different from false or zero. Cookie values and client
+	// secrets are never part of an entry.
+	ClientID            string `json:"client_id,omitempty"`
+	UserAgent           string `json:"user_agent,omitempty"`
+	Referer             string `json:"referer,omitempty"`
+	Origin              string `json:"origin,omitempty"`
+	ForwardedFor        string `json:"forwarded_for,omitempty"`
+	HasAuthSessionID    *bool  `json:"has_auth_session_id,omitempty"`
+	HasKeycloakSession  *bool  `json:"has_keycloak_session,omitempty"`
+	HasKeycloakIdentity *bool  `json:"has_keycloak_identity,omitempty"`
+	HasKCRestart        *bool  `json:"has_kc_restart,omitempty"`
+	KeycloakStatus      *int   `json:"keycloak_status,omitempty"`
+	ASN                 *int   `json:"asn,omitempty"`
+	ASNOrg              string `json:"asn_org,omitempty"`
 }
 
 // GetSecurityLogs returns a page of cluster security (WAF) logs.
@@ -661,6 +767,23 @@ func (c *Client) GetSecurityLogs(ctx context.Context, clusterID string, q Securi
 	if q.Search != "" {
 		params.Search = &q.Search
 	}
+	if q.Offset < 0 {
+		return nil, fmt.Errorf("offset must not be negative, got %d", q.Offset)
+	}
+	if q.Offset > 0 {
+		o := apiclient.PageOffset(q.Offset)
+		params.Offset = &o
+	}
+	if t, ok, err := parseEventTime("start_time", q.StartTime); err != nil {
+		return nil, err
+	} else if ok {
+		params.StartTime = &t
+	}
+	if t, ok, err := parseEventTime("end_time", q.EndTime); err != nil {
+		return nil, err
+	} else if ok {
+		params.EndTime = &t
+	}
 	resp, err := c.gen.ListClusterSecurityLogsWithResponse(ctx, cid(clusterID), params)
 	if err != nil {
 		return nil, err
@@ -670,10 +793,22 @@ func (c *Client) GetSecurityLogs(ctx context.Context, clusterID string, q Securi
 	}
 	out := make([]SecurityLogEntry, 0, len(*resp.JSON200))
 	for _, s := range *resp.JSON200 {
+		rules := make([]MatchedSecurityRule, 0, len(s.MatchedRules))
+		for _, rule := range s.MatchedRules {
+			rules = append(rules, MatchedSecurityRule{
+				RuleID: rule.RuleId, MatchedVariable: strDeref(rule.MatchedVariable),
+			})
+		}
 		out = append(out, SecurityLogEntry{
-			Timestamp: s.Timestamp.Format(time.RFC3339), Type: string(s.Type), Action: string(s.Action),
+			MatchedRules: rules,
+			Timestamp:    s.Timestamp.Format(time.RFC3339), Type: string(s.Type), Action: string(s.Action),
 			SourceIP: s.SourceIp, Country: nstr(s.Country), Severity: nstr(s.Severity),
 			Method: s.Method, URI: s.Uri, Message: s.Message,
+			ClientID: strDeref(s.ClientId), UserAgent: strDeref(s.UserAgent), Referer: strDeref(s.Referer),
+			Origin: strDeref(s.Origin), ForwardedFor: strDeref(s.ForwardedFor),
+			HasAuthSessionID: s.HasAuthSessionId, HasKeycloakSession: s.HasKeycloakSession,
+			HasKeycloakIdentity: s.HasKeycloakIdentity, HasKCRestart: s.HasKcRestart,
+			KeycloakStatus: s.KeycloakStatus, ASN: s.Asn, ASNOrg: strDeref(s.AsnOrg),
 		})
 	}
 	return out, nil
@@ -1321,14 +1456,21 @@ type ClusterExtension struct {
 	AvailableVersion string `json:"available_version,omitempty"`
 	Status           string `json:"status"`
 	UpgradeAvailable bool   `json:"upgrade_available"`
+	Error            string `json:"error,omitempty"`
 }
 
+// clusterExtensionFromAPI also maps the install and upgrade results; the API
+// sets the error line only on a failed list row, so it stays empty there.
 func clusterExtensionFromAPI(e *apiclient.ClusterExtension) ClusterExtension {
-	return ClusterExtension{
+	out := ClusterExtension{
 		ExtensionID: uuidString(e.ExtensionId), ExtensionName: e.ExtensionName, Source: string(e.ExtensionSource),
 		InstalledVersion: e.InstalledVersion, AvailableVersion: nstrN(e.AvailableVersion),
 		Status: string(e.Status), UpgradeAvailable: e.UpgradeAvailable,
 	}
+	if e.Error != nil {
+		out.Error = *e.Error
+	}
+	return out
 }
 
 // ListClusterExtensions returns the extensions installed on a cluster.
@@ -1907,10 +2049,89 @@ func (c *Client) ListClusterTypes(ctx context.Context) ([]ClusterTypeInfo, error
 
 // ClusterFeatureInfo is an available Keycloak feature flag.
 type ClusterFeatureInfo struct {
-	Name        string `json:"name"`
-	DisplayName string `json:"display_name"`
-	Description string `json:"description,omitempty"`
-	Preview     bool   `json:"preview"`
+	Name         string `json:"name"`
+	DisplayName  string `json:"display_name"`
+	Description  string `json:"description,omitempty"`
+	Preview      bool   `json:"preview"`
+	Experimental bool   `json:"experimental"`
+	Dangerous    bool   `json:"dangerous"`
+	MinVersion   string `json:"min_version,omitempty"`
+}
+
+// FeatureChange is a feature flag change that has not finished rolling out.
+// State is pending (waiting for the maintenance window) or applying (Keycloak is
+// restarting).
+type FeatureChange struct {
+	State      string `json:"state"`
+	NextWindow string `json:"next_window,omitempty"`
+}
+
+func featureChangeFromAPI(c *apiclient.ClusterFeatureChange) *FeatureChange {
+	if c == nil {
+		return nil
+	}
+	out := &FeatureChange{State: string(c.State)}
+	if c.NextWindow != nil {
+		out.NextWindow = c.NextWindow.Format(time.RFC3339)
+	}
+	return out
+}
+
+// ClusterFeatures is the set of feature flags enabled on one cluster and any
+// change still rolling out.
+type ClusterFeatures struct {
+	Features []string       `json:"features"`
+	Change   *FeatureChange `json:"change,omitempty"`
+}
+
+// ClusterFeaturesUpdate is the outcome of replacing a cluster's feature flags.
+type ClusterFeaturesUpdate struct {
+	Features         []string       `json:"features"`
+	RestartsKeycloak bool           `json:"restarts_keycloak"`
+	Change           *FeatureChange `json:"change,omitempty"`
+	Impact           string         `json:"impact,omitempty"`
+}
+
+// GetClusterFeatures returns the feature flags enabled on one cluster.
+func (c *Client) GetClusterFeatures(ctx context.Context, clusterID string) (*ClusterFeatures, error) {
+	resp, err := c.gen.GetClusterFeaturesWithResponse(ctx, cid(clusterID), nil)
+	if err != nil {
+		return nil, err
+	}
+	if resp.JSON200 == nil {
+		return nil, statusError(resp.HTTPResponse, resp.Body)
+	}
+	return &ClusterFeatures{Features: nonNilStrings(resp.JSON200.Features), Change: featureChangeFromAPI(resp.JSON200.Change)}, nil
+}
+
+// SetClusterFeatures replaces the feature flags enabled on one cluster. With
+// applyNow Keycloak restarts at once instead of waiting for the maintenance window.
+func (c *Client) SetClusterFeatures(ctx context.Context, clusterID string, features []string, applyNow bool) (*ClusterFeaturesUpdate, error) {
+	body := apiclient.ReplaceClusterFeaturesJSONRequestBody{Features: nonNilStrings(features)}
+	if applyNow {
+		body.ApplyNow = &applyNow
+	}
+	resp, err := c.gen.ReplaceClusterFeaturesWithResponse(ctx, cid(clusterID), nil, body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.JSON200 == nil {
+		return nil, statusError(resp.HTTPResponse, resp.Body)
+	}
+	u := resp.JSON200
+	out := &ClusterFeaturesUpdate{Features: nonNilStrings(u.Features), RestartsKeycloak: u.RestartsKeycloak, Change: featureChangeFromAPI(u.Change)}
+	if u.Impact != nil {
+		out.Impact = *u.Impact
+	}
+	return out, nil
+}
+
+// nonNilStrings returns s, or an empty slice for nil so it encodes as [].
+func nonNilStrings(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }
 
 // ListClusterFeatures returns the available Keycloak feature flags.
@@ -1924,7 +2145,9 @@ func (c *Client) ListClusterFeatures(ctx context.Context) ([]ClusterFeatureInfo,
 	}
 	out := make([]ClusterFeatureInfo, 0, len(*resp.JSON200))
 	for _, f := range *resp.JSON200 {
-		out = append(out, ClusterFeatureInfo{Name: f.Name, DisplayName: f.DisplayName, Description: nstrN(f.Description), Preview: f.Preview})
+		out = append(out, ClusterFeatureInfo{Name: f.Name, DisplayName: f.DisplayName, Description: nstrN(f.Description), Preview: f.Preview,
+			Experimental: f.Experimental != nil && *f.Experimental, Dangerous: f.Dangerous != nil && *f.Dangerous,
+			MinVersion: nstrN(f.MinVersion)})
 	}
 	return out, nil
 }

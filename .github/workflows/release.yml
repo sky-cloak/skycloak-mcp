@@ -17,7 +17,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version-file: go.mod
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
@@ -92,8 +92,10 @@ jobs:
           VERSION="${GITHUB_REF#refs/tags/v}"
           for f in plugins/skycloak/.claude-plugin/plugin.json \
                    plugins/skycloak/.antigravity-plugin/plugin.json \
+                   .claude-plugin/marketplace.json \
                    plugin.json \
-                   .grok-plugin/plugin.json; do
+                   .grok-plugin/plugin.json \
+                   gemini-extension.json; do
             jq --arg v "$VERSION" '.version = $v' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
           done
           if git diff --quiet; then

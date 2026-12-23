@@ -106,3 +106,73 @@ func TestCallWithoutAPIKeyExplainsHowToSupplyOne(t *testing.T) {
 		t.Error("an uncredentialed call reached the API; it must fail locally")
 	}
 }
+
+func TestFieldProblemEchoIsBoundedAndSkipsSecrets(t *testing.T) {
+	long := strings.Repeat("a", 500)
+	for _, tc := range []struct {
+		name string
+		f    FieldProblem
+		want string
+		not  string
+	}{
+		{"short value", FieldProblem{Field: "deny", Value: "192.0.2.1", Detail: "bad"}, "deny 192.0.2.1: bad", ""},
+		{"long value capped", FieldProblem{Field: "deny", Value: long}, "...", long},
+		{"secret field", FieldProblem{Field: "client_secret", Value: "hunter2", Detail: "bad"}, "client_secret: bad", "hunter2"},
+		{"password field", FieldProblem{Field: "password", Value: "hunter2"}, "password", "hunter2"},
+		{"object value", FieldProblem{Field: "body", Value: map[string]any{"a": "b"}, Detail: "bad"}, "body: bad", "map"},
+	} {
+		got := tc.f.String()
+		if !strings.Contains(got, tc.want) || (tc.not != "" && strings.Contains(got, tc.not)) {
+			t.Errorf("%s: got %q", tc.name, got)
+		}
+	}
+}
+
+func TestFieldProblemStringMissingParts(t *testing.T) {
+	for _, tc := range []struct {
+		f    FieldProblem
+		want string
+	}{
+		{FieldProblem{Value: "bad"}, "bad"},
+		{FieldProblem{Detail: "invalid address"}, "invalid address"},
+		{FieldProblem{Value: "bad", Detail: "invalid address"}, "bad: invalid address"},
+		{FieldProblem{Field: "address", Value: "", Detail: "required"}, "address: required"},
+		{FieldProblem{}, ""},
+	} {
+		if got := tc.f.String(); got != tc.want {
+			t.Errorf("String() = %q, want %q", got, tc.want)
+		}
+	}
+}
+
+func TestFieldProblemSecretHints(t *testing.T) {
+	for _, field := range []string{
+		"apiKey", "apikey", "privateKey", "key_id", "api_key", "password", "client_secret",
+		"accessToken", "userCredentials", "keycloak_version_extra", "other_keycloak_version", "apiKey.value",
+	} {
+		f := FieldProblem{Field: field, Value: "example", Detail: "invalid"}
+		if f.String() != field+": invalid" {
+			t.Errorf("expected only field and detail for %s", field)
+		}
+	}
+	for _, field := range []string{"keycloak_version", "realms[0].keycloak_version", "realms[0].KEYCLOAK_VERSION"} {
+		f := FieldProblem{Field: field, Value: "26.0"}
+		if got := f.String(); got != field+" 26.0" {
+			t.Errorf("missing version in %q", got)
+		}
+	}
+}
+
+func TestAPIErrorJoinsFieldProblems(t *testing.T) {
+	err := &APIError{StatusCode: http.StatusUnprocessableEntity, Problem: Problem{
+		Title: "Validation failed",
+		Errors: []FieldProblem{
+			{Field: "deny_ips_or_cidrs[0]", Value: "192.0.2.999", Detail: "invalid address"},
+			{Field: "deny_ips_or_cidrs[1]", Value: "203.0.113.0/2", Detail: "range too wide"},
+		},
+	}}
+	want := "skycloak api 422: Validation failed; deny_ips_or_cidrs[0] 192.0.2.999: invalid address; deny_ips_or_cidrs[1] 203.0.113.0/2: range too wide"
+	if got := err.Error(); got != want {
+		t.Fatalf("Error() = %q, want %q", got, want)
+	}
+}
