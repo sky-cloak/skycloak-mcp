@@ -103,7 +103,7 @@ func listProvidersHandler(api BrokerAPI) mcp.ToolHandlerFor[ProjectInput, ListPr
 type AddGoogleProviderInput struct {
 	ProjectID    string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
 	ClientID     string `json:"client_id,omitempty" jsonschema:"optional: the OAuth client ID created at Google; give it together with client_secret to use your own keys, or leave both out to use Skycloak dev keys"`
-	ClientSecret string `json:"client_secret,omitempty" jsonschema:"optional: the OAuth client secret created at Google; give it together with client_id to use your own keys, or leave both out to use Skycloak dev keys"`
+	ClientSecret string `json:"client_secret,omitempty" jsonschema:"optional: the OAuth client secret created at Google (at least 4 characters); give it together with client_id to use your own keys, or leave both out to use Skycloak dev keys"`
 }
 
 // AddGoogleProviderOutput is the new provider and where to register it.
@@ -118,7 +118,7 @@ type AddGoogleProviderOutput struct {
 type AddGithubProviderInput struct {
 	ProjectID    string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
 	ClientID     string `json:"client_id,omitempty" jsonschema:"optional: the OAuth app client ID created at GitHub; give it together with client_secret to use your own keys, or leave both out to use Skycloak dev keys"`
-	ClientSecret string `json:"client_secret,omitempty" jsonschema:"optional: the OAuth app client secret created at GitHub; give it together with client_id to use your own keys, or leave both out to use Skycloak dev keys"`
+	ClientSecret string `json:"client_secret,omitempty" jsonschema:"optional: the OAuth app client secret created at GitHub (at least 4 characters); give it together with client_id to use your own keys, or leave both out to use Skycloak dev keys"`
 }
 
 // AddGithubProviderOutput is the new provider and where to register it.
