@@ -157,6 +157,17 @@ func TestProviderShowsDevKeys(t *testing.T) {
 	}
 }
 
+func TestProviderShowsItsDirectory(t *testing.T) {
+	dir := "44444444-4444-4444-4444-444444444444"
+	if keys := marshalledKeys(t, providerFromAPI(&platformclient.BrokerProvider{DirectoryId: &dir})); keys["directory_id"] != dir {
+		t.Errorf("tool output = %v, want directory_id %q", keys, dir)
+	}
+	keys := marshalledKeys(t, providerFromAPI(&platformclient.BrokerProvider{}))
+	if _, ok := keys["directory_id"]; ok {
+		t.Errorf("tool output = %v, want no directory_id for a provider without one", keys)
+	}
+}
+
 func TestAddProviderRefusal(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -218,9 +229,10 @@ func TestAddProviderSendsEachKind(t *testing.T) {
 		want []string
 		not  []string
 	}{
-		{NewProvider{Kind: "github", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"github"`, `"clientId":"cid"`, `"clientSecret":"csecret"`}, []string{"issuer", "devKeys"}},
-		{NewProvider{Kind: "microsoft", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"microsoft"`}, []string{"issuer", "devKeys"}},
-		{NewProvider{Kind: "oidc", Name: "Corp", Issuer: "https://idp.example.test", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"oidc"`, `"name":"Corp"`, `"issuer":"https://idp.example.test"`}, []string{"devKeys"}},
+		{NewProvider{Kind: "github", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"github"`, `"clientId":"cid"`, `"clientSecret":"csecret"`}, []string{"issuer", "devKeys", "directoryId"}},
+		{NewProvider{Kind: "microsoft", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"microsoft"`}, []string{"issuer", "devKeys", "directoryId"}},
+		{NewProvider{Kind: "microsoft", DirectoryID: "44444444-4444-4444-4444-444444444444", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"microsoft"`, `"directoryId":"44444444-4444-4444-4444-444444444444"`}, []string{"issuer", "devKeys"}},
+		{NewProvider{Kind: "oidc", Name: "Corp", Issuer: "https://idp.example.test", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"oidc"`, `"name":"Corp"`, `"issuer":"https://idp.example.test"`}, []string{"devKeys", "directoryId"}},
 	}
 	for _, tc := range cases {
 		var sent string

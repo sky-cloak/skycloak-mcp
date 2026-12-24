@@ -19,13 +19,14 @@ const CallbackPath = "/broker/callback"
 // Provider is one sign-in provider of a project, as the tools show it. The
 // client secret is kept sealed by the API and never appears here.
 type Provider struct {
-	ID        string `json:"id,omitempty" jsonschema:"the provider ID"`
-	Name      string `json:"name,omitempty" jsonschema:"the provider's name for the project's admins"`
-	Type      string `json:"type,omitempty" jsonschema:"the kind of provider: oidc, google or github"`
-	ClientID  string `json:"client_id,omitempty" jsonschema:"the client ID the project holds at the provider"`
-	Issuer    string `json:"issuer,omitempty" jsonschema:"the provider's issuer"`
-	CreatedAt string `json:"created_at,omitempty" jsonschema:"when the provider was added"`
-	DevKeys   bool   `json:"dev_keys,omitempty" jsonschema:"whether the provider uses Skycloak dev keys instead of the project's own OAuth client"`
+	ID          string `json:"id,omitempty" jsonschema:"the provider ID"`
+	Name        string `json:"name,omitempty" jsonschema:"the provider's name for the project's admins"`
+	Type        string `json:"type,omitempty" jsonschema:"the kind of provider: oidc, google, microsoft or github"`
+	ClientID    string `json:"client_id,omitempty" jsonschema:"the client ID the project holds at the provider"`
+	Issuer      string `json:"issuer,omitempty" jsonschema:"the provider's issuer"`
+	DirectoryID string `json:"directory_id,omitempty" jsonschema:"only for a microsoft provider limited to one directory: the ID of that directory; without it, people of every organization may sign in"`
+	CreatedAt   string `json:"created_at,omitempty" jsonschema:"when the provider was added"`
+	DevKeys     bool   `json:"dev_keys,omitempty" jsonschema:"whether the provider uses Skycloak dev keys instead of the project's own OAuth client"`
 }
 
 // BrokerSetting is whether a project's sign-in uses its providers.
@@ -59,10 +60,11 @@ func CallbackURL(address string) string {
 
 func providerFromAPI(p *platformclient.BrokerProvider) Provider {
 	out := Provider{
-		Name:     deref(p.Name),
-		ClientID: deref(p.ClientId),
-		Issuer:   deref(p.Issuer),
-		DevKeys:  p.DevKeys != nil && *p.DevKeys,
+		Name:        deref(p.Name),
+		ClientID:    deref(p.ClientId),
+		Issuer:      deref(p.Issuer),
+		DirectoryID: deref(p.DirectoryId),
+		DevKeys:     p.DevKeys != nil && *p.DevKeys,
 	}
 	if p.Id != nil {
 		out.ID = p.Id.String()
@@ -111,11 +113,14 @@ func (c *Client) ListProviders(ctx context.Context, projectID string) ([]Provide
 // NewProvider is what a project sends to add a sign-in provider. Kind is one of
 // the API's provider kinds. A provider with its own keys carries OAuthID and
 // ClientSecret; DevKeys replaces both on the kinds and projects that allow it.
-// Issuer is for an oidc provider only.
+// Issuer is for an oidc provider only. DirectoryID is for a microsoft provider
+// only: the one directory whose people may sign in. Empty, people of every
+// organization may.
 type NewProvider struct {
 	Kind         string
 	Name         string
 	Issuer       string
+	DirectoryID  string
 	OAuthID      string
 	ClientSecret string
 	DevKeys      bool
@@ -157,6 +162,9 @@ func (c *Client) AddProvider(ctx context.Context, projectID string, p NewProvide
 	}
 	if p.Issuer != "" {
 		body.Issuer = &p.Issuer
+	}
+	if p.DirectoryID != "" {
+		body.DirectoryId = &p.DirectoryID
 	}
 	if p.DevKeys {
 		yes := true

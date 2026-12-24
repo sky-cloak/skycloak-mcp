@@ -41,8 +41,9 @@ func registerBrokerTools(s *mcp.Server, api BrokerAPI, allowWrites bool) {
 			Name: "skycloak_add_provider",
 			Description: "Add a sign-in provider to a project: use this one tool for any kind (oidc, google, microsoft or github), with kind set. To see what a project has, call skycloak_list_providers; to remove one, call skycloak_delete_provider. " +
 				"Pass the OAuth client_id and client_secret created at the provider; kind oidc also needs a name and an issuer, an https address that serves an OIDC discovery document. The other kinds have a fixed issuer, so leave issuer out. " +
-				"Or, for kind google or github on a development project, set use_dev_keys=true and leave out client_id and client_secret: dev keys let you try sign-in with no console step at the provider and no redirect URI to register. Use your own keys for production; a production project refuses dev keys, and so does a kind without them. " +
-				"With your own keys, returns the callback address to register at the provider as an authorized redirect URI; the address is for the project's own sign-in address, and each custom domain serving sign-in needs its own https://<host>/broker/callback entry. With dev keys there is no callback address. A project holds at most one provider of each kind except oidc. " +
+				"Or, for kind google or github on a development project, set use_dev_keys=true and leave out client_id and client_secret: dev keys let you try sign-in with no console step at the provider and no callback address to register. Use your own keys for production; a production project refuses dev keys, and so does a kind without them. " +
+				"With your own keys, returns the callback address to register at the provider as an authorized redirect URI, or for kind github as the authorization callback URL of the OAuth app; the address is for the project's own sign-in address, and each custom domain serving sign-in needs its own https://<host>/broker/callback entry. With dev keys there is no callback address. " +
+				"With kind microsoft, people of every organization may sign in unless you pass directory_id, the ID of the one directory whose people may. A project holds at most one provider of each kind except oidc. " +
 				"Once it exists its button shows on the project's sign-in page, whether the broker setting is on or off; no rule and no setting change is needed. The secret is stored sealed and is never shown again.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(false), Title: "Add provider"},
 		}, addProviderHandler(api))
@@ -124,6 +125,7 @@ type AddProviderInput struct {
 	Kind         string `json:"kind" jsonschema:"the kind of provider: oidc, google, microsoft or github"`
 	Name         string `json:"name,omitempty" jsonschema:"a name for the provider; required for oidc, and left out on the others, where it is the provider's own name"`
 	Issuer       string `json:"issuer,omitempty" jsonschema:"the provider's issuer, an https address that serves an OIDC discovery document; required for oidc and left out on the other kinds"`
+	DirectoryID  string `json:"directory_id,omitempty" jsonschema:"optional, for microsoft only: the ID of the one directory whose people may sign in; left out, people of every organization may"`
 	ClientID     string `json:"client_id,omitempty" jsonschema:"the OAuth client ID created at the provider; required unless use_dev_keys is true, and then left out"`
 	ClientSecret string `json:"client_secret,omitempty" jsonschema:"the OAuth client secret created at the provider; required unless use_dev_keys is true, and then left out"`
 	UseDevKeys   bool   `json:"use_dev_keys,omitempty" jsonschema:"true to use Skycloak dev keys instead of your own OAuth client; google and github on a development project only"`
@@ -132,7 +134,7 @@ type AddProviderInput struct {
 // AddProviderOutput is the new provider and where to register it.
 type AddProviderOutput struct {
 	Provider    platform.Provider `json:"provider"`
-	CallbackURL string            `json:"callback_url,omitempty" jsonschema:"the address to register at the provider as an authorized redirect URI; empty with dev keys, which need none"`
+	CallbackURL string            `json:"callback_url,omitempty" jsonschema:"the address to register at the provider as an authorized redirect URI, or at GitHub as the authorization callback URL; empty with dev keys, which need none"`
 }
 
 // AddGoogleProviderInput is the input for skycloak_add_google_provider, the
@@ -169,15 +171,27 @@ type AddGithubProviderOutput struct {
 	CallbackURL string            `json:"callback_url,omitempty" jsonschema:"the address to register at GitHub as the authorization callback URL; empty with dev keys, which need none"`
 }
 
-// socialProvider is how the GitHub tool names its provider and adds it.
-type socialProvider struct {
-	name         string // as shown to people: GitHub
+// providerTerms are the words a provider's own console uses, so a person finds
+// there what the text tells them to set.
+type providerTerms struct {
 	callbackKind string // what the provider calls the registered address, with its article
 	callbackName string // the same term without an article
 	entryName    string // what a registered address is called as an entry in the provider's list
 	keyKind      string // what the provider calls the app that holds the keys
-	addOwn       func(ctx context.Context, projectID, clientID, clientSecret string) (platform.Provider, string, error)
-	addDev       func(ctx context.Context, projectID string) (platform.Provider, error)
+}
+
+// githubTerms are GitHub's words, and commonTerms those of every other kind.
+var (
+	commonTerms = providerTerms{callbackKind: "an authorized redirect URI", callbackName: "redirect URI", entryName: "redirect entry", keyKind: "OAuth client"}
+	githubTerms = providerTerms{callbackKind: "the authorization callback URL", callbackName: "authorization callback URL", entryName: "authorization callback URL entry", keyKind: "OAuth app"}
+)
+
+// socialProvider is how the GitHub tool names its provider and adds it.
+type socialProvider struct {
+	providerTerms
+	name   string // as shown to people: GitHub
+	addOwn func(ctx context.Context, projectID, clientID, clientSecret string) (platform.Provider, string, error)
+	addDev func(ctx context.Context, projectID string) (platform.Provider, error)
 }
 
 func addGoogleProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGoogleProviderInput, AddGoogleProviderOutput] {
@@ -196,7 +210,7 @@ func addGoogleProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGoogleProvide
 }
 
 func addGithubProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGithubProviderInput, AddGithubProviderOutput] {
-	sp := socialProvider{name: "GitHub", callbackKind: "the authorization callback URL", callbackName: "authorization callback URL", entryName: "authorization callback URL entry", keyKind: "OAuth app", addOwn: api.AddGithubProvider, addDev: api.AddGithubDevKeysProvider}
+	sp := socialProvider{providerTerms: githubTerms, name: "GitHub", addOwn: api.AddGithubProvider, addDev: api.AddGithubDevKeysProvider}
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in AddGithubProviderInput) (*mcp.CallToolResult, AddGithubProviderOutput, error) {
 		res, p, callback := addSocialProvider(ctx, sp, in.ProjectID, in.ClientID, in.ClientSecret)
 		return res, AddGithubProviderOutput{Provider: p, CallbackURL: callback}, nil
@@ -261,14 +275,17 @@ func addProvider(ctx context.Context, api BrokerAPI, in AddProviderInput) (*mcp.
 	if msg := checkAddProvider(in, kind); msg != "" {
 		return errResult(msg), AddProviderOutput{}
 	}
-	label, target := providerLabels[kind], "at "+providerLabels[kind]
-	if kind == "oidc" {
+	label, target, terms := providerLabels[kind], "at "+providerLabels[kind], commonTerms
+	switch kind {
+	case "oidc":
 		// A project may hold several oidc providers, so the kind would not say
 		// which one was added or whose button to look for.
 		label, target = strings.TrimSpace(in.Name), "at the provider"
+	case "github":
+		terms = githubTerms
 	}
 	p, callback, err := api.AddProvider(ctx, in.ProjectID, platform.NewProvider{
-		Kind: kind, Name: strings.TrimSpace(in.Name), Issuer: strings.TrimSpace(in.Issuer),
+		Kind: kind, Name: strings.TrimSpace(in.Name), Issuer: strings.TrimSpace(in.Issuer), DirectoryID: strings.TrimSpace(in.DirectoryID),
 		OAuthID: in.ClientID, ClientSecret: in.ClientSecret, DevKeys: in.UseDevKeys,
 	})
 	if err != nil {
@@ -276,17 +293,17 @@ func addProvider(ctx context.Context, api BrokerAPI, in AddProviderInput) (*mcp.
 		if apiErr, ok := platform.AsAPIError(err); ok && apiErr.StatusCode == 409 && in.UseDevKeys {
 			// The API answers every dev keys refusal with the same conflict code, so
 			// the hint names the likely causes and the API's own message follows.
-			res = errResult("Could not use dev keys. They work only on development projects in regions that offer them, and the project may already have a " + label + " provider (check with skycloak_list_providers). For a production project, create an OAuth client " + target + " and pass its id and secret as client_id and client_secret. " + err.Error())
+			res = errResult("Could not use dev keys. They work only on development projects in regions that offer them, and the project may already have a " + label + " provider (check with skycloak_list_providers). For a production project, create an " + terms.keyKind + " " + target + " and pass its id and secret as client_id and client_secret. " + err.Error())
 		} else {
 			res = platformToolError(err)
 		}
 		return redactSecret(res, in.ClientSecret), AddProviderOutput{}
 	}
 	if in.UseDevKeys {
-		text := fmt.Sprintf("Added the %s provider with dev keys (id %s). No redirect URI needs registering at %s. The %s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. Dev keys are for trying things out: use your own keys for production.", label, p.ID, label, label)
+		text := fmt.Sprintf("Added the %s provider with dev keys (id %s). No %s needs registering at %s. The %s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. Dev keys are for trying things out: use your own keys for production.", label, p.ID, terms.callbackName, label, label)
 		return brokerText(text), AddProviderOutput{Provider: p}
 	}
-	text := fmt.Sprintf("Added the %s provider with your own keys (id %s). Register this address %s as an authorized redirect URI:\n%s\nThe %s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the %s provider is listed.\nIf the project is also served on a custom domain, register https://<host>%s %s as well for each such host, because each sign-in host needs its own redirect entry.", label, p.ID, target, callback, label, label, platform.CallbackPath, target)
+	text := fmt.Sprintf("Added the %s provider with your own keys (id %s). Register this address %s as %s:\n%s\nThe %s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the %s provider is listed.\nIf the project is also served on a custom domain, register https://<host>%s %s as well for each such host, because each sign-in host needs its own %s.", label, p.ID, target, terms.callbackKind, callback, label, label, platform.CallbackPath, target, terms.entryName)
 	return brokerText(text), AddProviderOutput{Provider: p, CallbackURL: callback}
 }
 
@@ -310,6 +327,8 @@ func checkAddProvider(in AddProviderInput, kind string) string {
 		return "issuer is required for kind oidc"
 	case kind != "oidc" && strings.TrimSpace(in.Issuer) != "":
 		return "issuer is only for kind oidc; the issuer of kind " + kind + " is fixed, so leave it out"
+	case kind != "microsoft" && strings.TrimSpace(in.DirectoryID) != "":
+		return "directory_id is only for kind microsoft; for kind " + kind + ", leave it out"
 	case in.UseDevKeys:
 		return ""
 	case in.ClientID == "":
