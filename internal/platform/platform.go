@@ -352,7 +352,7 @@ func (c *Client) GetProject(ctx context.Context, projectID string) (Project, err
 }
 
 // App is one app of a project, as the tools show it. It never carries a
-// secret: only a create answers with one, in CreatedApp.
+// secret; a create answers with a reveal link in CreatedApp.
 type App struct {
 	ID                     string   `json:"id,omitempty" jsonschema:"the app ID"`
 	Name                   string   `json:"name" jsonschema:"the app's name, shown to users on the sign-in page"`
