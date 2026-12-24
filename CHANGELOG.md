@@ -6,6 +6,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Project tools never return a secret. `skycloak_create_app` always asks the API for a reveal link and returns the IDs, client ID, URLs and that link, in its text and its structured result; a confidential app's client secret is shown once at the link, in the console, and never in the chat, and the tool description says so. A secret passed in, such as a provider's client secret, is never echoed. A test runs every registered project tool against a fake API that plants secrets and fails if any result holds one. The API client is regenerated for the link option.
+
+### Changed
+- **Breaking:** the `client_secret` field of the `skycloak_create_app` result is removed and replaced by `reveal_link` and `reveal_expires_at`. A confidential app's secret is shown once at the reveal link, so callers that read it from the result must open the link instead.
+
+### Fixed
+- Provider errors keep the status, code and message while redacting the supplied client secret. The Google and GitHub provider tools now refuse a `client_secret` shorter than 4 characters.
+
 ## [0.40.0] - 2026-12-23
 
 Releases `0.22.0` to `0.39.0` were tagged on main without changelog sections of
@@ -14,7 +23,6 @@ including cluster private link, cluster public access, and realm `frontend_url`
 support.
 
 ### Added
-- Project tools never return a secret. `skycloak_create_app` always asks the API for a reveal link and returns the IDs, client ID, URLs and that link, in its text and its structured result; a confidential app's client secret is shown once at the link, in the console, and never in the chat, and the tool description says so. A secret passed in, such as a provider's client secret, is never echoed. A test runs every registered project tool against a fake API that plants secrets and fails if any result holds one. The API client is regenerated for the link option.
 - `skycloak_get_cluster_public_access` and `skycloak_set_cluster_public_access`,
   covering the `public_access` field of `GET`/`PATCH /clusters/{cluster_id}`.
   The read tool reports whether the cluster's public hostname is served or the
@@ -60,7 +68,6 @@ support.
 - The http transport tells an `sk_plt_` key from an `sk_sc_` key by its prefix. A caller with an `sk_plt_` key, as a bearer or `API-Key`, gets the project, app and sign-in tools against the configured project endpoint (default `https://api.skycloak.io`, logged at startup) using its own key, with write tools behind `--allow-writes`. Every other credential is served as before.
 
 ### Changed
-- **Breaking:** the `client_secret` field of the `skycloak_create_app` result is removed and replaced by `reveal_link` and `reveal_expires_at`. A confidential app's secret is shown once at the reveal link, so callers that read it from the result must open the link instead.
 - `SKYCLOAK_TRUST_HUB_ISSUER` and `SKYCLOAK_ADVERTISE_HUB_ISSUER` are now `SKYCLOAK_TRUST_REALM_ISSUER` and `SKYCLOAK_ADVERTISE_REALM_ISSUER`. The earlier names are still read, and the new name wins when both are set.
 - The realm issuer can be advertised with `SKYCLOAK_BROKER_MODE` on. Before, the server refused to start. The metadata and the challenge then leave out the `sides` scope, and realm sign-ins get Managed Keycloak only.
 - The server now refuses to start when the realm issuer and `SKYCLOAK_BROKER_URL` are the same address, trailing slashes aside.
@@ -81,7 +88,6 @@ support.
 - The hosted project path accepts tokens with no `openid` scope and advertises the scopes configured for it (none when unset) instead of the OpenID ones.
 
 ### Fixed
-- Provider errors keep the status, code and message while redacting the supplied client secret. The Google and GitHub provider tools now refuse a `client_secret` shorter than 4 characters.
 - When a product picked at sign-in does not answer (timeout, network error, rate limit or server error) and the other one does, the connect instructions and `skycloak_get_workspace` say it could not be reached just now and to reconnect in a moment, instead of leaving its tools out without a word. The next request tries it again.
 - On a connection that holds both products, `skycloak_get_workspace` and the connect instructions name both workspaces and say which tools act on which, instead of naming the Managed Keycloak one as the only one. The result adds `project_workspace`. A session holding only the project product offers the tool too, and one whose project workspace still has to be picked says so.
 - A workspace named with `?workspace=<id>` is remembered for as long as the session uses it, rather than for ten minutes from the first request.

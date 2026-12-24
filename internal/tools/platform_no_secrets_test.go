@@ -181,6 +181,14 @@ func TestNoPlatformToolResultHoldsASecret(t *testing.T) {
 func checkPlatformResults(t *testing.T, refuse bool) {
 	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
 	RegisterPlatform(s, fakePlatformAPI(t, refuse), true)
+	want := len(platformWriteTools)
+	if !refuse {
+		// skycloak_list_project_workspaces returns a fixed list rather than calling the API.
+		RegisterPlatformWorkspaces(s, PlatformWorkspace{
+			Choices: []Workspace{{ID: fakeWorkspaceID, Name: "Acme"}},
+		})
+		want++
+	}
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := s.Connect(t.Context(), st, nil)
 	if err != nil {
@@ -247,7 +255,7 @@ func checkPlatformResults(t *testing.T, refuse bool) {
 		}
 		checked++
 	}
-	if want := len(platformWriteTools); checked != want {
+	if checked != want {
 		t.Errorf("checked %d tools, want every one of the %d registered", checked, want)
 	}
 }
