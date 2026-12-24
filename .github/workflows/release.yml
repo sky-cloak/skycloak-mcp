@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   goreleaser:
-    runs-on: ubuntu-latest
+    # Builds the container image, so it needs a Docker daemon.
+    runs-on: skycloak-docker
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +34,7 @@ jobs:
 
   publish-registry:
     name: publish to the MCP registry
-    runs-on: ubuntu-latest
+    runs-on: skycloak
     needs: goreleaser
     steps:
       - uses: actions/checkout@v4
@@ -74,7 +75,7 @@ jobs:
   # auto-release.
   sync-plugin-manifests:
     name: sync the plugin manifests to the tag
-    runs-on: ubuntu-latest
+    runs-on: skycloak
     needs: goreleaser
     permissions:
       contents: read
