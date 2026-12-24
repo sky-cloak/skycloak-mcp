@@ -39,12 +39,12 @@ const notLive = "Nothing is live until the draft is published with skycloak_publ
 func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleURL string) {
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_get_look",
-		Description: "Read the live look of a project's hosted sign-in page and its emails: brand color, accent, background and text colors, font, layout, corners, logo position, product name, links and logo.",
+		Description: "Read the live look of a project's hosted sign-in page and its emails: brand color, accent, background and text colors, font, layout, corners, logo position, product name, links, logo and dark logo, and the contrast of the logo the dark page shows.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get look"},
 	}, getLookHandler(api))
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_get_look_draft",
-		Description: "Read a project's look draft: the look it would have once published, how many fields differ from the live look, the colors it gives the page in light and dark mode, and how well each pair of colors reads. With no draft it is the live look with no changes. " + notLive,
+		Description: "Read a project's look draft: the look it would have once published, how many fields differ from the live look, the colors it gives the page in light and dark mode, how well each pair of colors reads, and the contrast of the logo the dark page shows. With no draft it is the live look with no changes. " + notLive,
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get look draft"},
 	}, getLookDraftHandler(api))
 	addTool(s, &mcp.Tool{
@@ -121,7 +121,7 @@ func registerPlatformLook(s *mcp.Server, api LookAPI, allowWrites bool, consoleU
 	}, removeProjectLogoHandler(api))
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_set_look_image",
-		Description: "Set one image of a project's live look from base64 bytes of a PNG, JPEG or SVG of at most 512 KB: the logo, the square logo icon or the favicon, each for light or dark mode. Dark mode falls back to the light image, the logo icon to the logo and the favicon to the logo icon. Takes effect at once on the hosted sign-in pages and new emails and does not touch the look draft; every other image stays as it is. Needs confirm=true, given only after the person agrees. Returns the live look.",
+		Description: "Set one image of a project's live look from base64 bytes of a PNG, JPEG or SVG of at most 512 KB: the logo, the square logo icon or the favicon, each for light or dark mode. Dark mode falls back to the light image, the logo icon to the logo and the favicon to the logo icon. The dark logo shows on the hosted sign-in pages only; emails keep the logo. Takes effect at once on the hosted sign-in pages and new emails and does not touch the look draft; every other image stays as it is. Needs confirm=true, given only after the person agrees. Returns the live look.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), DestructiveHint: ptr(true), IdempotentHint: true, Title: "Set look image"},
 	}, setLookImageHandler(api))
 	addTool(s, &mcp.Tool{
