@@ -22,7 +22,7 @@ type Provider struct {
 	ID        string `json:"id,omitempty" jsonschema:"the provider ID"`
 	Name      string `json:"name,omitempty" jsonschema:"the provider's name for the project's admins"`
 	Type      string `json:"type,omitempty" jsonschema:"the kind of provider: oidc, google or github"`
-	OAuthID   string `json:"oauth_id,omitempty" jsonschema:"the OAuth ID the project holds at the provider"`
+	ClientID  string `json:"client_id,omitempty" jsonschema:"the client ID the project holds at the provider"`
 	Issuer    string `json:"issuer,omitempty" jsonschema:"the provider's issuer"`
 	CreatedAt string `json:"created_at,omitempty" jsonschema:"when the provider was added"`
 	DevKeys   bool   `json:"dev_keys,omitempty" jsonschema:"whether the provider uses Skycloak dev keys instead of the project's own OAuth client"`
@@ -59,10 +59,10 @@ func CallbackURL(address string) string {
 
 func providerFromAPI(p *platformclient.BrokerProvider) Provider {
 	out := Provider{
-		Name:    deref(p.Name),
-		OAuthID: deref(p.OauthId),
-		Issuer:  deref(p.Issuer),
-		DevKeys: p.DevKeys != nil && *p.DevKeys,
+		Name:     deref(p.Name),
+		ClientID: deref(p.ClientId),
+		Issuer:   deref(p.Issuer),
+		DevKeys:  p.DevKeys != nil && *p.DevKeys,
 	}
 	if p.Id != nil {
 		out.ID = p.Id.String()
@@ -162,7 +162,7 @@ func (c *Client) AddProvider(ctx context.Context, projectID string, p NewProvide
 		yes := true
 		body.DevKeys = &yes
 	} else {
-		body.OauthId = &p.OAuthID
+		body.ClientId = &p.OAuthID
 		body.ClientSecret = &p.ClientSecret
 	}
 	resp, err := c.gen.BrokerProvidersCreateWithResponse(ctx, ws, pid, body)
@@ -177,6 +177,32 @@ func (c *Client) AddProvider(ctx context.Context, projectID string, p NewProvide
 		callback = CallbackURL(address)
 	}
 	return providerFromAPI(resp.JSON201), callback, nil
+}
+
+// AddGoogleProvider adds the Google provider with the project's own keys, the
+// same way as AddProvider with kind google.
+func (c *Client) AddGoogleProvider(ctx context.Context, projectID, clientID, clientSecret string) (Provider, string, error) {
+	return c.AddProvider(ctx, projectID, NewProvider{Kind: string(platformclient.BrokerProviderTypeGoogle), OAuthID: clientID, ClientSecret: clientSecret})
+}
+
+// AddGithubProvider adds the GitHub provider to a project and returns it with
+// the address to register at GitHub, built the same way as for Google.
+func (c *Client) AddGithubProvider(ctx context.Context, projectID, clientID, clientSecret string) (Provider, string, error) {
+	return c.AddProvider(ctx, projectID, NewProvider{Kind: string(platformclient.BrokerProviderTypeGithub), OAuthID: clientID, ClientSecret: clientSecret})
+}
+
+// AddGoogleDevKeysProvider adds the Google provider with Skycloak dev keys, so
+// no OAuth client is needed. The API allows it on development projects only.
+func (c *Client) AddGoogleDevKeysProvider(ctx context.Context, projectID string) (Provider, error) {
+	p, _, err := c.AddProvider(ctx, projectID, NewProvider{Kind: string(platformclient.BrokerProviderTypeGoogle), DevKeys: true})
+	return p, err
+}
+
+// AddGithubDevKeysProvider adds the GitHub provider with Skycloak dev keys, so
+// no OAuth app is needed. The API allows it on development projects only.
+func (c *Client) AddGithubDevKeysProvider(ctx context.Context, projectID string) (Provider, error) {
+	p, _, err := c.AddProvider(ctx, projectID, NewProvider{Kind: string(platformclient.BrokerProviderTypeGithub), DevKeys: true})
+	return p, err
 }
 
 // DeleteProvider removes a provider from a project.

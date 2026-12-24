@@ -20,6 +20,7 @@ type stubAPI struct {
 	idps            []skycloak.IdentityProvider
 	logs            []skycloak.LogEntry
 	secLogs         []skycloak.SecurityLogEntry
+	gotSecLogQuery  *skycloak.SecurityLogQuery
 	events          []skycloak.EventEntry
 	domains         []skycloak.Domain
 	domain          *skycloak.Domain
@@ -163,7 +164,10 @@ func (s stubAPI) GetLogs(_ context.Context, _ string, q skycloak.LogQuery) ([]sk
 	return s.logs, s.err
 }
 
-func (s stubAPI) GetSecurityLogs(context.Context, string, skycloak.SecurityLogQuery) ([]skycloak.SecurityLogEntry, error) {
+func (s stubAPI) GetSecurityLogs(_ context.Context, _ string, q skycloak.SecurityLogQuery) ([]skycloak.SecurityLogEntry, error) {
+	if s.gotSecLogQuery != nil {
+		*s.gotSecLogQuery = q
+	}
 	return s.secLogs, s.err
 }
 
@@ -617,6 +621,37 @@ func (s stubAPI) UpdateClusterPrivateLink(_ context.Context, _ string, ids *[]st
 	return out, nil
 }
 
+func (s stubAPI) GetClusterPublicAccess(context.Context, string) (*skycloak.PublicAccess, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &skycloak.PublicAccess{Enabled: true}, nil
+}
+
+func (s stubAPI) SetClusterPublicAccess(_ context.Context, _ string, enabled bool) (*skycloak.PublicAccess, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &skycloak.PublicAccess{Enabled: enabled}, nil
+}
+
+func (s stubAPI) GetClusterMtls(context.Context, string) (*skycloak.Mtls, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &skycloak.Mtls{
+		MtlsHost: "auth.example.com", Host: "auth.example.com", HostValid: true,
+		Realms:             []skycloak.MtlsRealm{{Name: "acme", Hostnames: []string{"acme.mtls.auth.example.com"}}},
+		CustomDomainRecord: &skycloak.MtlsDNSRecord{Name: "*.mtls.auth.example.com", Type: "CNAME", Value: "edge.example.net"},
+	}, nil
+}
+
+func (s stubAPI) UpdateClusterMtls(_ context.Context, _ string, host string) (*skycloak.Mtls, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &skycloak.Mtls{MtlsHost: host, Host: host, HostValid: true, Realms: []skycloak.MtlsRealm{}}, nil
+}
 func (s stubAPI) ListClusterCAPTCHADomains(context.Context, string) (*skycloak.CAPTCHADomainsInfo, error) {
 	if s.err != nil {
 		return nil, s.err

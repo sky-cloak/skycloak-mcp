@@ -108,3 +108,45 @@ func TestUninstallExtensionConfirmed(t *testing.T) {
 		t.Fatalf("uninstall confirmed: err=%v res=%v", err, res.IsError)
 	}
 }
+
+// A failed extension shows the build's error line under its row; rows that
+// did not fail print no error line.
+func TestListClusterExtensionsPrintsErrorLine(t *testing.T) {
+	api := stubAPI{clusExts: []skycloak.ClusterExtension{
+		{ExtensionID: "e1", ExtensionName: "Broken", InstalledVersion: "1.0.0", Status: "failed", Error: "provider class not found"},
+		{ExtensionID: "e2", ExtensionName: "Fine", InstalledVersion: "1.0.0", Status: "active"},
+	}}
+	res, out, _ := listClusterExtensionsHandler(api)(context.Background(), nil, ListDomainsInput{ClusterID: "c1"})
+	txt := res.Content[0].(*mcp.TextContent).Text
+	if !strings.Contains(txt, "status=failed upgrade_available=false\n  error: provider class not found\n") {
+		t.Errorf("missing error line in:\n%s", txt)
+	}
+	if strings.Count(txt, "error:") != 1 {
+		t.Errorf("want one error line in:\n%s", txt)
+	}
+	if out.Extensions[0].Error != "provider class not found" {
+		t.Errorf("structured error = %q", out.Extensions[0].Error)
+	}
+	assertNoDashes(t, txt)
+}
+
+func TestErrorLineFoldsAndCaps(t *testing.T) {
+	if got := errorLine("first\n  second\r\n\tthird "); got != "first second third" {
+		t.Errorf("errorLine folded = %q", got)
+	}
+	if got := errorLine(strings.Repeat("x", 800)); len([]rune(got)) != maxErrorLine {
+		t.Errorf("errorLine length = %d, want %d", len([]rune(got)), maxErrorLine)
+	}
+}
+
+// The structured error is folded and cut the same way as the text line.
+func TestListClusterExtensionsBoundsStructuredError(t *testing.T) {
+	api := stubAPI{clusExts: []skycloak.ClusterExtension{
+		{ExtensionID: "e1", ExtensionName: "Broken", Status: "failed", Error: "first\nsecond " + strings.Repeat("x", 800)},
+	}}
+	_, out, _ := listClusterExtensionsHandler(api)(context.Background(), nil, ListDomainsInput{ClusterID: "c1"})
+	got := out.Extensions[0].Error
+	if strings.Contains(got, "\n") || len([]rune(got)) != maxErrorLine {
+		t.Errorf("structured error = %d chars, newline=%v", len([]rune(got)), strings.Contains(got, "\n"))
+	}
+}

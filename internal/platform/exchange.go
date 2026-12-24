@@ -56,11 +56,17 @@ type WorkspaceChoice struct {
 type ExchangeError struct {
 	Status int
 	// Detail is the exchange's own sentence, when it gave one.
-	Detail     string
+	Detail string
+	// Picked is true when the sign-in had picked the workspace, so the server
+	// address has nothing to do with a refusal of it.
+	Picked     bool
 	Workspaces []WorkspaceChoice
 }
 
 func (e *ExchangeError) Error() string {
+	if e.Picked && e.Status == http.StatusForbidden {
+		return orText(e.Detail, "access to the workspace picked at sign-in was refused")
+	}
 	switch e.Status {
 	case http.StatusBadRequest:
 		if len(e.Workspaces) > 0 {
@@ -104,8 +110,8 @@ var ErrConnectAgain = errors.New("the sign-in for this connection has ended: rec
 
 // Exchanger swaps a verified sign-in for a session key and keeps it until it
 // lapses. The cache is keyed by a digest of the token's subject, the named
-// workspace and the token's grant_id when it has one, never by the token or the
-// key: a key minted for a grant that has ended is never served to the next one.
+// workspace, its workspaces claim and its grant_id when it has them, never by
+// the token or the key: a key minted for a grant that has ended is never served to the next one.
 type Exchanger struct {
 	endpoint string
 	hc       *http.Client
@@ -167,11 +173,16 @@ func (e *Exchanger) Session(ctx context.Context, token, subject, workspaceID str
 		}
 		// Detached: the result serves every caller waiting on this flight.
 		s, err := e.request(context.WithoutCancel(ctx), token, workspaceID)
+		pick := grant.Pick(token, grant.SidePlatform)
+		if err == nil && !grant.Answers(pick, s.WorkspaceID) {
+			err = errors.New("session key exchange: the answer is for another workspace than the one picked at sign-in")
+		}
 		if err != nil {
 			status := 0
 			var refusal *ExchangeError
 			if errors.As(err, &refusal) {
 				status = refusal.Status
+				refusal.Picked = pick != ""
 			}
 			e.log("session key exchange: request=%s grant=%q workspace=%q result=refused status=%d", requestID(ctx), grant.Label(token), workspaceID, status)
 			return nil, err
@@ -191,25 +202,38 @@ func (e *Exchanger) Session(ctx context.Context, token, subject, workspaceID str
 
 // Renew is Session after the API refused stale, a key this sign-in was
 // served: every cached entry holding it is dropped and, unless another call
-// already replaced it, the token is exchanged again. A refusal of that exchange
-// is ErrConnectAgain.
+// already replaced it, the token is exchanged again. The new session takes the
+// place of the dropped ones of its workspace, so a request that named none does
+// not exchange again and land in another default. A refusal of that exchange is
+// ErrConnectAgain.
 func (e *Exchanger) Renew(ctx context.Context, token, subject, workspaceID, stale string) (*Session, error) {
-	dropped := 0
+	dropped := map[string]string{} // cache key to the workspace it served
 	e.mu.Lock()
 	for k, s := range e.sessions {
 		if s.APIKey == stale {
 			delete(e.sessions, k)
-			dropped++
+			dropped[k] = s.WorkspaceID
 		}
 	}
 	e.mu.Unlock()
-	e.log("session key evicted after an API 401: request=%s grant=%q key=%s entries=%d", requestID(ctx), grant.Label(token), keyID(stale), dropped)
+	e.log("session key evicted after an API 401: request=%s grant=%q key=%s entries=%d", requestID(ctx), grant.Label(token), keyID(stale), len(dropped))
 	s, err := e.Session(ctx, token, subject, workspaceID)
 	var refusal *ExchangeError
 	if errors.As(err, &refusal) && (refusal.Status == http.StatusUnauthorized || refusal.Status == http.StatusForbidden) {
 		return nil, fmt.Errorf("%w (%s)", ErrConnectAgain, refusal.Error())
 	}
-	return s, err
+	if err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for k, workspace := range dropped {
+		if _, taken := e.sessions[k]; !taken && workspace == s.WorkspaceID {
+			e.evictLocked(e.clock())
+			e.sessions[k] = s
+		}
+	}
+	return s, nil
 }
 
 func (e *Exchanger) cached(key string) *Session {

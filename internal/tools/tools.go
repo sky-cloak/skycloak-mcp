@@ -20,6 +20,7 @@ type API interface {
 	ListIdentityProviders(ctx context.Context, clusterID, realm string) ([]skycloak.IdentityProvider, error)
 	CreateRealm(ctx context.Context, clusterID string, r skycloak.Realm) (*skycloak.Realm, error)
 	DeleteRealm(ctx context.Context, clusterID, name string) error
+	RevertRecipe(ctx context.Context, clusterID, realm, recipe string, force bool) (*skycloak.RevertRecipeResult, error)
 	CreateCluster(ctx context.Context, req skycloak.CreateClusterRequest) (*skycloak.Cluster, error)
 	DeleteCluster(ctx context.Context, id string) error
 	CreateApplication(ctx context.Context, clusterID, realm string, req skycloak.CreateApplicationRequest) (clientID, clientSecret string, err error)
@@ -111,8 +112,16 @@ type API interface {
 	RemoveClusterCAPTCHADomain(ctx context.Context, clusterID, hostname string) error
 	GetClusterPrivateLink(ctx context.Context, clusterID string) (*skycloak.PrivateLink, error)
 	UpdateClusterPrivateLink(ctx context.Context, clusterID string, subscriptionIDs *[]string, enabled *bool) (*skycloak.PrivateLink, error)
+	GetClusterPublicAccess(ctx context.Context, clusterID string) (*skycloak.PublicAccess, error)
+	SetClusterPublicAccess(ctx context.Context, clusterID string, enabled bool) (*skycloak.PublicAccess, error)
+	GetClusterMtls(ctx context.Context, clusterID string) (*skycloak.Mtls, error)
+	UpdateClusterMtls(ctx context.Context, clusterID, mtlsHost string) (*skycloak.Mtls, error)
 	GetClusterCredentials(ctx context.Context, clusterID string) (*skycloak.ClusterCredentials, error)
 	GetClusterUpgradePath(ctx context.Context, clusterID string) ([]skycloak.UpgradePathStep, error)
+	PreviewClusterUpgradePath(ctx context.Context, clusterID, targetVersion string) (*skycloak.UpgradePathPreview, error)
+	StartClusterUpgradePath(ctx context.Context, clusterID, targetVersion, timing string, force bool) (*skycloak.UpgradePathRun, error)
+	GetClusterUpgradePathRun(ctx context.Context, clusterID, pathID string) (*skycloak.UpgradePathRun, error)
+	CancelClusterUpgradePath(ctx context.Context, clusterID, pathID string) (*skycloak.UpgradePathRun, error)
 	ClusterInsights(ctx context.Context, clusterID, kind string) ([]byte, error)
 	GetRealmRole(ctx context.Context, clusterID, realm, name string) (*skycloak.RealmRole, error)
 	GetRealmGroup(ctx context.Context, clusterID, realm, groupID string) (*skycloak.RealmGroup, error)
@@ -245,11 +254,14 @@ var toolAreas = []toolArea{
 	{name: "actions", scopes: []string{"identity-providers:read"}, register: registerActionReadTools},
 	{name: "edge security", scopes: []string{"clusters:security:read"}, register: registerSecurityReadTools},
 	{name: "private link", scopes: []string{"clusters:private-link:read"}, register: registerPrivateLinkReadTools},
+	{name: "public access", scopes: []string{"clusters:read"}, register: registerPublicAccessReadTools},
+	{name: "cluster mtls", scopes: []string{"clusters:read"}, register: registerClusterMtlsReadTools},
 	{name: "siem", scopes: []string{"siem:read"}, register: registerSIEMReadTools},
 	{name: "webhooks", scopes: []string{"webhooks:read"}, register: registerWebhookReadTools},
 	{name: "cluster detail reads", scopes: []string{"clusters:read", "clusters:insights:read", "realm-roles:read", "realm-groups:read"}, register: registerReads2Tools},
 	{name: "cluster credentials", scopes: []string{clusterCredentialsScope}, register: registerClusterCredentialsTool},
 	{name: "realm transfer reads", scopes: []string{"clusters:exports:read", "clusters:imports:read", "themes:read"}, register: registerRealmTransferReadTools},
+	{name: "upgrade path reads", scopes: []string{"clusters:read"}, register: registerUpgradePathReadTools},
 
 	// verify_domain triggers a DNS check and the API scopes it as a read.
 	{name: "domain writes", write: true, scopes: []string{"domains:write", "domains:read"}, register: registerDomainWriteTools},
@@ -269,6 +281,10 @@ var toolAreas = []toolArea{
 	// update_cluster_private_link reads the current state when enabled is
 	// omitted, so the read scope is a requirement of writing too.
 	{name: "private link writes", write: true, scopes: []string{"clusters:private-link:write", "clusters:private-link:read"}, register: registerPrivateLinkWriteTools},
+	// Public access is the public_access field of the cluster, so it is read
+	// and written with the cluster scopes.
+	{name: "public access writes", write: true, scopes: []string{"clusters:write"}, register: registerPublicAccessWriteTools},
+	{name: "cluster mtls writes", write: true, scopes: []string{"clusters:write"}, register: registerClusterMtlsWriteTools},
 	{name: "siem writes", write: true, scopes: []string{"siem:write"}, register: registerSIEMWriteTools},
 	{name: "webhook writes", write: true, scopes: []string{"webhooks:write"}, register: registerWebhookWriteTools},
 	{name: "detail writes", write: true, scopes: []string{"realm-roles:write", "realm-groups:write", "realm-users:write", "domains:write", "applications:write", "identity-providers:write", "clusters:write", "extensions:write", "themes:write", "smtp:write", "branding:write", "clusters:events:read"}, register: registerWrites2Tools},
@@ -278,6 +294,7 @@ var toolAreas = []toolArea{
 	{name: "branding upserts", write: true, scopes: []string{"branding:write", "branding:read"}, register: registerBrandingUpsertTools},
 	{name: "realm transfer writes", write: true, scopes: []string{"clusters:exports:write", "clusters:imports:write"}, register: registerRealmTransferWriteTools},
 	{name: "cluster writes", write: true, scopes: []string{"clusters:write"}, register: registerClusterWriteTools},
+	{name: "upgrade path writes", write: true, scopes: []string{"clusters:write"}, register: registerUpgradePathWriteTools},
 	{name: "cluster feature writes", write: true, scopes: []string{"clusters:write"}, register: registerClusterFeatureWriteTools},
 	{name: "application writes", write: true, scopes: []string{"applications:write"}, register: registerApplicationWriteTools},
 	{name: "identity provider writes", write: true, scopes: []string{"identity-providers:write"}, register: registerIdentityProviderWriteTools},

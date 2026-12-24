@@ -236,3 +236,16 @@ func TestServerCacheSeparatesSubjectAndRequestedWorkspace(t *testing.T) {
 		t.Fatalf("subject or requested workspace not part of the cache key (builds %d)", calls)
 	}
 }
+
+// What a session is told about its project workspace is part of the key.
+func TestServerCacheSeparatesPlatformWorkspaces(t *testing.T) {
+	var calls int
+	c := newServerCache(64, time.Minute, countingBuilder(&calls))
+	one, two := tools.Workspace{ID: "w1", Name: "One"}, tools.Workspace{ID: "w2", Name: "Two"}
+	for _, w := range []tools.Workspace{{}, one, two, one} {
+		c.get(grant{apiKey: "k", project: true, workspace: w})
+	}
+	if calls != 3 {
+		t.Fatalf("builds = %d, want 3", calls)
+	}
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
@@ -33,10 +35,22 @@ func (c httpConfig) oauthEnabled() bool {
 }
 
 // authorizationServer is the one authorization server the metadata names. With
-// a console issuer configured it is that issuer and nothing else; with a broker
-// it is the broker; with neither it is the login realm, which keeps today's
-// sign-in as it was.
+// a console issuer configured it is that issuer and nothing else. With a broker
+// it is the broker, unless the login realm is trusted beside it and set to be
+// advertised: then it is the login realm, and tokens of both are accepted. With
+// neither a console issuer nor a broker it is the login realm, which keeps
+// today's sign-in as it was.
 func (c httpConfig) authorizationServer() string {
+	if c.realmAdvertised() {
+		return strings.TrimRight(c.issuer, "/")
+	}
+	return c.verifiedIssuer()
+}
+
+// verifiedIssuer is the issuer the main verifier checks tokens against. It is
+// the authorization server unless the login realm is advertised beside a
+// trusted broker.
+func (c httpConfig) verifiedIssuer() string {
 	if c.consoleIssuer != "" {
 		return strings.TrimRight(c.consoleIssuer, "/")
 	}
@@ -44,6 +58,19 @@ func (c httpConfig) authorizationServer() string {
 		return strings.TrimRight(c.brokerURL, "/")
 	}
 	return c.issuer
+}
+
+// realmIssuerTrusted reports whether tokens of the login realm are accepted
+// beside the broker's. It needs a broker and a realm issuer, and the console
+// issuer, which stands alone, rules it out.
+func (c httpConfig) realmIssuerTrusted() bool {
+	return c.trustRealmIssuer && c.brokerURL != "" && c.issuer != "" && c.consoleIssuer == ""
+}
+
+// realmAdvertised reports whether the metadata names the trusted login realm in
+// place of the broker.
+func (c httpConfig) realmAdvertised() bool {
+	return c.advertiseRealmIssuer && c.realmIssuerTrusted()
 }
 
 // publicBaseURL is the URL clients reach this server on, which RFC 9728 calls
@@ -118,12 +145,13 @@ func protectedResourceMetadataHandler(cfg httpConfig, resourceSuffix string) htt
 
 // advertisedScopes are the scopes the sign-in is asked for. The console issuer
 // grants its own scopes, so none are named for it. In broker mode the sides
-// scope is asked for too, so the token says which side the person signed in to.
+// scope is asked for too, so the token says which side the person signed in to,
+// except while the login realm is advertised, which does not grant that scope.
 func (c httpConfig) advertisedScopes() []string {
 	if c.consoleIssuer != "" {
 		return nil
 	}
-	if c.brokerModeOn() {
+	if c.brokerModeOn() && !c.realmAdvertised() {
 		return append(slices.Clone(oauth.OIDCScopes), oauth.ScopeSides)
 	}
 	return oauth.OIDCScopes
@@ -178,16 +206,7 @@ type resolvedCredential struct {
 	// project is true when the key was exchanged for the project side of a
 	// broker sign-in, which is served the project tools.
 	project bool
-	// projectKey and projectReadOnly are set when the sign-in holds a session on
-	// both sides: apiKey is then the Managed Keycloak key and projectKey the
-	// project one, and project stays false.
-	projectKey      string
-	projectReadOnly bool
 }
-
-// hasProject is true when a project session is held, alone or beside Managed
-// Keycloak's.
-func (c resolvedCredential) hasProject() bool { return c.project || c.projectKey != "" }
 
 type resolvedCredentialKey struct{}
 
@@ -211,6 +230,9 @@ var errNoSide = errors.New("this sign-in does not cover a Managed Keycloak accou
 // errNoSides means a broker token in broker mode covers neither side.
 var errNoSides = errors.New("this sign-in does not cover a Managed Keycloak account or a project account")
 
+// errBothSides means a broker token in broker mode carries more than one side.
+var errBothSides = errors.New("token carries more than one side. Sign in again with one account")
+
 // errBrokerModeNeedsBroker is returned when broker mode is on with no broker to
 // verify tokens against.
 var errBrokerModeNeedsBroker = errors.New(envBrokerMode + " requires SKYCLOAK_BROKER_URL")
@@ -222,6 +244,19 @@ var errBrokerModeNeedsDashboard = errors.New(envBrokerMode + " requires SKYCLOAK
 // errBrokerModeWithConsole is returned when two settings both claim the one
 // authorization server of /mcp.
 var errBrokerModeWithConsole = errors.New(envBrokerMode + " cannot be combined with " + envConsoleIssuer)
+
+// errTrustRealmNeedsSetup is returned when the login realm is trusted without a
+// broker, without a login realm issuer, or beside the console issuer.
+var errTrustRealmNeedsSetup = errors.New(envTrustRealmIssuer + " requires SKYCLOAK_BROKER_URL and a login realm issuer, and cannot be combined with " + envConsoleIssuer)
+
+// errAdvertiseRealmNeedsTrust is returned when the login realm is advertised
+// without its tokens being accepted alongside the broker's.
+var errAdvertiseRealmNeedsTrust = errors.New(envAdvertiseRealmIssuer + " requires " + envTrustRealmIssuer)
+
+// errRealmIsBroker is returned when the login realm issuer and the broker are
+// one address: every broker token would be checked as a realm token, without
+// the audience and sides checks.
+var errRealmIsBroker = errors.New("the login realm issuer (SKYCLOAK_ISSUER) must differ from SKYCLOAK_BROKER_URL")
 
 // brokerModeOn reports whether /mcp routes each side of a broker token on its
 // own. It is off unless the setting is on and a broker is configured.
@@ -243,6 +278,9 @@ func (c httpConfig) validate() error {
 	if c.brokerURL != "" && strings.TrimSpace(c.publicURL) == "" {
 		return errBrokerNeedsPublicURL
 	}
+	if c.brokerURL != "" && strings.TrimRight(c.issuer, "/") == strings.TrimRight(c.brokerURL, "/") {
+		return errRealmIsBroker
+	}
 	if c.brokerMode {
 		if c.brokerURL == "" {
 			return errBrokerModeNeedsBroker
@@ -253,6 +291,12 @@ func (c httpConfig) validate() error {
 		if strings.TrimSpace(c.dashboardURL) == "" {
 			return errBrokerModeNeedsDashboard
 		}
+	}
+	if c.trustRealmIssuer && (c.brokerURL == "" || c.issuer == "" || c.consoleIssuer != "") {
+		return errTrustRealmNeedsSetup
+	}
+	if c.advertiseRealmIssuer && !c.trustRealmIssuer {
+		return errAdvertiseRealmNeedsTrust
 	}
 	if c.consoleIssuer != "" {
 		if strings.TrimSpace(c.publicURL) == "" {
@@ -288,21 +332,27 @@ func resourceAudiences(cfg httpConfig, _ *http.Request) []string {
 type oauthBridge struct {
 	verifier  *oauth.Verifier
 	exchanger *oauth.Exchanger
+	// realmVerifier and realmIssuer are set when login realm tokens are accepted
+	// beside the broker's. A token whose issuer is realmIssuer is checked as a
+	// realm token and served the Managed Keycloak side; any other goes to
+	// verifier.
+	realmVerifier *oauth.Verifier
+	realmIssuer   string
+	// realmExchanger keeps login realm sessions apart from the broker's: the two
+	// realms issue subjects independently, so one cache must not serve both.
+	realmExchanger *oauth.Exchanger
 	// broker is true when tokens come from the Platform's broker rather than
 	// the login realm, which adds the audience and sides checks.
 	broker bool
 	// console is true when tokens come from the console issuer: signature,
 	// issuer, audience and expiry are checked, as on the signed-in path.
 	console bool
-	// mode is true in broker mode: each side a token names is exchanged, and the
-	// tools of every side that answered are served together.
+	// Broker mode requires exactly one side before either exchange.
 	mode bool
 	// budget bounds verification and the exchange together on each request.
 	budget time.Duration
 	// platformExchanger swaps a token that covers the project side for a key.
 	platformExchanger *platform.Exchanger
-	// cfg is kept to log a side that failed while the other was served.
-	cfg httpConfig
 }
 
 func newExchanger(cfg httpConfig) *oauth.Exchanger {
@@ -318,16 +368,22 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 		return nil
 	}
 	b := &oauthBridge{
-		verifier:  oauth.NewVerifier(cfg.authorizationServer(), nil),
+		verifier:  oauth.NewVerifier(cfg.verifiedIssuer(), nil),
 		exchanger: newExchanger(cfg),
 		broker:    cfg.consoleIssuer == "" && cfg.brokerURL != "",
 		console:   cfg.consoleIssuer != "",
 		mode:      cfg.brokerModeOn(),
 		budget:    resolveBudget,
-		cfg:       cfg,
 	}
 	if cfg.resolveBudget > 0 {
 		b.budget = cfg.resolveBudget
+	}
+	if cfg.realmIssuerTrusted() {
+		b.realmVerifier = oauth.NewVerifier(cfg.issuer, nil)
+		// Routing ignores a trailing slash on the issuer, so verification must too.
+		b.realmVerifier.IgnoreTrailingSlash()
+		b.realmIssuer = strings.TrimRight(cfg.issuer, "/")
+		b.realmExchanger = newExchanger(cfg)
 	}
 	if b.mode {
 		b.platformExchanger = platform.NewExchanger(cfg.platformConfig("").Endpoint, nil)
@@ -385,6 +441,15 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 	defer cancel()
 	var claims *oauth.Claims
 	var err error
+	if b.realmVerifier != nil && unverifiedIssuer(token) == b.realmIssuer {
+		// A login realm token: it carries no sides and covers Managed Keycloak
+		// only, so it skips the broker's checks and goes to the exchange.
+		claims, err = b.realmVerifier.Verify(ctx, token)
+		if err != nil {
+			return resolvedCredential{}, &oauthFailure{stage: stageVerify, workspace: workspaceID, err: err}
+		}
+		return b.managedCredential(ctx, b.realmExchanger, token, workspaceID, claims)
+	}
 	switch {
 	case b.console:
 		claims, err = b.verifier.VerifyConsole(ctx, token, audiences)
@@ -405,18 +470,34 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 	if b.broker && !claims.HasSide(oauth.SideManagedKeycloak) {
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoSide}
 	}
+	if _, err := pickedSides(claims, workspaceID, oauth.SideManagedKeycloak); err != nil {
+		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: err}
+	}
 	// The tools this server registers call the Managed Keycloak API, so a console
 	// token without `mk_org` has nothing to act on here. Refusing it before the
 	// exchange means no session key is ever asked for without an organization.
 	if b.console && claims.Organization == "" {
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoOrganization}
 	}
-	return b.managedCredential(ctx, token, workspaceID, claims)
+	return b.managedCredential(ctx, b.exchanger, token, workspaceID, claims)
+}
+
+// unverifiedIssuer reads the issuer a token names, without trusting it. It only
+// picks which verifier checks the token; that verifier then requires the issuer
+// and the signature. A token that cannot be read names no issuer.
+func unverifiedIssuer(raw string) string {
+	var claims jwt.RegisteredClaims
+	if _, _, err := jwt.NewParser().ParseUnverified(raw, &claims); err != nil {
+		return ""
+	}
+	return strings.TrimRight(claims.Issuer, "/")
 }
 
 // managedCredential swaps a verified token for a Managed Keycloak session key.
-func (b *oauthBridge) managedCredential(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
-	session, err := b.exchanger.SessionFor(ctx, token, claims.Subject, workspaceID, claims.Organization)
+func (b *oauthBridge) managedCredential(ctx context.Context, exchanger *oauth.Exchanger, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
+	pick := claims.Workspaces[oauth.SideManagedKeycloak]
+	workspaceID = cmp.Or(pick, workspaceID)
+	session, err := exchanger.SessionFor(ctx, token, claims.Subject, workspaceID, claims.Organization)
 	if err != nil {
 		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, err: err}
 	}
@@ -426,11 +507,11 @@ func (b *oauthBridge) managedCredential(ctx context.Context, token, workspaceID 
 	return resolvedCredential{
 		apiKey: session.APIKey,
 		scopes: tools.NewScopes(session.Scopes),
-		workspace: tools.Workspace{
+		workspace: pickedAs(tools.Workspace{
 			ID:     session.WorkspaceID,
 			Name:   session.WorkspaceName,
 			Reason: session.PickReason,
-		},
+		}, pick),
 	}, nil
 }
 
@@ -464,7 +545,8 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 		case http.StatusBadRequest, http.StatusForbidden, http.StatusTooManyRequests:
 			status, body = exchangeErr.Status, exchangeErr.Error()
 		}
-	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, errNoSides), errors.Is(err, errNoOrganization), errors.Is(err, oauth.ErrNotPermitted):
+	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, errNoSides), errors.Is(err, errBothSides), errors.Is(err, errNoOrganization), errors.Is(err, oauth.ErrNotPermitted),
+		errors.Is(err, errNoPick), errors.Is(err, errOtherWorkspace):
 		status, body = http.StatusForbidden, err.Error()
 	default:
 		// The exchange itself failed. That is our dependency, not the caller's
@@ -559,8 +641,8 @@ func logStartupConfig(cfg httpConfig) {
 	if publicURL == "" {
 		publicURL = "(derived per request)"
 	}
-	cfg.logf("http config: oauth=%t issuer=%s broker=%s broker_mode=%t console_issuer=%s dashboard=%s public_url=%s endpoint=%s platform_endpoint=%s platform_issuer=%s platform_audience=%s allow_writes=%t",
-		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), cfg.brokerModeOn(), orNone(cfg.consoleIssuer), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.platformConfig("").Endpoint,
+	cfg.logf("http config: oauth=%t issuer=%s broker=%s broker_mode=%t trust_realm_issuer=%t advertise_realm_issuer=%t console_issuer=%s dashboard=%s public_url=%s endpoint=%s platform_endpoint=%s platform_issuer=%s platform_audience=%s allow_writes=%t",
+		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), cfg.brokerModeOn(), cfg.realmIssuerTrusted(), cfg.realmAdvertised(), orNone(cfg.consoleIssuer), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.platformConfig("").Endpoint,
 		orNone(cfg.platformIssuer), orNone(strings.Join(platformAudiences(cfg), ",")), cfg.allowWrites)
 }
 
@@ -581,27 +663,34 @@ func hostOf(raw string) string {
 	return u.Host
 }
 
-// resolveSide serves a broker token in broker mode. Each side the token names
-// is exchanged on its own: Managed Keycloak at the dashboard's session-key
-// exchange, the project side at the project exchange. A token that names
-// neither is refused before anything is exchanged. When it names both and one
-// exchange fails, the person keeps the other side's tools and the failure is
-// logged; only when every exchange fails is the sign-in refused.
+// resolveSide checks the token before workspace picks can narrow its sides.
 func (b *oauthBridge) resolveSide(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
-	managed, project := claims.HasSide(oauth.SideManagedKeycloak), claims.HasSide(oauth.SidePlatform)
-	switch {
-	case managed && project:
-		return b.resolveBothSides(ctx, token, workspaceID, claims)
-	case managed:
-		return b.managedCredential(ctx, token, workspaceID, claims)
-	case project:
-		return b.projectCredential(ctx, token, workspaceID, claims)
+	var named []string
+	for _, side := range []string{oauth.SideManagedKeycloak, oauth.SidePlatform} {
+		if claims.HasSide(side) {
+			named = append(named, side)
+		}
 	}
-	return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoSides}
+	if len(named) == 0 {
+		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoSides}
+	}
+	if len(named) > 1 {
+		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errBothSides}
+	}
+	served, err := pickedSides(claims, workspaceID, named...)
+	if err != nil {
+		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: err}
+	}
+	if served[0] == oauth.SideManagedKeycloak {
+		return b.managedCredential(ctx, b.exchanger, token, workspaceID, claims)
+	}
+	return b.projectCredential(ctx, token, workspaceID, claims)
 }
 
 // projectCredential swaps a verified token for a project session key.
 func (b *oauthBridge) projectCredential(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
+	pick := claims.Workspaces[oauth.SidePlatform]
+	workspaceID = cmp.Or(pick, workspaceID)
 	session, err := b.projectSession(ctx, token, claims.Subject, workspaceID)
 	if err != nil {
 		return resolvedCredential{}, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspaceID, project: true, err: err}
@@ -611,52 +700,8 @@ func (b *oauthBridge) projectCredential(ctx context.Context, token, workspaceID 
 		subject:   claims.Subject,
 		readOnly:  session.ReadOnly,
 		project:   true,
-		workspace: tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason},
+		workspace: pickedAs(tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason}, pick),
 	}, nil
-}
-
-// resolveBothSides exchanges the token on both sides at once, so the second
-// exchange does not spend the first one's share of the budget. Each side gets
-// its own session; nothing links the two accounts.
-func (b *oauthBridge) resolveBothSides(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
-	var (
-		managed    resolvedCredential
-		managedErr error
-		done       = make(chan struct{})
-	)
-	go func() {
-		defer close(done)
-		managed, managedErr = b.managedCredential(ctx, token, workspaceID, claims)
-	}()
-	project, projectErr := b.projectCredential(ctx, token, workspaceID, claims)
-	<-done
-
-	switch {
-	case managedErr == nil && projectErr == nil:
-		managed.projectKey = project.apiKey
-		managed.projectReadOnly = project.readOnly
-		managed.subject = claims.Subject
-		return managed, nil
-	case managedErr == nil:
-		b.logSideFailure("project", projectErr)
-		return managed, nil
-	case projectErr == nil:
-		b.logSideFailure("managed_keycloak", managedErr)
-		return project, nil
-	}
-	// Neither side answered. The project failure is logged here and the
-	// Managed Keycloak one is what the caller is told, as for a single side.
-	b.logSideFailure("project", projectErr)
-	return resolvedCredential{}, managedErr
-}
-
-// logSideFailure records that one side of a two-sided sign-in was left out of
-// the session. The line carries the stage, the statuses and the person's
-// subject, never the token or a key.
-func (b *oauthBridge) logSideFailure(side string, err error) {
-	fields := append([]string{"side=" + side}, failureFields(b.cfg, err)...)
-	fields = append(fields, "err="+quoteDetail(err.Error()))
-	b.cfg.logf("broker side left out of the session: %s", strings.Join(fields, " "))
 }
 
 // projectSession waits for the project exchange no longer than ctx allows. The

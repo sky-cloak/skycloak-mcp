@@ -62,3 +62,33 @@ func TestListClusterExtensionsCarriesAvailableVersion(t *testing.T) {
 		t.Errorf("row 1 AvailableVersion = %q, want empty for null", exts[1].AvailableVersion)
 	}
 }
+
+func TestListClusterExtensionsCarriesErrorLine(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, `[
+			{"extension_id":"`+extID+`","extension_name":"Broken","extension_source":"custom",
+			 "installed_version":"1.0.0","available_version":null,"status":"failed","upgrade_available":false,
+			 "installed_at":"2026-09-01T00:00:00Z","parameters":{},"error":"provider class not found"},
+			{"extension_id":"`+extID+`","extension_name":"Fine","extension_source":"custom",
+			 "installed_version":"1.0.0","available_version":null,"status":"active","upgrade_available":false,
+			 "installed_at":"2026-09-01T00:00:00Z","parameters":{}},
+			{"extension_id":"`+extID+`","extension_name":"Null","extension_source":"custom",
+			 "installed_version":"1.0.0","available_version":null,"status":"active","upgrade_available":false,
+			 "installed_at":"2026-09-01T00:00:00Z","parameters":{},"error":null}]`)
+	}))
+	defer srv.Close()
+
+	exts, err := newTestClient(srv.URL).ListClusterExtensions(context.Background(), cuid)
+	if err != nil || len(exts) != 3 {
+		t.Fatalf("ListClusterExtensions: %v %d", err, len(exts))
+	}
+	if exts[2].Error != "" {
+		t.Errorf("row 2 Error = %q, want empty for null", exts[2].Error)
+	}
+	if exts[0].Status != "failed" || exts[0].Error != "provider class not found" {
+		t.Errorf("row 0 = %+v", exts[0])
+	}
+	if exts[1].Error != "" {
+		t.Errorf("row 1 Error = %q, want empty", exts[1].Error)
+	}
+}

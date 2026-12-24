@@ -265,3 +265,62 @@ func TestGetBackgroundImageReadsPNGAndJPEG(t *testing.T) {
 		}
 	}
 }
+
+func TestLookPreviewLink(t *testing.T) {
+	var sent []string
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		route := r.Method + " " + r.URL.Path
+		if route == "GET /v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		sent = append(sent, route+" "+string(b))
+		writeJSON(w, 200, `{"url":"https://api.example.test/v1/preview-link/signed","expiresAt":"2026-12-16T10:15:00Z"}`)
+	})
+	link, err := c.CreateLookPreviewLink(context.Background(), projID, Look{PrimaryColor: "#112233", Font: "inter", ProductName: "Acme"}, "sign_up")
+	if err != nil || link.URL != "https://api.example.test/v1/preview-link/signed" || link.ExpiresAt != "2026-12-16T10:15:00Z" {
+		t.Fatalf("link=%+v err=%v", link, err)
+	}
+	if len(sent) != 1 || !strings.HasPrefix(sent[0], "POST /v1/workspaces/"+wsID+"/projects/"+projID+"/branding/preview-link {") {
+		t.Fatalf("sent = %v", sent)
+	}
+	for _, want := range []string{`"screen":"sign_up"`, `"primaryColor":"#112233"`, `"productName":"Acme"`} {
+		if !strings.Contains(sent[0], want) {
+			t.Errorf("request lacks %s: %s", want, sent[0])
+		}
+	}
+}
+
+func TestLookPreviewLinkRefusal(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		writeProblem(w, 400, `{"code":"invalid_request","message":"screen is not one of the screens."}`)
+	})
+	_, err := c.CreateLookPreviewLink(context.Background(), projID, Look{PrimaryColor: "#112233", Font: "system"}, "home")
+	if e, ok := AsAPIError(err); !ok || e.StatusCode != 400 {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestLookLogoPosition(t *testing.T) {
+	if lookToDraftInput(Look{}).LogoPosition != nil || lookToAPI(Look{}).LogoPosition != nil {
+		t.Fatal("unset logo position should be omitted")
+	}
+	for _, layout := range []string{"card", "split", "full"} {
+		for _, position := range []string{"inside", "outside"} {
+			l := Look{Layout: layout, LogoPosition: position}
+			b := lookToAPI(l)
+			if got := lookFromAPI(&b); got.LogoPosition != position || got.Layout != layout {
+				t.Errorf("preview for %s %s = %+v", layout, position, got)
+			}
+			in := lookToDraftInput(l)
+			if in.LogoPosition == nil || string(*in.LogoPosition) != position || in.Layout == nil || string(*in.Layout) != layout {
+				t.Errorf("draft for %s %s = %+v", layout, position, in)
+			}
+		}
+	}
+}

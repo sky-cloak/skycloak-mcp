@@ -283,10 +283,10 @@ func TestListApps(t *testing.T) {
 			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
 		case appPath:
 			if r.URL.Query().Get("cursor") == "" {
-				writeJSON(w, 200, `{"items":[{"id":"`+projID+`","name":"Web","oauthId":"client-1","clientType":"confidential","grantTypes":["authorization_code"],"redirectUris":["https://a.example.test/cb"],"protocol":"oidc"}],"nextCursor":"p2"}`)
+				writeJSON(w, 200, `{"items":[{"id":"`+projID+`","name":"Web","clientId":"client-1","clientType":"confidential","grantTypes":["authorization_code"],"redirectUris":["https://a.example.test/cb"],"protocol":"oidc"}],"nextCursor":"p2"}`)
 				return
 			}
-			writeJSON(w, 200, `{"items":[{"name":"Mobile","oauthId":"client-2","clientType":"public","grantTypes":[],"redirectUris":["app://cb"]}]}`)
+			writeJSON(w, 200, `{"items":[{"name":"Mobile","clientId":"client-2","clientType":"public","grantTypes":[],"redirectUris":["app://cb"]}]}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -331,7 +331,7 @@ func TestCreateApp(t *testing.T) {
 			if u := fmt.Sprint(body["postLogoutRedirectUris"]); u != "[http://localhost:3000]" {
 				t.Errorf("postLogoutRedirectUris = %s", u)
 			}
-			writeJSON(w, 201, `{"id":"`+projID+`","name":"Web","oauthId":"client-1","clientType":"confidential","grantTypes":["authorization_code","refresh_token"],"redirectUris":["https://a.example.test/cb"],"postLogoutRedirectUris":["http://localhost:3000"],"clientSecret":"s3cret-value"}`)
+			writeJSON(w, 201, `{"id":"`+projID+`","name":"Web","clientId":"client-1","clientType":"confidential","grantTypes":["authorization_code","refresh_token"],"redirectUris":["https://a.example.test/cb"],"postLogoutRedirectUris":["http://localhost:3000"],"clientSecret":"s3cret-value"}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -376,7 +376,7 @@ func TestCreateAppLeavesOutPostLogoutURIsWhenNoneGiven(t *testing.T) {
 			if _, ok := body["postLogoutRedirectUris"]; ok {
 				t.Errorf("postLogoutRedirectUris sent without a value: %v", body)
 			}
-			writeJSON(w, 201, `{"name":"Web","oauthId":"client-1","clientType":"public","grantTypes":[],"redirectUris":["https://a.example.test/cb"]}`)
+			writeJSON(w, 201, `{"name":"Web","clientId":"client-1","clientType":"public","grantTypes":[],"redirectUris":["https://a.example.test/cb"]}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -417,7 +417,7 @@ func updateAppServer(t *testing.T, body *map[string]any) *Client {
 			if err := json.NewDecoder(r.Body).Decode(body); err != nil {
 				t.Errorf("body: %v", err)
 			}
-			writeJSON(w, 200, `{"id":"`+appID+`","name":"Web","oauthId":"client-1","clientType":"public","protocol":"oidc","grantTypes":["authorization_code"],"redirectUris":["https://a.example.test/cb"],"postLogoutRedirectUris":["https://a.example.test/"]}`)
+			writeJSON(w, 200, `{"id":"`+appID+`","name":"Web","clientId":"client-1","clientType":"public","protocol":"oidc","grantTypes":["authorization_code"],"redirectUris":["https://a.example.test/cb"],"postLogoutRedirectUris":["https://a.example.test/"]}`)
 		default:
 			http.NotFound(w, r)
 		}
