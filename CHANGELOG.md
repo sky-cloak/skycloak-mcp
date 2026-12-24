@@ -6,8 +6,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Project tools never return a secret. `skycloak_create_app` always asks the API for a reveal link and returns the IDs, client ID, URLs and that link, in its text and its structured result; a confidential app's client secret is shown once at the link, in the console, and never in the chat, and the tool description says so. A secret passed in, such as a provider's client secret, is never echoed. A test runs every registered project tool against a fake API that plants secrets and fails if any result holds one. The API client is regenerated for the link option.
+
 ### Changed
+- **Breaking:** the `client_secret` field of the `skycloak_create_app` result is removed and replaced by `reveal_link` and `reveal_expires_at`. A confidential app's secret is shown once at the reveal link, so callers that read it from the result must open the link instead.
 - In broker mode, `/mcp` now returns `403` before either exchange when a token names both sides. Request exactly one side to use its tools. Broker mode remains off by default.
+
+### Fixed
+- Provider errors keep the status, code and message while redacting the supplied client secret. The Google and GitHub provider tools now refuse a `client_secret` shorter than 4 characters.
 
 ## [0.40.0] - 2026-12-23
 

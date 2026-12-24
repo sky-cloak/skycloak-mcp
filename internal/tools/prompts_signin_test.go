@@ -149,9 +149,7 @@ func TestSignInCodeFilePaths(t *testing.T) {
 func TestSignInCodeConfidentialAppPointsToTheEnvironmentForItsSecret(t *testing.T) {
 	app := signInApp()
 	app.Type = "confidential"
-	const secretSentinel = "test-only-client-secret-sentinel"
 	api := signInStub(app)
-	api.createdApp = platform.CreatedApp{App: app, ClientSecret: secretSentinel}
 	text, err := signInPrompt(t, api, map[string]string{"framework": "express", "project_id": signInProject, "app_id": "app-1"})
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +157,7 @@ func TestSignInCodeConfidentialAppPointsToTheEnvironmentForItsSecret(t *testing.
 	if !strings.Contains(text, "OIDC_CLIENT_SECRET") || !strings.Contains(text, "confidential") {
 		t.Error("a confidential app should be told where its secret goes")
 	}
-	if strings.Contains(text, secretSentinel) || regexp.MustCompile(`(?i)client_secret\s*[:=]\s*["'][^"']`).MatchString(text) {
+	if regexp.MustCompile(`(?i)client_secret\s*[:=]\s*["'][^"']`).MatchString(text) {
 		t.Error("text holds a client secret value")
 	}
 }

@@ -276,7 +276,7 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_get_project` | returns a project's sign-in address and token issuer | no |
 | `skycloak_create_project` | creates a project from a name and a region (`us` or `eu`, which cannot change later) | yes |
 | `skycloak_list_project_apps` | lists a project's apps | no |
-| `skycloak_create_app` | adds an app from a name, a type (`confidential` or `public`) and redirect URIs (and optionally post-logout redirect URIs), and prints a connection template with the issuer, client ID and redirect URIs; a confidential app's client secret is shown once | yes |
+| `skycloak_create_app` | adds an app from a name, a type (`confidential` or `public`) and redirect URIs (and optionally post-logout redirect URIs), and prints a connection template with the issuer, client ID and redirect URIs; a confidential app's client secret is never returned, the result holds a link that shows it once | yes |
 | `skycloak_update_app` | changes an app's redirect URIs, post-logout redirect URIs or both; a list left out stays as it is | yes |
 | `skycloak_list_providers` | lists a project's sign-in providers; client secrets are never shown | no |
 | `skycloak_add_google_provider` | adds Google sign-in with Skycloak dev keys by default (no client ID or secret, no Google console step, development projects only); give both `client_id` and `client_secret` made at Google to use your own keys instead, which returns the callback address to register there | yes |
@@ -315,12 +315,14 @@ Setting or removing a logo, logo icon or favicon takes effect at once and leaves
 
 Setup for Claude Code and Cursor, and the order to use these tools in, is in [docs/sign-in-setup.md](docs/sign-in-setup.md).
 
+These tools never return a secret, in their text or their structured result. A tool that creates or rotates a secret returns the IDs, client ID, URLs and a link instead; the secret is shown once at that link, in the console, to a signed-in member of the workspace, and never in the chat. A secret you pass in, such as a provider's client secret, is accepted and never echoed back.
+
 An example flow, asking the assistant in plain words:
 
 1. "Create a project called `acme` in `us`." (`skycloak_create_project`)
-2. "Create a confidential app `web` in it with redirect URI `https://app.example.com/callback`." (`skycloak_create_app`; keep the client secret it shows, it is not shown again)
+2. "Create a confidential app `web` in it with redirect URI `https://app.example.com/callback`." (`skycloak_create_app`; open the link it returns to see the client secret once, and store it then)
 3. To use your own Google OAuth client, create one in the Google Cloud console, then: "Add Google to the project with client ID `...` and secret `...`." (`skycloak_add_google_provider`). Register the callback address it returns, `https://<project sign-in host>/broker/callback`, as an authorized redirect URI at Google. Each custom domain that serves sign-in needs its own entry. The Google button then shows on the project's sign-in page whether the broker setting is on or off, so no setting change is needed; open a sign-in from the app to see it. If it does not show, check that `skycloak_list_providers` lists the Google provider. To try Google sign-in on a development project first, skip the console: "Add Google to the project." With no client ID or secret it uses dev keys, and no redirect URI needs registering. Giving only one of the two is refused, and production projects refuse dev keys and use their own.
-4. Put the connection template from step 2 (`OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_REDIRECT_URI`) and the client secret into your app's OIDC settings. Only `skycloak_create_app` prints the full template; later, `skycloak_get_project` returns the issuer and `skycloak_list_project_apps` the client ID.
+4. Put the connection template from step 2 (`OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_REDIRECT_URI`) and the client secret from the link into your app's OIDC settings. Only `skycloak_create_app` prints the full template; later, `skycloak_get_project` returns the issuer and `skycloak_list_project_apps` the client ID.
 
 Commands: `init` (browser sign-in), `run` (serve), `logout` (remove the stored key). `init` accepts `--workspace <id>`, `--allow-writes`, `--allow-credentials`, and `--ttl-days` (default 90).
 

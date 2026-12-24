@@ -2,8 +2,11 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -100,7 +103,7 @@ func listProvidersHandler(api BrokerAPI) mcp.ToolHandlerFor[ProjectInput, ListPr
 type AddGoogleProviderInput struct {
 	ProjectID    string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
 	ClientID     string `json:"client_id,omitempty" jsonschema:"optional: the OAuth client ID created at Google; give it together with client_secret to use your own keys, or leave both out to use Skycloak dev keys"`
-	ClientSecret string `json:"client_secret,omitempty" jsonschema:"optional: the OAuth client secret created at Google; give it together with client_id to use your own keys, or leave both out to use Skycloak dev keys"`
+	ClientSecret string `json:"client_secret,omitempty" jsonschema:"optional: the OAuth client secret created at Google (at least 4 characters); give it together with client_id to use your own keys, or leave both out to use Skycloak dev keys"`
 }
 
 // AddGoogleProviderOutput is the new provider and where to register it.
@@ -115,7 +118,7 @@ type AddGoogleProviderOutput struct {
 type AddGithubProviderInput struct {
 	ProjectID    string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
 	ClientID     string `json:"client_id,omitempty" jsonschema:"optional: the OAuth app client ID created at GitHub; give it together with client_secret to use your own keys, or leave both out to use Skycloak dev keys"`
-	ClientSecret string `json:"client_secret,omitempty" jsonschema:"optional: the OAuth app client secret created at GitHub; give it together with client_id to use your own keys, or leave both out to use Skycloak dev keys"`
+	ClientSecret string `json:"client_secret,omitempty" jsonschema:"optional: the OAuth app client secret created at GitHub (at least 4 characters); give it together with client_id to use your own keys, or leave both out to use Skycloak dev keys"`
 }
 
 // AddGithubProviderOutput is the new provider and where to register it.
@@ -156,6 +159,7 @@ func addGithubProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGithubProvide
 // The secret is sent to the API and never appears in the result.
 func addSocialProvider(ctx context.Context, sp socialProvider, projectID, clientID, clientSecret string) (*mcp.CallToolResult, platform.Provider, string) {
 	clientID = strings.TrimSpace(clientID)
+	rawSecret := clientSecret
 	clientSecret = strings.TrimSpace(clientSecret)
 	switch {
 	case projectID == "":
@@ -166,13 +170,40 @@ func addSocialProvider(ctx context.Context, sp socialProvider, projectID, client
 		return errResult("client_secret was given without client_id. Give both to use your own keys, or leave both out to use Skycloak dev keys."), platform.Provider{}, ""
 	case clientSecret == "":
 		return errResult("client_id was given without client_secret. Give both to use your own keys, or leave both out to use Skycloak dev keys."), platform.Provider{}, ""
+	case utf8.RuneCountInString(clientSecret) < 4:
+		// Redacting shorter values can obscure ordinary words in a refusal.
+		return errResult("client_secret must be at least 4 characters long."), platform.Provider{}, ""
 	}
 	p, callback, err := sp.addOwn(ctx, projectID, clientID, clientSecret)
 	if err != nil {
-		return platformToolError(err), platform.Provider{}, ""
+		res := platformToolError(err)
+		redact := providerSecretRedactor(rawSecret, clientSecret)
+		for _, content := range res.Content {
+			if text, ok := content.(*mcp.TextContent); ok {
+				text.Text = redact.Replace(text.Text)
+			}
+		}
+		return res, platform.Provider{}, ""
 	}
 	text := fmt.Sprintf("Added the %[1]s provider with your own keys (id %[2]s). Register this address at %[1]s as %[3]s:\n%[4]s\nThe %[1]s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the %[1]s provider is listed.\nIf the project is also served on a custom domain, register https://<host>%[5]s at %[1]s as well for each such host, because each sign-in host needs its own %[6]s.", sp.name, p.ID, sp.callbackKind, callback, platform.CallbackPath, sp.entryName)
 	return brokerText(text), p, callback
+}
+
+// A refusal may quote the input as JSON (with or without HTML escaping) or include it in a URL.
+func providerSecretRedactor(raw, trimmed string) *strings.Replacer {
+	var pairs []string
+	for _, value := range []string{raw, trimmed} {
+		quoted, _ := json.Marshal(value)
+		var unescaped strings.Builder
+		enc := json.NewEncoder(&unescaped)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(value)
+		plain := strings.TrimSuffix(unescaped.String(), "\n")
+		for _, form := range []string{value, string(quoted[1 : len(quoted)-1]), plain[1 : len(plain)-1], url.QueryEscape(value), url.PathEscape(value)} {
+			pairs = append(pairs, form, "[redacted]")
+		}
+	}
+	return strings.NewReplacer(pairs...)
 }
 
 func addSocialDevKeys(ctx context.Context, sp socialProvider, projectID string) (*mcp.CallToolResult, platform.Provider, string) {
