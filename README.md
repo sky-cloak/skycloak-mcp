@@ -1,5 +1,7 @@
 # Skycloak
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-sky-cloak-skycloak-mcp-143366a2/badge.svg)](https://www.tensorblock.co/mcp/servers/github-sky-cloak-skycloak-mcp-143366a2)
+
 [![Smithery](https://img.shields.io/badge/Smithery-skycloak%2Fkeycloak--mcp-ea580c)](https://smithery.ai/servers/skycloak/keycloak-mcp)
 
 Manage Skycloak from any MCP client: Keycloak clusters, realms, apps, SSO, users, domains, audit events.
