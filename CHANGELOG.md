@@ -11,6 +11,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 - **Breaking:** the `client_secret` field of the `skycloak_create_app` result is removed and replaced by `reveal_link` and `reveal_expires_at`. A confidential app's secret is shown once at the reveal link, so callers that read it from the result must open the link instead.
+- In broker mode, `/mcp` now returns `403` before either exchange when a token names both sides. Request exactly one side to use its tools. Broker mode remains off by default.
 
 ### Fixed
 - Provider errors keep the status, code and message while redacting the supplied client secret. The Google and GitHub provider tools now refuse a `client_secret` shorter than 4 characters.
