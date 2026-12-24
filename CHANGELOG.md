@@ -8,6 +8,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 - In broker mode, `/mcp` now returns `403` before either exchange when a token names both sides. Request exactly one side to use its tools. Broker mode remains off by default.
+- The plugin bundle names its icon only in the Claude manifest, as the Claude plugin directory requires. The Antigravity manifest no longer sets a logo.
 
 ## [0.40.0] - 2026-12-23
 
