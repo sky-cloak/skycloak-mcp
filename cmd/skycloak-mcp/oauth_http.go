@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -207,19 +206,7 @@ type resolvedCredential struct {
 	// project is true when the key was exchanged for the project side of a
 	// broker sign-in, which is served the project tools.
 	project bool
-	// projectKey and projectReadOnly are set when the sign-in holds a session on
-	// both sides: apiKey is then the Managed Keycloak key and projectKey the
-	// project one, and project stays false.
-	projectKey      string
-	projectReadOnly bool
-	// platformWorkspace is what to tell a two-sided session about the project
-	// side's workspace.
-	platformWorkspace tools.PlatformWorkspace
 }
-
-// hasProject is true when a project session is held, alone or beside Managed
-// Keycloak's.
-func (c resolvedCredential) hasProject() bool { return c.project || c.projectKey != "" }
 
 type resolvedCredentialKey struct{}
 
@@ -242,6 +229,9 @@ var errNoSide = errors.New("this sign-in does not cover a Managed Keycloak accou
 
 // errNoSides means a broker token in broker mode covers neither side.
 var errNoSides = errors.New("this sign-in does not cover a Managed Keycloak account or a project account")
+
+// errBothSides means a broker token in broker mode carries more than one side.
+var errBothSides = errors.New("token carries more than one side. Sign in again with one account")
 
 // errBrokerModeNeedsBroker is returned when broker mode is on with no broker to
 // verify tokens against.
@@ -357,17 +347,12 @@ type oauthBridge struct {
 	// console is true when tokens come from the console issuer: signature,
 	// issuer, audience and expiry are checked, as on the signed-in path.
 	console bool
-	// mode is true in broker mode: each side a token names is exchanged, and the
-	// tools of every side that answered are served together.
+	// Broker mode requires exactly one side before either exchange.
 	mode bool
 	// budget bounds verification and the exchange together on each request.
 	budget time.Duration
 	// platformExchanger swaps a token that covers the project side for a key.
 	platformExchanger *platform.Exchanger
-	// namedSides remembers which side each named workspace belongs to.
-	namedSides namedSides
-	// cfg is kept to log a side that failed while the other was served.
-	cfg httpConfig
 }
 
 func newExchanger(cfg httpConfig) *oauth.Exchanger {
@@ -389,7 +374,6 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 		console:   cfg.consoleIssuer != "",
 		mode:      cfg.brokerModeOn(),
 		budget:    resolveBudget,
-		cfg:       cfg,
 	}
 	if cfg.resolveBudget > 0 {
 		b.budget = cfg.resolveBudget
@@ -561,7 +545,7 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 		case http.StatusBadRequest, http.StatusForbidden, http.StatusTooManyRequests:
 			status, body = exchangeErr.Status, exchangeErr.Error()
 		}
-	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, errNoSides), errors.Is(err, errNoOrganization), errors.Is(err, oauth.ErrNotPermitted),
+	case errors.Is(err, errNoScopes), errors.Is(err, errNoSide), errors.Is(err, errNoSides), errors.Is(err, errBothSides), errors.Is(err, errNoOrganization), errors.Is(err, oauth.ErrNotPermitted),
 		errors.Is(err, errNoPick), errors.Is(err, errOtherWorkspace):
 		status, body = http.StatusForbidden, err.Error()
 	default:
@@ -679,12 +663,7 @@ func hostOf(raw string) string {
 	return u.Host
 }
 
-// resolveSide serves a broker token in broker mode. Each side the token names
-// is exchanged on its own: Managed Keycloak at the dashboard's session-key
-// exchange, the project side at the project exchange. A token that names
-// neither is refused before anything is exchanged. When it names both and one
-// exchange fails, the person keeps the other side's tools and the failure is
-// logged; only when every exchange fails is the sign-in refused.
+// resolveSide checks the token before workspace picks can narrow its sides.
 func (b *oauthBridge) resolveSide(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
 	var named []string
 	for _, side := range []string{oauth.SideManagedKeycloak, oauth.SidePlatform} {
@@ -695,15 +674,14 @@ func (b *oauthBridge) resolveSide(ctx context.Context, token, workspaceID string
 	if len(named) == 0 {
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoSides}
 	}
+	if len(named) > 1 {
+		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errBothSides}
+	}
 	served, err := pickedSides(claims, workspaceID, named...)
 	if err != nil {
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: err}
 	}
-	managed, project := slices.Contains(served, oauth.SideManagedKeycloak), slices.Contains(served, oauth.SidePlatform)
-	switch {
-	case managed && project:
-		return b.resolveBothSides(ctx, token, workspaceID, claims)
-	case managed:
+	if served[0] == oauth.SideManagedKeycloak {
 		return b.managedCredential(ctx, b.exchanger, token, workspaceID, claims)
 	}
 	return b.projectCredential(ctx, token, workspaceID, claims)
@@ -724,130 +702,6 @@ func (b *oauthBridge) projectCredential(ctx context.Context, token, workspaceID 
 		project:   true,
 		workspace: pickedAs(tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason}, pick),
 	}, nil
-}
-
-// resolveBothSides exchanges the token on both sides at once, so the second
-// exchange does not spend the first one's share of the budget. Each side gets
-// its own session; nothing links the two accounts.
-//
-// A named workspace belongs to one side. Once that side has accepted it, the
-// other one opens its session as if none was named, and while the first side
-// does not accept it nothing is served in its place. With picks each side asks
-// for its own, so there is no owner to find.
-func (b *oauthBridge) resolveBothSides(ctx context.Context, token, workspaceID string, claims *oauth.Claims) (resolvedCredential, error) {
-	key := namedSideKey(token, claims.Subject, workspaceID)
-	managedWorkspace, projectWorkspace := workspaceID, workspaceID
-	named := b.namedSides.get(key)
-	switch named {
-	case oauth.SideManagedKeycloak:
-		projectWorkspace = ""
-	case oauth.SidePlatform:
-		managedWorkspace = ""
-	}
-
-	var (
-		managed    resolvedCredential
-		managedErr error
-		done       = make(chan struct{})
-	)
-	go func() {
-		defer close(done)
-		managed, managedErr = b.managedCredential(ctx, b.exchanger, token, managedWorkspace, claims)
-	}()
-	project, projectErr := b.projectCredential(ctx, token, projectWorkspace, claims)
-	<-done
-
-	switch {
-	case workspaceID == "":
-	case claims.Workspaces != nil:
-		if managedErr != nil && sameWorkspace(workspaceID, claims.Workspaces[oauth.SideManagedKeycloak]) {
-			return resolvedCredential{}, managedErr
-		}
-		if projectErr != nil && sameWorkspace(workspaceID, claims.Workspaces[oauth.SidePlatform]) {
-			return resolvedCredential{}, projectErr
-		}
-	case named == oauth.SideManagedKeycloak && managedErr != nil:
-		b.namedSides.forget(key)
-		return resolvedCredential{}, managedErr
-	case named == oauth.SidePlatform && projectErr != nil:
-		b.namedSides.forget(key)
-		return resolvedCredential{}, projectErr
-	case named != "":
-	case managedErr == nil && refusedWorkspace(projectErr):
-		named = oauth.SideManagedKeycloak
-		b.namedSides.put(key, named)
-		project, projectErr = b.projectCredential(ctx, token, "", claims)
-	case projectErr == nil && refusedWorkspace(managedErr):
-		b.namedSides.put(key, oauth.SidePlatform)
-		managed, managedErr = b.managedCredential(ctx, b.exchanger, token, "", claims)
-	}
-
-	switch {
-	case managedErr == nil && projectErr == nil:
-		managed.projectKey = project.apiKey
-		managed.projectReadOnly = project.readOnly
-		managed.platformWorkspace.Current = project.workspace
-		managed.subject = claims.Subject
-		return managed, nil
-	case managedErr == nil:
-		b.logSideFailure("project", projectErr)
-		var refusal *platform.ExchangeError
-		if errors.As(projectErr, &refusal) {
-			for _, c := range refusal.Workspaces {
-				managed.platformWorkspace.Choices = append(managed.platformWorkspace.Choices, tools.Workspace{ID: c.ID, Name: c.Name})
-			}
-			managed.platformWorkspace.ReplacesNamed = named == oauth.SideManagedKeycloak
-		}
-		managed.platformWorkspace.ProjectUnreachable = claims.Workspaces[oauth.SidePlatform] != "" && unreachable(projectErr)
-		return managed, nil
-	case projectErr == nil:
-		b.logSideFailure("managed_keycloak", managedErr)
-		project.platformWorkspace.ManagedUnreachable = claims.Workspaces[oauth.SideManagedKeycloak] != "" && unreachable(managedErr)
-		return project, nil
-	}
-	// Neither side answered. The project failure is logged here and the
-	// Managed Keycloak one is what the caller is told, as for a single side.
-	b.logSideFailure("project", projectErr)
-	return resolvedCredential{}, managedErr
-}
-
-// unreachable reports whether an exchange failed without refusing anything: no
-// answer, a server error or a rate limit.
-func unreachable(err error) bool {
-	var dashboard *oauth.StatusError
-	if errors.As(err, &dashboard) {
-		return temporaryStatus(dashboard.Status)
-	}
-	var project *platform.ExchangeError
-	if errors.As(err, &project) {
-		return temporaryStatus(project.Status)
-	}
-	var network net.Error
-	return errors.As(err, &network) || errors.Is(err, io.ErrUnexpectedEOF)
-}
-
-func temporaryStatus(status int) bool {
-	return status >= http.StatusInternalServerError || status == http.StatusTooManyRequests
-}
-
-// refusedWorkspace reports whether a side's exchange answered 403, which is how
-// each refuses a workspace the person is not a member of.
-func refusedWorkspace(err error) bool {
-	var dashboard *oauth.StatusError
-	if errors.As(err, &dashboard) {
-		return dashboard.Status == http.StatusForbidden
-	}
-	var project *platform.ExchangeError
-	return errors.As(err, &project) && project.Status == http.StatusForbidden
-}
-
-// logSideFailure records that one side of a two-sided sign-in was left out of
-// the session. The line carries the stage, the statuses and the person's
-// subject, never the token or a key.
-func (b *oauthBridge) logSideFailure(side string, err error) {
-	fields := append([]string{"side=" + side}, failureFields(b.cfg, err)...)
-	fields = append(fields, "err="+quoteDetail(err.Error()))
-	b.cfg.logf("broker side left out of the session: %s", strings.Join(fields, " "))
 }
 
 // projectSession waits for the project exchange no longer than ctx allows. The

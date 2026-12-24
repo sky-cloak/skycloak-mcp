@@ -205,7 +205,7 @@ func TestBoolFromEnv(t *testing.T) {
 }
 
 // With the login realm trusted and broker mode on, a realm token is served
-// Managed Keycloak only and a broker token each side it names, whichever of the
+// Managed Keycloak only and a broker token the one side it names, whichever of the
 // two is advertised. The sides scope is asked for only with the broker.
 func TestSecondIssuerWithBrokerMode(t *testing.T) {
 	for _, tt := range []struct {
@@ -248,11 +248,8 @@ func TestSecondIssuerWithBrokerMode(t *testing.T) {
 				"sides": []string{"managed_keycloak", "platform"},
 				"exp":   time.Now().Add(time.Hour).Unix(), "iat": time.Now().Add(-time.Minute).Unix(),
 			})
-			names, _ = signedInTools(t, st.ts.URL+"/mcp", both)
-			for _, tool := range []string{"skycloak_list_clusters", "skycloak_list_projects"} {
-				if !slices.Contains(names, tool) {
-					t.Errorf("two-sided broker tools are missing %s: %v", tool, names)
-				}
+			if status, body, _ := postStatus(t, st.ts.URL+"/mcp", both); status != http.StatusForbidden || !strings.Contains(body, "Sign in again with one account") {
+				t.Errorf("both sides = %d %q, want 403 asking to sign in again with one account", status, body)
 			}
 
 			if got := initStatus(t, st.ts.URL, st.stranger.token(t, "person-1")); got != http.StatusUnauthorized {
