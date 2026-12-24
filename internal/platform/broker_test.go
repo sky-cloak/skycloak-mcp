@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -11,6 +12,21 @@ import (
 )
 
 const provID = "33333333-3333-3333-3333-333333333333"
+
+// marshalledKeys is v as a tool result puts it on the wire, so a wrong JSON
+// tag fails a test that the Go struct fields alone would pass.
+func marshalledKeys(t *testing.T, v any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
 
 func brokerHandler(onCreate func(body string)) http.HandlerFunc {
 	base := "/v1/workspaces/" + wsID + "/projects/" + projID
@@ -23,9 +39,9 @@ func brokerHandler(onCreate func(body string)) http.HandlerFunc {
 		case "POST " + base + "/broker/providers":
 			b, _ := io.ReadAll(r.Body)
 			onCreate(string(b))
-			writeJSON(w, 201, `{"id":"`+provID+`","name":"Google","type":"google","oauthId":"cid","issuer":"https://accounts.example.test"}`)
+			writeJSON(w, 201, `{"id":"`+provID+`","name":"Google","type":"google","clientId":"cid","issuer":"https://accounts.example.test"}`)
 		case "GET " + base + "/broker/providers":
-			writeJSON(w, 200, `{"items":[{"id":"`+provID+`","name":"Google","type":"google","oauthId":"cid"}]}`)
+			writeJSON(w, 200, `{"items":[{"id":"`+provID+`","name":"Google","type":"google","clientId":"cid"}]}`)
 		case "DELETE " + base + "/broker/providers/" + provID:
 			w.WriteHeader(204)
 		case "GET " + base + "/broker/setting":
@@ -49,10 +65,17 @@ func TestAddGoogleProvider(t *testing.T) {
 	if callback != "https://acme.example.test/broker/callback" {
 		t.Fatalf("callback = %q", callback)
 	}
-	if p.ID != provID || p.Type != "google" || p.OAuthID != "cid" {
+	if p.ID != provID || p.Type != "google" || p.ClientID != "cid" {
 		t.Fatalf("provider = %+v", p)
 	}
-	for _, want := range []string{`"type":"google"`, `"oauthId":"cid"`, `"clientSecret":"csecret"`} {
+	keys := marshalledKeys(t, p)
+	if keys["client_id"] != "cid" {
+		t.Errorf("tool output = %v, want client_id %q", keys, "cid")
+	}
+	if _, ok := keys["oauth_id"]; ok {
+		t.Errorf("tool output still carries oauth_id: %v", keys)
+	}
+	for _, want := range []string{`"type":"google"`, `"clientId":"cid"`, `"clientSecret":"csecret"`} {
 		if !strings.Contains(sent, want) {
 			t.Errorf("request %s lacks %s", sent, want)
 		}
@@ -73,7 +96,7 @@ func TestAddGoogleDevKeysProvider(t *testing.T) {
 			t.Errorf("request %s lacks %s", sent, want)
 		}
 	}
-	if strings.Contains(sent, "oauthId") || strings.Contains(sent, "clientSecret") {
+	if strings.Contains(sent, "clientId") || strings.Contains(sent, "clientSecret") {
 		t.Errorf("dev keys send no ID and no secret: %s", sent)
 	}
 }
@@ -88,7 +111,7 @@ func TestAddGithubProvider(t *testing.T) {
 	if callback != "https://acme.example.test/broker/callback" {
 		t.Fatalf("callback = %q", callback)
 	}
-	for _, want := range []string{`"type":"github"`, `"oauthId":"cid"`, `"clientSecret":"csecret"`} {
+	for _, want := range []string{`"type":"github"`, `"clientId":"cid"`, `"clientSecret":"csecret"`} {
 		if !strings.Contains(sent, want) {
 			t.Errorf("request %s lacks %s", sent, want)
 		}
@@ -106,7 +129,7 @@ func TestAddGithubDevKeysProvider(t *testing.T) {
 			t.Errorf("request %s lacks %s", sent, want)
 		}
 	}
-	if strings.Contains(sent, "oauthId") || strings.Contains(sent, "clientSecret") {
+	if strings.Contains(sent, "clientId") || strings.Contains(sent, "clientSecret") {
 		t.Errorf("dev keys send no ID and no secret: %s", sent)
 	}
 }

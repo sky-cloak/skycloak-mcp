@@ -37,3 +37,21 @@ func TestKeyIsEmptyWithoutAGrantClaim(t *testing.T) {
 		}
 	}
 }
+
+func TestKeyTellsPickedWorkspacesApart(t *testing.T) {
+	first := token(`{"sub":"p","workspaces":{"platform":"a","managed_keycloak":"b"}}`)
+	reordered := token(`{"sub":"p","iat":2,"workspaces":{"managed_keycloak":"b","platform":"a"}}`)
+	second := token(`{"sub":"p","workspaces":{"platform":"c","managed_keycloak":"b"}}`)
+	if Key(first) == "" || Key(first) != Key(reordered) {
+		t.Fatalf("one pick got %q and %q", Key(first), Key(reordered))
+	}
+	if Key(first) == Key(second) {
+		t.Fatal("two picks share a key")
+	}
+	if Key(token(`{"grant_id":"g","workspaces":{"platform":"a"}}`)) == Key(token(`{"grant_id":"g","workspaces":{"platform":"c"}}`)) {
+		t.Fatal("two picks of one grant share a key")
+	}
+	if Key(token(`{"sub":"p","grant_id":"g-1"}`)) != "g:g-1" {
+		t.Fatal("a token with no picks must keep its key")
+	}
+}
