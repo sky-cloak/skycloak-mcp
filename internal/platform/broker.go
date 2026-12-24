@@ -179,23 +179,10 @@ func (c *Client) AddProvider(ctx context.Context, projectID string, p NewProvide
 	return providerFromAPI(resp.JSON201), callback, nil
 }
 
-// AddGoogleProvider adds the Google provider with the project's own keys, the
-// same way as AddProvider with kind google.
-func (c *Client) AddGoogleProvider(ctx context.Context, projectID, clientID, clientSecret string) (Provider, string, error) {
-	return c.AddProvider(ctx, projectID, NewProvider{Kind: string(platformclient.BrokerProviderTypeGoogle), OAuthID: clientID, ClientSecret: clientSecret})
-}
-
 // AddGithubProvider adds the GitHub provider to a project and returns it with
-// the address to register at GitHub, built the same way as for Google.
+// the address to register at GitHub, the same way as AddProvider with kind github.
 func (c *Client) AddGithubProvider(ctx context.Context, projectID, clientID, clientSecret string) (Provider, string, error) {
 	return c.AddProvider(ctx, projectID, NewProvider{Kind: string(platformclient.BrokerProviderTypeGithub), OAuthID: clientID, ClientSecret: clientSecret})
-}
-
-// AddGoogleDevKeysProvider adds the Google provider with Skycloak dev keys, so
-// no OAuth client is needed. The API allows it on development projects only.
-func (c *Client) AddGoogleDevKeysProvider(ctx context.Context, projectID string) (Provider, error) {
-	p, _, err := c.AddProvider(ctx, projectID, NewProvider{Kind: string(platformclient.BrokerProviderTypeGoogle), DevKeys: true})
-	return p, err
 }
 
 // AddGithubDevKeysProvider adds the GitHub provider with Skycloak dev keys, so

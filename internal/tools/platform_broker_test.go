@@ -45,16 +45,6 @@ func (s *stubBroker) AddProvider(_ context.Context, project string, p platform.N
 	return platform.Provider{ID: "prov-1", Name: name, Type: p.Kind, ClientID: p.OAuthID, DevKeys: p.DevKeys}, callback, s.err
 }
 
-// The Google methods go through AddProvider, as the client's do.
-func (s *stubBroker) AddGoogleProvider(ctx context.Context, project, id, secret string) (platform.Provider, string, error) {
-	return s.AddProvider(ctx, project, platform.NewProvider{Kind: "google", OAuthID: id, ClientSecret: secret})
-}
-
-func (s *stubBroker) AddGoogleDevKeysProvider(ctx context.Context, project string) (platform.Provider, error) {
-	p, _, err := s.AddProvider(ctx, project, platform.NewProvider{Kind: "google", DevKeys: true})
-	return p, err
-}
-
 func (s *stubBroker) AddGithubProvider(_ context.Context, project, id, secret string) (platform.Provider, string, error) {
 	s.calls = append(s.calls, "add-github "+project+" "+id+" "+secret)
 	return platform.Provider{ID: "prov-2", Name: "GitHub", Type: "github", ClientID: id}, s.callback, s.err
@@ -545,8 +535,13 @@ func TestAddProviderToolDescriptions(t *testing.T) {
 
 func TestAliasMatchesKindGoogle(t *testing.T) {
 	cb := "https://acme.example.test/broker/callback"
-	for _, dev := range []bool{false, true} {
-		a, b := &stubBroker{callback: cb}, &stubBroker{callback: cb}
+	refused := &platform.APIError{StatusCode: 409, Code: "conflict", Message: "The project already has a provider of this type."}
+	for _, tc := range []struct {
+		dev bool
+		err error
+	}{{false, nil}, {true, nil}, {false, refused}, {true, refused}} {
+		dev := tc.dev
+		a, b := &stubBroker{callback: cb, err: tc.err}, &stubBroker{callback: cb, err: tc.err}
 		in := AddGoogleProviderInput{ProjectID: "p"}
 		kin := AddProviderInput{ProjectID: "p", Kind: "google", UseDevKeys: dev}
 		if !dev {
@@ -556,7 +551,7 @@ func TestAliasMatchesKindGoogle(t *testing.T) {
 		ares, aout, _ := addGoogleProviderHandler(a)(t.Context(), nil, in)
 		kres, kout := addProviderCall(b, kin)
 		if resultText(ares) != resultText(kres) || aout != kout || !slices.Equal(a.calls, b.calls) {
-			t.Errorf("dev=%t: alias %q %+v and kind google %q %+v differ", dev, resultText(ares), aout, resultText(kres), kout)
+			t.Errorf("dev=%t err=%v: alias %q %+v and kind google %q %+v differ", dev, tc.err, resultText(ares), aout, resultText(kres), kout)
 		}
 	}
 }

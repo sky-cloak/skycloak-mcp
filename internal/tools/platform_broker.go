@@ -17,8 +17,6 @@ import (
 type BrokerAPI interface {
 	ListProviders(ctx context.Context, projectID string) ([]platform.Provider, error)
 	AddProvider(ctx context.Context, projectID string, p platform.NewProvider) (platform.Provider, string, error)
-	AddGoogleProvider(ctx context.Context, projectID, clientID, clientSecret string) (platform.Provider, string, error)
-	AddGoogleDevKeysProvider(ctx context.Context, projectID string) (platform.Provider, error)
 	AddGithubProvider(ctx context.Context, projectID, clientID, clientSecret string) (platform.Provider, string, error)
 	AddGithubDevKeysProvider(ctx context.Context, projectID string) (platform.Provider, error)
 	DeleteProvider(ctx context.Context, projectID, providerID string) error
@@ -171,9 +169,9 @@ type AddGithubProviderOutput struct {
 	CallbackURL string            `json:"callback_url,omitempty" jsonschema:"the address to register at GitHub as the authorization callback URL; empty with dev keys, which need none"`
 }
 
-// socialProvider is what differs between the Google and GitHub tools.
+// socialProvider is how the GitHub tool names its provider and adds it.
 type socialProvider struct {
-	name         string // as shown to people: Google, GitHub
+	name         string // as shown to people: GitHub
 	callbackKind string // what the provider calls the registered address, with its article
 	callbackName string // the same term without an article
 	entryName    string // what a registered address is called as an entry in the provider's list
@@ -183,10 +181,17 @@ type socialProvider struct {
 }
 
 func addGoogleProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGoogleProviderInput, AddGoogleProviderOutput] {
-	sp := socialProvider{name: "Google", callbackKind: "an authorized redirect URI", callbackName: "redirect URI", entryName: "redirect entry", keyKind: "OAuth client", addOwn: api.AddGoogleProvider, addDev: api.AddGoogleDevKeysProvider}
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in AddGoogleProviderInput) (*mcp.CallToolResult, AddGoogleProviderOutput, error) {
-		res, p, callback := addSocialProvider(ctx, sp, in.ProjectID, in.ClientID, in.ClientSecret)
-		return res, AddGoogleProviderOutput{Provider: p, CallbackURL: callback}, nil
+		clientID, clientSecret := strings.TrimSpace(in.ClientID), strings.TrimSpace(in.ClientSecret)
+		if msg := oneKeyRefusal(clientID, clientSecret); in.ProjectID != "" && msg != "" {
+			return errResult(msg), AddGoogleProviderOutput{}, nil
+		}
+		// This tool has no use_dev_keys input: leaving both keys out asks for them.
+		res, out := addProvider(ctx, api, AddProviderInput{
+			ProjectID: in.ProjectID, Kind: "google",
+			ClientID: clientID, ClientSecret: clientSecret, UseDevKeys: clientID == "" && clientSecret == "",
+		})
+		return res, out, nil
 	}
 }
 
@@ -198,21 +203,32 @@ func addGithubProviderHandler(api BrokerAPI) mcp.ToolHandlerFor[AddGithubProvide
 	}
 }
 
-// addSocialProvider adds a Google or GitHub provider: with dev keys when no key
+// oneKeyRefusal returns why only one of the two keys is refused, or "" when both
+// or neither are given.
+func oneKeyRefusal(clientID, clientSecret string) string {
+	switch {
+	case clientID == "" && clientSecret != "":
+		return "client_secret was given without client_id. Give both to use your own keys, or leave both out to use Skycloak dev keys."
+	case clientID != "" && clientSecret == "":
+		return "client_id was given without client_secret. Give both to use your own keys, or leave both out to use Skycloak dev keys."
+	}
+	return ""
+}
+
+// addSocialProvider adds a GitHub provider: with dev keys when no key
 // is given, with the given keys when both are, and refused when only one is.
 // The secret is sent to the API and never appears in the result.
 func addSocialProvider(ctx context.Context, sp socialProvider, projectID, clientID, clientSecret string) (*mcp.CallToolResult, platform.Provider, string) {
 	clientID = strings.TrimSpace(clientID)
 	clientSecret = strings.TrimSpace(clientSecret)
-	switch {
-	case projectID == "":
+	if projectID == "" {
 		return errResult("project_id is required"), platform.Provider{}, ""
-	case clientID == "" && clientSecret == "":
+	}
+	if msg := oneKeyRefusal(clientID, clientSecret); msg != "" {
+		return errResult(msg), platform.Provider{}, ""
+	}
+	if clientID == "" {
 		return addSocialDevKeys(ctx, sp, projectID)
-	case clientID == "":
-		return errResult("client_secret was given without client_id. Give both to use your own keys, or leave both out to use Skycloak dev keys."), platform.Provider{}, ""
-	case clientSecret == "":
-		return errResult("client_id was given without client_secret. Give both to use your own keys, or leave both out to use Skycloak dev keys."), platform.Provider{}, ""
 	}
 	p, callback, err := sp.addOwn(ctx, projectID, clientID, clientSecret)
 	if err != nil {
@@ -260,7 +276,7 @@ func addProvider(ctx context.Context, api BrokerAPI, in AddProviderInput) (*mcp.
 		if apiErr, ok := platform.AsAPIError(err); ok && apiErr.StatusCode == 409 && in.UseDevKeys {
 			// The API answers every dev keys refusal with the same conflict code, so
 			// the hint names the likely causes and the API's own message follows.
-			res = errResult("Could not use dev keys. They work only on development projects in regions that offer them, and the project may already have a " + label + " provider (check with skycloak_list_providers). For a production project, create an OAuth client at the provider and pass its id and secret as client_id and client_secret. " + err.Error())
+			res = errResult("Could not use dev keys. They work only on development projects in regions that offer them, and the project may already have a " + label + " provider (check with skycloak_list_providers). For a production project, create an OAuth client " + target + " and pass its id and secret as client_id and client_secret. " + err.Error())
 		} else {
 			res = platformToolError(err)
 		}
