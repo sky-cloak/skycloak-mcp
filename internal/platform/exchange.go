@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -43,6 +44,8 @@ type Session struct {
 	// ReadOnly is true when the member's role only reads; Note then says who can write.
 	ReadOnly bool
 	Note     string
+	// owner digests the subject and grant the key was issued for: see Forget.
+	owner string
 }
 
 // WorkspaceChoice is one workspace a person who belongs to several could mean.
@@ -188,6 +191,7 @@ func (e *Exchanger) Session(ctx context.Context, token, subject, workspaceID str
 			return nil, err
 		}
 		e.log("session key exchange: request=%s grant=%q workspace=%q result=ok key=%s expires=%s", requestID(ctx), grant.Label(token), s.WorkspaceID, keyID(s.APIKey), s.ExpiresAt.UTC().Format(time.RFC3339))
+		s.owner = sessionDigest(subject, "", grant.Key(token))
 		e.mu.Lock()
 		e.evictLocked(e.clock())
 		e.sessions[key] = s
@@ -234,6 +238,15 @@ func (e *Exchanger) Renew(ctx context.Context, token, subject, workspaceID, stal
 		}
 	}
 	return s, nil
+}
+
+// Forget drops every key held for subject under token's grant, whatever
+// workspace it is for. Call it when the token has ended.
+func (e *Exchanger) Forget(token, subject string) {
+	owner := sessionDigest(subject, "", grant.Key(token))
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	maps.DeleteFunc(e.sessions, func(_ string, s *Session) bool { return s.owner == owner })
 }
 
 func (e *Exchanger) cached(key string) *Session {

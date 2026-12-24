@@ -62,6 +62,7 @@ const (
 	ReasonWrongAudience  VerifyReason = "wrong_audience"
 	ReasonNoSides        VerifyReason = "no_sides"
 	ReasonBadWorkspaces  VerifyReason = "bad_workspaces"
+	ReasonEnded          VerifyReason = "ended"
 	ReasonRejected       VerifyReason = "rejected"
 )
 
@@ -181,7 +182,10 @@ type Verifier struct {
 
 	mu      sync.Mutex
 	jwksURI string
-	keys    map[string]*rsa.PublicKey
+	// userinfo is the userinfo endpoint the same metadata names, unchecked and
+	// empty when there is none. See userinfoAddress.
+	userinfo string
+	keys     map[string]*rsa.PublicKey
 	// lastAttempt covers failures too, so an unreachable issuer cannot be used
 	// to drive one outbound request per inbound request.
 	lastAttempt time.Time
@@ -368,7 +372,7 @@ func (v *Verifier) refetch(ctx context.Context) error {
 			v.mu.Unlock()
 			return nil, nil
 		}
-		uri := v.jwksURI
+		uri, userinfo := v.jwksURI, v.userinfo
 		v.lastAttempt = v.clock()
 		v.mu.Unlock()
 
@@ -378,11 +382,11 @@ func (v *Verifier) refetch(ctx context.Context) error {
 		defer cancel()
 
 		if uri == "" {
-			discovered, err := v.discoverJWKSURI(fetchCtx)
+			var err error
+			uri, userinfo, err = v.discover(fetchCtx)
 			if err != nil {
 				return nil, err
 			}
-			uri = discovered
 		}
 
 		keys, err := fetchJWKS(fetchCtx, v.hc, uri)
@@ -391,7 +395,7 @@ func (v *Verifier) refetch(ctx context.Context) error {
 		}
 
 		v.mu.Lock()
-		v.jwksURI = uri
+		v.jwksURI, v.userinfo = uri, userinfo
 		v.keys = keys
 		v.lastSuccess = v.clock()
 		v.mu.Unlock()
@@ -419,15 +423,25 @@ func discoveryURLs(issuer string) []string {
 	return append(urls, issuer+rfc8414)
 }
 
-// discoverJWKSURI reads the issuer's metadata from the first location that
-// answers with a jwks_uri. When none does, the error names every location
-// tried and why it was refused.
-func (v *Verifier) discoverJWKSURI(ctx context.Context) (string, error) {
+// userinfoEndpoint is the userinfo endpoint the issuer's metadata names. It is
+// known once a token has been verified, since that takes the same metadata.
+func (v *Verifier) userinfoEndpoint() string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.userinfo
+}
+
+// discover reads the issuer's metadata from the first location that answers
+// with a jwks_uri, and returns that and the userinfo endpoint, if any. When
+// none does, the error names every location tried and why it was refused.
+func (v *Verifier) discover(ctx context.Context) (jwksURI, userinfo string, err error) {
 	var errs []error
 	for _, u := range discoveryURLs(v.issuer) {
 		var doc struct {
 			Issuer  string `json:"issuer"`
 			JWKSURI string `json:"jwks_uri"`
+			// Any type, so a malformed value cannot fail the key lookup.
+			Userinfo any `json:"userinfo_endpoint"`
 		}
 		err := getJSON(ctx, v.hc, u, &doc)
 		if err == nil {
@@ -437,9 +451,12 @@ func (v *Verifier) discoverJWKSURI(ctx context.Context) (string, error) {
 			errs = append(errs, fmt.Errorf("%s: %w", u, err))
 			continue
 		}
-		return doc.JWKSURI, nil
+		if doc.Userinfo != nil {
+			userinfo = fmt.Sprint(doc.Userinfo)
+		}
+		return doc.JWKSURI, userinfo, nil
 	}
-	return "", fmt.Errorf("discover issuer metadata: %w", errors.Join(errs...))
+	return "", "", fmt.Errorf("discover issuer metadata: %w", errors.Join(errs...))
 }
 
 // jwk is the subset of a JSON Web Key we need. Only RSA keys are supported:

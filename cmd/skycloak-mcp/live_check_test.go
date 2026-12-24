@@ -1,0 +1,301 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+// liveDoor is one way in for a signed-in caller: an address, the issuer whose
+// tokens it takes, and the exchange those tokens go to.
+type liveDoor struct {
+	name string
+	path string
+	kid  string
+	// project is true when the door's keys come from the project exchange.
+	project bool
+	config  func(cfg *httpConfig, issuer, other string)
+	claims  jwt.MapClaims
+}
+
+func liveDoors() []liveDoor {
+	return []liveDoor{
+		{
+			name: "login realm", path: "/mcp",
+			config: func(cfg *httpConfig, issuer, _ string) { cfg.issuer = issuer },
+		},
+		{
+			name: "broker", path: "/mcp",
+			config: func(cfg *httpConfig, issuer, _ string) { cfg.brokerURL = issuer },
+			claims: jwt.MapClaims{"aud": brokerResource, "sides": []string{"managed_keycloak"}},
+		},
+		{
+			name: "broker mode, Managed Keycloak side", path: "/mcp",
+			config: func(cfg *httpConfig, issuer, _ string) { cfg.brokerURL, cfg.brokerMode = issuer, true },
+			claims: jwt.MapClaims{"aud": brokerResource, "sides": []string{"managed_keycloak"}},
+		},
+		{
+			name: "broker mode, project side", path: "/mcp", project: true,
+			config: func(cfg *httpConfig, issuer, _ string) { cfg.brokerURL, cfg.brokerMode = issuer, true },
+			claims: jwt.MapClaims{"aud": brokerResource, "sides": []string{"platform"}},
+		},
+		{
+			name: "login realm beside the broker", path: "/mcp",
+			config: func(cfg *httpConfig, issuer, other string) {
+				cfg.issuer, cfg.brokerURL, cfg.trustRealmIssuer = issuer, other, true
+			},
+		},
+		{
+			name: "console issuer", path: "/mcp", kid: "mcp-test-kid",
+			config: func(cfg *httpConfig, issuer, _ string) { cfg.consoleIssuer = issuer },
+			claims: jwt.MapClaims{"aud": brokerResource, "mk_org": "org-1", "scope": "mcp"},
+		},
+		{
+			name: "project sign-in address", path: secondPath, project: true,
+			config: func(cfg *httpConfig, issuer, _ string) { cfg.platformIssuer = issuer },
+			claims: jwt.MapClaims{"aud": brokerResource + secondPath},
+		},
+	}
+}
+
+type liveServer struct {
+	door  liveDoor
+	realm *fakeRealm
+	dash  *fakeSessionKeyAPI
+	api   *fakeSecondAPI
+	ts    *httptest.Server
+	logs  *safeBuffer
+
+	mu  sync.Mutex
+	now time.Time
+}
+
+func newLiveServer(t *testing.T, door liveDoor, on bool, userinfo http.HandlerFunc) *liveServer {
+	t.Helper()
+	kid := door.kid
+	if kid == "" {
+		kid = "test-kid"
+	}
+	st := &liveServer{
+		door: door, realm: newFakeRealmWithKID(t, kid), dash: newFakeSessionKeyAPI(t, writeSessionScopes),
+		api: newFakeSecondAPI(t), logs: &safeBuffer{}, now: time.Now(),
+	}
+	st.realm.answerUserinfo(userinfo)
+	cfg := httpConfig{
+		endpoint: newFakeUpstream(t).srv.URL, apiVersion: "v1", userAgent: "test", allowWrites: true,
+		dashboardURL: st.dash.srv.URL, platformEndpoint: st.api.srv.URL, publicURL: brokerResource,
+		logger: log.New(st.logs, "", 0), liveTokenCheck: on, clock: st.clock,
+	}
+	door.config(&cfg, st.realm.srv.URL, newFakeRealm(t).srv.URL)
+	if err := cfg.validate(); err != nil {
+		t.Fatal(err)
+	}
+	st.ts = httptest.NewServer(newHTTPHandler(cfg))
+	t.Cleanup(st.ts.Close)
+	return st
+}
+
+func (st *liveServer) clock() time.Time {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.now
+}
+
+func (st *liveServer) wait(d time.Duration) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.now = st.now.Add(d)
+}
+
+// token is a new token of person-1's one grant. n tells two apart.
+func (st *liveServer) token(t *testing.T, n int) string {
+	t.Helper()
+	claims := jwt.MapClaims{
+		"iss": st.realm.srv.URL, "sub": "person-1", "grant_id": "grant-1",
+		"exp": time.Now().Add(time.Hour + time.Duration(n)*time.Second).Unix(), "iat": time.Now().Add(-time.Minute).Unix(),
+	}
+	for k, v := range st.door.claims {
+		claims[k] = v
+	}
+	return st.realm.tokenWithClaims(t, claims)
+}
+
+func (st *liveServer) call(t *testing.T, token string) (int, string, http.Header) {
+	t.Helper()
+	resp := mcpPost(t, st.ts.URL+st.door.path, token, "", initBody)
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(body), resp.Header
+}
+
+func (st *liveServer) exchanges() int {
+	if st.door.project {
+		calls, _, _, _ := st.api.snapshot()
+		return calls
+	}
+	calls, _, _ := st.dash.snapshot()
+	return calls
+}
+
+func livePerson(w http.ResponseWriter, _ *http.Request) {
+	_ = json.NewEncoder(w).Encode(map[string]string{"sub": "person-1"})
+}
+
+func answers(status int) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }
+}
+
+func TestLiveCheckEndsACachedSessionWithinAMinute(t *testing.T) {
+	for _, door := range liveDoors() {
+		t.Run(door.name, func(t *testing.T) {
+			st := newLiveServer(t, door, true, livePerson)
+			token := st.token(t, 0)
+			for range 3 {
+				if status, body, _ := st.call(t, token); status != http.StatusOK {
+					t.Fatalf("a live token = %d: %s", status, body)
+				}
+			}
+			if checks, exchanges := st.realm.checks(), st.exchanges(); checks != 1 || exchanges != 1 {
+				t.Fatalf("three calls made %d checks and %d exchanges, want 1 and 1", checks, exchanges)
+			}
+
+			st.realm.answerUserinfo(answers(http.StatusUnauthorized))
+			st.wait(time.Minute)
+			status, body, header := st.call(t, token)
+			if status != http.StatusUnauthorized || !strings.Contains(body, "sign in again") {
+				t.Fatalf("an ended token = %d %q, want 401", status, body)
+			}
+			if !strings.Contains(header.Get("WWW-Authenticate"), "resource_metadata=") {
+				t.Errorf("challenge = %q, want the sign-in challenge", header.Get("WWW-Authenticate"))
+			}
+			if logs := st.logs.String(); !strings.Contains(logs, "reason=ended") || strings.Contains(logs, token) {
+				t.Errorf("logs must say the token ended and never show it: %s", strings.ReplaceAll(logs, token, "<TOKEN>"))
+			}
+
+			// The key went with it: the next token of the same grant gets its own.
+			st.realm.answerUserinfo(livePerson)
+			if status, body, _ := st.call(t, st.token(t, 1)); status != http.StatusOK {
+				t.Fatalf("the next token = %d: %s", status, body)
+			}
+			if got := st.exchanges(); got != 2 {
+				t.Errorf("%d exchanges in all, want 2: the ended token's key was served again", got)
+			}
+		})
+	}
+}
+
+func TestLiveCheckIssuerDownIs503AfterFiveMinutes(t *testing.T) {
+	for _, door := range liveDoors() {
+		t.Run(door.name, func(t *testing.T) {
+			st := newLiveServer(t, door, true, livePerson)
+			token := st.token(t, 0)
+			if status, body, _ := st.call(t, token); status != http.StatusOK {
+				t.Fatalf("a live token = %d: %s", status, body)
+			}
+			st.realm.answerUserinfo(answers(http.StatusTooManyRequests))
+			for minute := 1; minute < 5; minute++ {
+				st.wait(time.Minute)
+				if status, body, _ := st.call(t, token); status != http.StatusOK {
+					t.Fatalf("minute %d without an answer = %d: %s", minute, status, body)
+				}
+			}
+			st.wait(time.Minute)
+			unavailable := func(what, token string) {
+				t.Helper()
+				status, body, header := st.call(t, token)
+				if status != http.StatusServiceUnavailable || !strings.Contains(body, "could not confirm") {
+					t.Errorf("%s = %d %q, want 503 and why", what, status, body)
+				}
+				if header.Get("WWW-Authenticate") != "" || header.Get("Retry-After") != "60" {
+					t.Errorf("%s: headers %v, want Retry-After and no challenge", what, header)
+				}
+			}
+			unavailable("after five minutes", token)
+			unavailable("a token never seen live", st.token(t, 1))
+		})
+	}
+}
+
+func TestLiveCheckOffAsksNobody(t *testing.T) {
+	for _, door := range liveDoors() {
+		t.Run(door.name, func(t *testing.T) {
+			st := newLiveServer(t, door, false, answers(http.StatusUnauthorized))
+			token := st.token(t, 0)
+			for range 3 {
+				if status, body, _ := st.call(t, token); status != http.StatusOK {
+					t.Fatalf("with the check off = %d: %s", status, body)
+				}
+				st.wait(time.Minute)
+			}
+			if checks, exchanges := st.realm.checks(), st.exchanges(); checks != 0 || exchanges != 1 {
+				t.Errorf("%d checks and %d exchanges, want 0 and 1", checks, exchanges)
+			}
+		})
+	}
+}
+
+func TestLiveCheckSkipsAnIssuerWithoutUserinfo(t *testing.T) {
+	for _, door := range liveDoors() {
+		t.Run(door.name, func(t *testing.T) {
+			st := newLiveServer(t, door, true, nil)
+			token := st.token(t, 0)
+			for range 3 {
+				if status, body, _ := st.call(t, token); status != http.StatusOK {
+					t.Fatalf("an issuer with no userinfo endpoint = %d: %s", status, body)
+				}
+				st.wait(time.Minute)
+			}
+			if checks, exchanges := st.realm.checks(), st.exchanges(); checks != 0 || exchanges != 1 {
+				t.Errorf("%d checks and %d exchanges, want 0 and 1", checks, exchanges)
+			}
+		})
+	}
+}
+
+// Only a token that verified is sent to the issuer.
+func TestLiveCheckNeverSendsARefusedToken(t *testing.T) {
+	for _, door := range liveDoors() {
+		t.Run(door.name, func(t *testing.T) {
+			st := newLiveServer(t, door, true, livePerson)
+			token := st.token(t, 0)
+			forged := token[:strings.LastIndex(token, ".")+1] + strings.Repeat("A", 342)
+			if status, _, _ := st.call(t, forged); status != http.StatusUnauthorized {
+				t.Errorf("a forged token = %d, want 401", status)
+			}
+			if got := st.realm.checks(); got != 0 {
+				t.Errorf("a forged token made %d checks, want 0", got)
+			}
+		})
+	}
+}
+
+func TestLiveCheckSetting(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "false": false, "0": false, "true": true, "1": true} {
+		got, err := boolFromEnv(func(name string) string {
+			if name != "SKYCLOAK_LIVE_TOKEN_CHECK" {
+				t.Errorf("read %s", name)
+			}
+			return value
+		}, envLiveTokenCheck)
+		if err != nil || got != want {
+			t.Errorf("%q: %t, %v, want %t", value, got, err, want)
+		}
+	}
+	if _, err := boolFromEnv(func(string) string { return "yes please" }, envLiveTokenCheck); err == nil {
+		t.Error("a value that is not a boolean was accepted")
+	}
+
+	logs := &safeBuffer{}
+	logStartupConfig(httpConfig{liveTokenCheck: true, logger: log.New(logs, "", 0)})
+	if !strings.Contains(logs.String(), "live_token_check=true") {
+		t.Errorf("startup line does not say the check is on: %s", logs)
+	}
+}

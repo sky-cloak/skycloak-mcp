@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -93,6 +94,8 @@ type Session struct {
 	PickReason    string
 	ExpiresAt     time.Time
 	Scopes        []string
+	// owner digests the subject and grant the key was minted for: see Forget.
+	owner string
 }
 
 // Exchanger swaps a verified Keycloak access token for a short-lived Skycloak
@@ -203,6 +206,7 @@ func (e *Exchanger) SessionFor(ctx context.Context, token, subject, workspaceID,
 			// server yet anyway.
 			return minted, nil
 		}
+		minted.owner = sessionKey(subject, "", "", grantKey)
 		e.mu.Lock()
 		e.evictLocked(e.clock())
 		e.sessions[key] = minted
@@ -220,6 +224,15 @@ func (e *Exchanger) SessionFor(ctx context.Context, token, subject, workspaceID,
 		return nil, err
 	}
 	return result.(*Session), nil
+}
+
+// Forget drops every key held for subject under token's grant, whatever
+// workspace it is for. Call it when the token has ended.
+func (e *Exchanger) Forget(token, subject string) {
+	owner := sessionKey(subject, "", "", grant.Key(token))
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	maps.DeleteFunc(e.sessions, func(_ string, s *Session) bool { return s.owner == owner })
 }
 
 // evictLocked drops lapsed entries, and if the cache is still full, the entry

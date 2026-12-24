@@ -52,6 +52,10 @@ const (
 	envTrustHubIssuer     = "SKYCLOAK_TRUST_HUB_ISSUER"
 	envAdvertiseHubIssuer = "SKYCLOAK_ADVERTISE_HUB_ISSUER"
 
+	// envLiveTokenCheck, when true, asks a token's issuer at most once a minute
+	// that the token is still live before a cached session is served. Unset is off.
+	envLiveTokenCheck = "SKYCLOAK_LIVE_TOKEN_CHECK"
+
 	// envConsoleURL is the address of the console itself, which the look preview
 	// links to. It is not an issuer: nothing is verified against it.
 	envConsoleURL = "SKYCLOAK_CONSOLE_URL"
@@ -120,10 +124,12 @@ func platformMetadataHandler(cfg httpConfig) http.Handler {
 var errKeyOnSignInPath = errors.New("this address takes a sign-in, not an API key: send keys to /mcp")
 
 // newPlatformSignInHandler serves the signed-in path: verify the token offline,
-// swap it at the exchange for a session key, and serve the tools with that key.
+// ask its issuer that it is still live when that check is on, swap it at the
+// exchange for a session key, and serve the tools with that key.
 func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 	endpoint := cfg.platformConfig("").Endpoint
 	verifier := oauth.NewVerifier(cfg.platformIssuer, nil)
+	live := newLiveChecker(cfg, verifier)
 	exchanger := platform.NewExchanger(endpoint, nil)
 	exchanger.SetLogger(cfg.logf)
 	projectTools := cfg.projectSurface()
@@ -178,6 +184,10 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageVerify, workspace: workspace, err: err})
 			return
 		}
+		if refused := stillLive(r.Context(), live, raw, workspace, claims.Subject, exchanger.Forget); refused != nil {
+			writePlatformSignInError(w, r, cfg, refused)
+			return
+		}
 		if _, err := pickedSides(claims, workspace, oauth.SidePlatform); err != nil {
 			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspace, err: err})
 			return
@@ -215,6 +225,8 @@ func writePlatformSignInError(w http.ResponseWriter, r *http.Request, cfg httpCo
 		status, body = http.StatusForbidden, f.Error()
 	case errors.Is(f, oauth.ErrInvalidToken):
 		status, body = http.StatusUnauthorized, "the access token was not accepted; sign in again"
+	case errors.Is(f, oauth.ErrLiveUnknown):
+		status, body = liveUnknown(w)
 	case errors.As(f, &exchangeErr):
 		switch exchangeErr.Status {
 		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
