@@ -6,6 +6,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- In broker mode, `/mcp` now returns `403` before either exchange when a token names both sides. Request exactly one side to use its tools. Broker mode remains off by default.
+
 ## [0.40.0] - 2026-12-23
 
 Releases `0.22.0` to `0.39.0` were tagged on main without changelog sections of

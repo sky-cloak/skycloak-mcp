@@ -120,17 +120,18 @@ func TestBrokerModeRoutesEachSideToItsToolsAndExchange(t *testing.T) {
 	}
 }
 
-func TestBrokerModeRefusesAnEmptySides(t *testing.T) {
+func TestBrokerModeRefusesEmptyOrBothSides(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
 		sides []string
 		want  string
 	}{
 		{"neither", nil, "does not cover"},
+		{"both", []string{"managed_keycloak", "platform"}, "token carries more than one side. Request exactly one"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			st := newModeStack(t, true)
-			status, body, _ := postStatus(t, st.ts.URL, sidesToken(t, st, tt.sides...))
+			status, body, _ := postStatus(t, st.ts.URL+"/mcp", sidesToken(t, st, tt.sides...))
 			if status != http.StatusForbidden {
 				t.Fatalf("status = %d, want 403: %s", status, body)
 			}

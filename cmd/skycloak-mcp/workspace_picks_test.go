@@ -16,14 +16,26 @@ const (
 	otherProjectWorkspace = "44444444-0000-4000-8000-000000000004"
 )
 
-// pickedToken is a broker token of a connection limited to picks, one workspace
-// per side it names.
-func pickedToken(t *testing.T, st *modeStack, picks map[string]string) string {
+func singlePick(t *testing.T, st *modeStack, side, workspace string) string {
+	t.Helper()
+	return pickedTokenFor(t, st, []string{side}, map[string]string{side: workspace})
+}
+
+// pickedTokenFor is a broker token of a connection limited to picks, with the
+// given sides claim.
+func pickedTokenFor(t *testing.T, st *modeStack, sides []string, picks map[string]string) string {
 	t.Helper()
 	return st.brokerToken(t, func(c jwt.MapClaims) {
-		c["sides"] = bothSides
+		c["sides"] = sides
 		c["workspaces"] = picks
 	})
+}
+
+// pickedToken is a broker token carrying both sides and picks, used where both
+// sides are accepted (broker mode off) or refused (broker mode on).
+func pickedToken(t *testing.T, st *modeStack, picks map[string]string) string {
+	t.Helper()
+	return pickedTokenFor(t, st, bothSides, picks)
 }
 
 func bothPicks(managed, project string) map[string]string {
@@ -42,28 +54,33 @@ func TestPickedConnectionsKeepTheirOwnKeys(t *testing.T) {
 	st := newModeStack(t, true)
 	st.api.set(func(a *fakeSecondAPI) { a.keys = []string{"sk_plt_first", "sk_plt_second", "sk_plt_renewed"} })
 
-	_, first := signedInTools(t, st.ts.URL+"/mcp", pickedToken(t, st, bothPicks(managedWorkspace, projectWorkspace)))
-	_, second := signedInTools(t, st.ts.URL+"/mcp", pickedToken(t, st, bothPicks(otherManagedWorkspace, otherProjectWorkspace)))
+	_, firstProjectSession := signedInTools(t, st.ts.URL+"/mcp", singlePick(t, st, "platform", projectWorkspace))
+	_, secondProjectSession := signedInTools(t, st.ts.URL+"/mcp", singlePick(t, st, "platform", otherProjectWorkspace))
+	_, firstManagedSession := signedInTools(t, st.ts.URL+"/mcp", singlePick(t, st, "managed_keycloak", managedWorkspace))
+	_, secondManagedSession := signedInTools(t, st.ts.URL+"/mcp", singlePick(t, st, "managed_keycloak", otherManagedWorkspace))
 
-	lastKeys := func(session *mcp.ClientSession) (string, string) {
+	lastProjectKey := func(session *mcp.ClientSession) string {
 		callOK(t, session, "skycloak_list_projects")
-		callOK(t, session, "skycloak_list_clusters")
 		_, _, _, toolAuth := st.api.snapshot()
-		managed := st.upstream.seenKeys()
-		return toolAuth[len(toolAuth)-1], managed[len(managed)-1]
+		return toolAuth[len(toolAuth)-1]
 	}
-	firstProject, firstManaged := lastKeys(first)
-	secondProject, secondManaged := lastKeys(second)
+	lastManagedKey := func(session *mcp.ClientSession) string {
+		callOK(t, session, "skycloak_list_clusters")
+		managed := st.upstream.seenKeys()
+		return managed[len(managed)-1]
+	}
+	firstProject, firstManaged := lastProjectKey(firstProjectSession), lastManagedKey(firstManagedSession)
+	secondProject, secondManaged := lastProjectKey(secondProjectSession), lastManagedKey(secondManagedSession)
 	if firstProject != "Bearer sk_plt_first" || secondProject != "Bearer sk_plt_second" || firstManaged == secondManaged {
-		t.Fatalf("keys = %s %s / %s %s", firstProject, firstManaged, secondProject, secondManaged)
+		t.Fatal("workspace sessions did not keep separate keys")
 	}
 
 	st.api.set(func(a *fakeSecondAPI) { a.revoked = map[string]bool{"sk_plt_first": true} })
-	if project, managed := lastKeys(first); project != "Bearer sk_plt_renewed" || managed != firstManaged {
-		t.Fatalf("after renewal: %s %s", project, managed)
+	if project := lastProjectKey(firstProjectSession); project != "Bearer sk_plt_renewed" {
+		t.Fatal("the first session did not renew its key")
 	}
-	if project, managed := lastKeys(second); project != "Bearer sk_plt_second" || managed != secondManaged {
-		t.Fatalf("the other connection moved: %s %s", project, managed)
+	if project := lastProjectKey(secondProjectSession); project != "Bearer sk_plt_second" {
+		t.Fatal("the other connection changed keys")
 	}
 
 	_, _, queries, _ := st.api.snapshot()
@@ -75,12 +92,14 @@ func TestPickedConnectionsKeepTheirOwnKeys(t *testing.T) {
 		t.Errorf("Managed Keycloak exchanges asked for %q, want %q", asked, want)
 	}
 
-	for session, picks := range map[*mcp.ClientSession][]string{
-		first:  {managedWorkspace, projectWorkspace},
-		second: {otherManagedWorkspace, otherProjectWorkspace},
+	for session, pick := range map[*mcp.ClientSession]string{
+		firstManagedSession:  managedWorkspace,
+		secondManagedSession: otherManagedWorkspace,
+		firstProjectSession:  projectWorkspace,
+		secondProjectSession: otherProjectWorkspace,
 	} {
 		text := session.InitializeResult().Instructions
-		for _, want := range append(picks, "sign in to this server again") {
+		for _, want := range []string{pick, "sign in to this server again"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("instructions = %q, want %q", text, want)
 			}
@@ -91,11 +110,11 @@ func TestPickedConnectionsKeepTheirOwnKeys(t *testing.T) {
 	}
 }
 
-// Two picks that share one side's workspace are still two sessions.
-func TestPickedConnectionsSharingOneSideAreSeparate(t *testing.T) {
+// Two picks for the same side with different workspaces are separate sessions.
+func TestPickedConnectionsWithDifferentWorkspacesAreSeparate(t *testing.T) {
 	st := newModeStack(t, true)
-	signedInTools(t, st.ts.URL+"/mcp", pickedToken(t, st, bothPicks(managedWorkspace, projectWorkspace)))
-	signedInTools(t, st.ts.URL+"/mcp", pickedToken(t, st, bothPicks(managedWorkspace, otherProjectWorkspace)))
+	signedInTools(t, st.ts.URL+"/mcp", singlePick(t, st, "managed_keycloak", managedWorkspace))
+	signedInTools(t, st.ts.URL+"/mcp", singlePick(t, st, "managed_keycloak", otherManagedWorkspace))
 	if calls, _, _ := st.dash.snapshot(); calls != 2 {
 		t.Errorf("Managed Keycloak exchanges = %d, want 2", calls)
 	}
@@ -110,8 +129,7 @@ func TestPickedConnectionOfOneSide(t *testing.T) {
 	} {
 		t.Run(tt.side, func(t *testing.T) {
 			st := newModeStack(t, true)
-			// sides still names both: the pick alone says what is served.
-			token := pickedToken(t, st, map[string]string{tt.side: tt.workspace})
+			token := singlePick(t, st, tt.side, tt.workspace)
 			names, session := signedInTools(t, st.ts.URL+"/mcp", token)
 			if !slices.Contains(names, tt.has) || slices.Contains(names, tt.lacks) {
 				t.Fatalf("tools = %v", names)
@@ -133,7 +151,7 @@ func TestPickedConnectionOfOneSide(t *testing.T) {
 
 func TestPickedConnectionSaysToSignInAgainInTheWorkspaceTool(t *testing.T) {
 	st := newModeStack(t, true)
-	_, session := signedInTools(t, st.ts.URL+"/mcp", pickedToken(t, st, map[string]string{"managed_keycloak": managedWorkspace}))
+	_, session := signedInTools(t, st.ts.URL+"/mcp", singlePick(t, st, "managed_keycloak", managedWorkspace))
 	for tool, err := range session.Tools(context.Background(), nil) {
 		if err != nil {
 			t.Fatal(err)
@@ -152,19 +170,18 @@ func TestPickedConnectionSaysToSignInAgainInTheWorkspaceTool(t *testing.T) {
 }
 
 func TestPickedConnectionRefusesAnotherWorkspace(t *testing.T) {
-	both := bothPicks(managedWorkspace, projectWorkspace)
 	for _, tt := range []struct {
 		name  string
+		side  string
 		picks map[string]string
 		named string
 	}{
-		{"a third one", both, otherManagedWorkspace},
-		{"managed only", map[string]string{"managed_keycloak": managedWorkspace}, projectWorkspace},
-		{"project only", map[string]string{"platform": projectWorkspace}, managedWorkspace},
+		{"managed only", "managed_keycloak", map[string]string{"managed_keycloak": managedWorkspace}, projectWorkspace},
+		{"project only", "platform", map[string]string{"platform": projectWorkspace}, managedWorkspace},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			st := newModeStack(t, true)
-			status, body, _ := postStatus(t, st.ts.URL+"/mcp?workspace="+tt.named, pickedToken(t, st, tt.picks))
+			status, body, _ := postStatus(t, st.ts.URL+"/mcp?workspace="+tt.named, pickedTokenFor(t, st, []string{tt.side}, tt.picks))
 			if status != http.StatusForbidden || !strings.Contains(body, "sign in again to switch") {
 				t.Fatalf("status = %d body = %q", status, body)
 			}
@@ -174,17 +191,16 @@ func TestPickedConnectionRefusesAnotherWorkspace(t *testing.T) {
 			}
 		})
 	}
-	for _, named := range []string{managedWorkspace, projectWorkspace} {
+	for _, tt := range []struct {
+		side, workspace, want string
+	}{
+		{"managed_keycloak", managedWorkspace, "skycloak_list_clusters"},
+		{"platform", projectWorkspace, "skycloak_list_projects"},
+	} {
 		st := newModeStack(t, true)
-		names, _ := signedInTools(t, st.ts.URL+"/mcp?workspace="+named, pickedToken(t, st, both))
-		if !slices.Contains(names, "skycloak_list_clusters") || !slices.Contains(names, "skycloak_list_projects") {
-			t.Errorf("naming the picked %s: tools = %v", named, names)
-		}
-		if _, _, queries, _ := st.api.snapshot(); !slices.Equal(queries, []string{projectWorkspace}) {
-			t.Errorf("project exchanges asked for %q", queries)
-		}
-		if _, asked, _ := st.dash.snapshot(); !slices.Equal(asked, []string{managedWorkspace}) {
-			t.Errorf("Managed Keycloak exchanges asked for %q", asked)
+		names, _ := signedInTools(t, st.ts.URL+"/mcp?workspace="+tt.workspace, singlePick(t, st, tt.side, tt.workspace))
+		if !slices.Contains(names, tt.want) {
+			t.Errorf("naming the picked %s: tools = %v", tt.workspace, names)
 		}
 	}
 }
@@ -196,21 +212,17 @@ func TestARefusedPickIsNotReplaced(t *testing.T) {
 	st.dash.member = otherManagedWorkspace
 	st.api.set(func(a *fakeSecondAPI) { a.member = projectWorkspace })
 
-	names, _ := signedInTools(t, st.ts.URL+"/mcp", pickedToken(t, st, bothPicks(managedWorkspace, projectWorkspace)))
-	if slices.Contains(names, "skycloak_list_clusters") || !slices.Contains(names, "skycloak_list_projects") {
-		t.Fatalf("tools = %v, want the project side only", names)
-	}
 	for picks, reason := range map[[2]string]string{
 		{"managed_keycloak", managedWorkspace}: "not a member of this workspace",
 		{"platform", otherProjectWorkspace}:    "not a member of that workspace",
 	} {
-		status, body, _ := postStatus(t, st.ts.URL+"/mcp", pickedToken(t, st, map[string]string{picks[0]: picks[1]}))
+		status, body, _ := postStatus(t, st.ts.URL+"/mcp", singlePick(t, st, picks[0], picks[1]))
 		if status != http.StatusForbidden || !strings.Contains(body, reason) || strings.Contains(body, "?workspace=") {
 			t.Errorf("%s: status = %d body = %q", picks[0], status, body)
 		}
 	}
-	// Naming the refused side's pick does not serve the other side in its place.
-	status, _, _ := postStatus(t, st.ts.URL+"/mcp?workspace="+managedWorkspace, pickedToken(t, st, bothPicks(managedWorkspace, projectWorkspace)))
+	// Naming the refused side's pick returns 403 and does not ask for a default.
+	status, _, _ := postStatus(t, st.ts.URL+"/mcp?workspace="+managedWorkspace, singlePick(t, st, "managed_keycloak", managedWorkspace))
 	if status != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", status)
 	}
@@ -222,27 +234,21 @@ func TestARefusedPickIsNotReplaced(t *testing.T) {
 // An answer for another workspace than the pick is a failed exchange: its key is
 // never used, on either product or address, at sign-in or on a renewal.
 func TestAnAnswerForAnotherWorkspaceIsNeverServed(t *testing.T) {
-	both := bothPicks(managedWorkspace, projectWorkspace)
-
 	t.Run("one side", func(t *testing.T) {
 		st := newModeStack(t, true)
 		st.api.set(func(a *fakeSecondAPI) { a.answers = otherProjectWorkspace })
-		names, _ := signedInTools(t, st.ts.URL+"/mcp", pickedToken(t, st, both))
-		if !slices.Contains(names, "skycloak_list_clusters") || slices.Contains(names, "skycloak_list_projects") {
-			t.Fatalf("tools = %v, want Managed Keycloak only", names)
-		}
-		status, _, _ := postStatus(t, st.ts.URL, pickedToken(t, st, map[string]string{"platform": projectWorkspace}))
+		status, _, _ := postStatus(t, st.ts.URL, singlePick(t, st, "platform", projectWorkspace))
 		if status != http.StatusBadGateway {
 			t.Errorf("project only = %d, want 502", status)
 		}
 		st.dash.mu.Lock()
 		st.dash.answers = otherManagedWorkspace
 		st.dash.mu.Unlock()
-		status, _, _ = postStatus(t, st.ts.URL, pickedToken(t, st, map[string]string{"managed_keycloak": otherManagedWorkspace}))
+		status, _, _ = postStatus(t, st.ts.URL, singlePick(t, st, "managed_keycloak", otherManagedWorkspace))
 		if status != http.StatusOK {
 			t.Errorf("matching answer = %d, want 200", status)
 		}
-		status, _, _ = postStatus(t, st.ts.URL, pickedToken(t, st, map[string]string{"managed_keycloak": projectWorkspace}))
+		status, _, _ = postStatus(t, st.ts.URL, singlePick(t, st, "managed_keycloak", projectWorkspace))
 		if status != http.StatusBadGateway {
 			t.Errorf("Managed Keycloak only = %d, want 502", status)
 		}
@@ -260,7 +266,7 @@ func TestAnAnswerForAnotherWorkspaceIsNeverServed(t *testing.T) {
 	t.Run("renewal", func(t *testing.T) {
 		st := newModeStack(t, true)
 		st.api.set(func(a *fakeSecondAPI) { a.keys = []string{"sk_plt_first", "sk_plt_other"} })
-		_, session := signedInTools(t, st.ts.URL+"/mcp", pickedToken(t, st, both))
+		_, session := signedInTools(t, st.ts.URL+"/mcp", singlePick(t, st, "platform", projectWorkspace))
 		st.api.set(func(a *fakeSecondAPI) {
 			a.answers, a.revoked = otherProjectWorkspace, map[string]bool{"sk_plt_first": true}
 		})
@@ -297,9 +303,11 @@ func TestAMalformedPickIsRefused(t *testing.T) {
 
 func TestWithoutPicksNothingSaysSignInAgain(t *testing.T) {
 	st := newModeStack(t, true)
-	_, session := signedInTools(t, st.ts.URL+"/mcp", sidesToken(t, st, bothSides...))
-	if text := session.InitializeResult().Instructions; strings.Contains(text, "sign in to this server again") {
-		t.Errorf("instructions = %q", text)
+	for _, side := range []string{"managed_keycloak", "platform"} {
+		_, session := signedInTools(t, st.ts.URL+"/mcp", sidesToken(t, st, side))
+		if text := session.InitializeResult().Instructions; strings.Contains(text, "sign in to this server again") {
+			t.Errorf("%s instructions = %q", side, text)
+		}
 	}
 	_, asked, _ := st.dash.snapshot()
 	if _, _, queries, _ := st.api.snapshot(); !slices.Equal(asked, []string{""}) || !slices.Equal(queries, []string{""}) {
