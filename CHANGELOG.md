@@ -26,6 +26,7 @@ including cluster private link, cluster public access, and realm `frontend_url`
 support.
 
 ### Added
+- `skycloak_list_regions` lists the regions a project can be created in, each with its name and data country. The `region` of `skycloak_create_project` is now checked against that list from the API, so a region the API adds works with no change here, and a region it does not offer is refused with the codes it does.
 - `skycloak_get_cluster_public_access` and `skycloak_set_cluster_public_access`,
   covering the `public_access` field of `GET`/`PATCH /clusters/{cluster_id}`.
   The read tool reports whether the cluster's public hostname is served or the
