@@ -149,7 +149,7 @@ func TestCreateAppHandlerConfidentialAppReportsMissingRevealLink(t *testing.T) {
 	if err != nil || res.IsError {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
-	if txt := resultText(res); !strings.Contains(out.Note, "No reveal link") || !strings.Contains(out.Note, "open the project, select this app and generate a new client secret") || !strings.Contains(txt, out.Note) {
+	if txt := resultText(res); !strings.Contains(out.Note, "No reveal link") || strings.Contains(strings.ToLower(out.Note), "console") || !strings.Contains(out.Note, "Open the project, select this app and generate a new client secret") || !strings.Contains(txt, out.Note) {
 		t.Errorf("text = %q, note = %q", txt, out.Note)
 	}
 }

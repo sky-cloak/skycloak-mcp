@@ -36,10 +36,9 @@ const (
 var plantedSecrets = []string{plantedClientSecret, plantedAPIKey, plantedToken, plantedPassword, plantedInput}
 
 const (
-	fakeWorkspaceID = "11111111-1111-4111-8111-111111111111"
-	fakeProjectID   = "22222222-2222-4222-8222-222222222222"
-	fakeAppID       = "33333333-3333-4333-8333-333333333333"
-	fakeRevealLink  = "https://console.example.test/reveal/r1"
+	fakeProjectID  = "22222222-2222-4222-8222-222222222222"
+	fakeAppID      = "33333333-3333-4333-8333-333333333333"
+	fakeRevealLink = "https://console.example.test/reveal/r1"
 )
 
 // fakePlatformAPI answers every route with one object that carries each field
@@ -182,13 +181,6 @@ func checkPlatformResults(t *testing.T, refuse bool) {
 	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
 	RegisterPlatform(s, fakePlatformAPI(t, refuse), true)
 	want := len(platformWriteTools)
-	if !refuse {
-		// skycloak_list_project_workspaces returns a fixed list rather than calling the API.
-		RegisterPlatformWorkspaces(s, PlatformWorkspace{
-			Choices: []Workspace{{ID: fakeWorkspaceID, Name: "Acme"}},
-		})
-		want++
-	}
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := s.Connect(t.Context(), st, nil)
 	if err != nil {
