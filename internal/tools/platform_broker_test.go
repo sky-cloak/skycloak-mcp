@@ -355,7 +355,7 @@ func TestAddProviderEachKind(t *testing.T) {
 		{AddProviderInput{ProjectID: "p", Kind: "google", ClientID: "cid", ClientSecret: "csecret"}, "add p google id=cid secret=csecret name= issuer= dev=false", "Added the Google provider"},
 		{AddProviderInput{ProjectID: "p", Kind: "github", ClientID: "cid", ClientSecret: "csecret"}, "add p github id=cid secret=csecret name= issuer= dev=false", "Added the GitHub provider"},
 		{AddProviderInput{ProjectID: "p", Kind: "microsoft", ClientID: "cid", ClientSecret: "csecret"}, "add p microsoft id=cid secret=csecret name= issuer= dev=false", "Added the Microsoft provider"},
-		{AddProviderInput{ProjectID: "p", Kind: "oidc", Name: "Corp", Issuer: "https://idp.example.test", ClientID: "cid", ClientSecret: "csecret"}, "add p oidc id=cid secret=csecret name=Corp issuer=https://idp.example.test dev=false", "Added the OIDC provider"},
+		{AddProviderInput{ProjectID: "p", Kind: "oidc", Name: "Corp", Issuer: "https://idp.example.test", ClientID: "cid", ClientSecret: "csecret"}, "add p oidc id=cid secret=csecret name=Corp issuer=https://idp.example.test dev=false", "Added the Corp provider"},
 		{AddProviderInput{ProjectID: "p", Kind: " GitHub ", ClientID: "cid", ClientSecret: "csecret"}, "add p github id=cid secret=csecret name= issuer= dev=false", "Added the GitHub provider"},
 	}
 	for _, tc := range cases {
@@ -373,6 +373,22 @@ func TestAddProviderEachKind(t *testing.T) {
 		if strings.Contains(txt, "csecret") {
 			t.Errorf("%s: the secret is in the output", tc.in.Kind)
 		}
+	}
+}
+
+// A project can hold several oidc providers, so the text calls each by the name
+// it was given, not by its kind.
+func TestAddProviderOIDCIsCalledByItsName(t *testing.T) {
+	b := &stubBroker{callback: "https://acme.example.test/broker/callback"}
+	res, _ := addProviderCall(b, AddProviderInput{ProjectID: "p", Kind: "oidc", Name: " Corp ", Issuer: "https://idp.example.test", ClientID: "cid", ClientSecret: "csecret"})
+	txt := resultText(res)
+	for _, want := range []string{"Added the Corp provider", "The Corp button", "the Corp provider is listed", "Register this address at the provider"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("text %q lacks %q", txt, want)
+		}
+	}
+	if strings.Contains(txt, "OIDC") {
+		t.Errorf("text %q names the kind instead of the provider", txt)
 	}
 }
 
@@ -399,18 +415,18 @@ func TestAddProviderRefusedBeforeAnyCall(t *testing.T) {
 		in   AddProviderInput
 		want string
 	}{
-		{AddProviderInput{Kind: "google", ClientID: "c", ClientSecret: "s"}, "project_id"},
-		{AddProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "s"}, "kind is required"},
-		{AddProviderInput{ProjectID: "p", Kind: "apple", ClientID: "c", ClientSecret: "s"}, "not a provider kind"},
-		{AddProviderInput{ProjectID: "p", Kind: "google", ClientSecret: "s"}, "client_id"},
+		{AddProviderInput{Kind: "google", ClientID: "c", ClientSecret: "secret-value"}, "project_id"},
+		{AddProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "secret-value"}, "kind is required"},
+		{AddProviderInput{ProjectID: "p", Kind: "apple", ClientID: "c", ClientSecret: "secret-value"}, "not a provider kind"},
+		{AddProviderInput{ProjectID: "p", Kind: "google", ClientSecret: "secret-value"}, "client_id"},
 		{AddProviderInput{ProjectID: "p", Kind: "github", ClientID: "c"}, "client_secret"},
-		{AddProviderInput{ProjectID: "p", Kind: "oidc", Issuer: "https://i.example.test", ClientID: "c", ClientSecret: "s"}, "name is required for kind oidc"},
-		{AddProviderInput{ProjectID: "p", Kind: "oidc", Name: "Corp", ClientID: "c", ClientSecret: "s"}, "issuer is required for kind oidc"},
-		{AddProviderInput{ProjectID: "p", Kind: "google", Issuer: "https://i.example.test", ClientID: "c", ClientSecret: "s"}, "issuer is only for kind oidc"},
+		{AddProviderInput{ProjectID: "p", Kind: "oidc", Issuer: "https://i.example.test", ClientID: "c", ClientSecret: "secret-value"}, "name is required for kind oidc"},
+		{AddProviderInput{ProjectID: "p", Kind: "oidc", Name: "Corp", ClientID: "c", ClientSecret: "secret-value"}, "issuer is required for kind oidc"},
+		{AddProviderInput{ProjectID: "p", Kind: "google", Issuer: "https://i.example.test", ClientID: "c", ClientSecret: "secret-value"}, "issuer is only for kind oidc"},
 		{AddProviderInput{ProjectID: "p", Kind: "oidc", Name: "Corp", UseDevKeys: true}, "use_dev_keys is only for kind google and github"},
 		{AddProviderInput{ProjectID: "p", Kind: "microsoft", UseDevKeys: true}, "use_dev_keys is only for kind google and github"},
 		{AddProviderInput{ProjectID: "p", Kind: "github", UseDevKeys: true, ClientID: "c"}, "leave out client_id and client_secret"},
-		{AddProviderInput{ProjectID: "p", Kind: "google", UseDevKeys: true, ClientSecret: "s"}, "leave out client_id and client_secret"},
+		{AddProviderInput{ProjectID: "p", Kind: "google", UseDevKeys: true, ClientSecret: "secret-value"}, "leave out client_id and client_secret"},
 	}
 	for _, tc := range cases {
 		b := &stubBroker{}
@@ -429,17 +445,21 @@ func TestAddProviderRefusalShowsStatusCodeAndMessage(t *testing.T) {
 		in   AddProviderInput
 		code string
 		msg  string
+		echo string // what the API repeats of the request after msg
 	}{
-		{AddProviderInput{ProjectID: "p", Kind: "github", UseDevKeys: true}, "conflict", "Skycloak dev keys are for development projects only."},
-		{AddProviderInput{ProjectID: "p", Kind: "github", ClientID: "c", ClientSecret: "secret-value"}, "provider_exists", "The project already has a github provider."},
+		{AddProviderInput{ProjectID: "p", Kind: "github", UseDevKeys: true}, "conflict", "Skycloak dev keys are for development projects only.", ""},
+		{AddProviderInput{ProjectID: "p", Kind: "github", ClientID: "c", ClientSecret: "secret-value"}, "provider_exists", "The project already has a github provider.", " Sent: secret-value."},
 	} {
-		b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: tc.code, Message: tc.msg}}
+		b := &stubBroker{err: &platform.APIError{StatusCode: 409, Code: tc.code, Message: tc.msg + tc.echo}}
 		res, _ := addProviderCall(b, tc.in)
 		txt := resultText(res)
 		for _, want := range []string{"409", tc.code, tc.msg} {
 			if !res.IsError || !strings.Contains(txt, want) {
 				t.Errorf("text %q lacks %q", txt, want)
 			}
+		}
+		if strings.Contains(txt, "secret-value") {
+			t.Errorf("text %q shows the secret", txt)
 		}
 	}
 }
@@ -453,6 +473,31 @@ func TestAddProviderNeverShowsTheSecret(t *testing.T) {
 	res, _, _ = addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: "secret-value"})
 	if txt := resultText(res); !res.IsError || strings.Contains(txt, "secret-value") {
 		t.Fatalf("google alias: text %q", txt)
+	}
+}
+
+// A short secret is part of many words by chance, so only a copy of it that
+// stands alone is redacted and the rest of the error stays readable.
+func TestRedactText(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, secret, want string
+	}{
+		{"long secret", "client_secret=secret-value was refused", "secret-value", "client_secret=[redacted] was refused"},
+		{"long secret inside a word", "xsecret-valuex", "secret-value", "x[redacted]x"},
+		{"short secret after an equals sign", "client_secret=abc was refused", "abc", "client_secret=[redacted] was refused"},
+		{"short secret in JSON", `{"clientSecret":"abc"}`, "abc", `{"clientSecret":"[redacted]"}`},
+		{"short secret at both ends", "abc abc,abc", "abc", "[redacted] [redacted],[redacted]"},
+		{"one letter inside words", "bad request: a=e", "e", "bad request: a=[redacted]"},
+		{"part of a field name", "client_id is required", "id", "client_id is required"},
+		{"next to letters outside ASCII", "\u00e9ab\u00e9 ab", "ab", "\u00e9ab\u00e9 [redacted]"},
+		{"overlapping copies", "xaaa aa", "aa", "xaaa [redacted]"},
+		{"not there", "No such project.", "abc", "No such project."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := redactText(tc.text, tc.secret); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

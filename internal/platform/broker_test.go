@@ -218,7 +218,7 @@ func TestAddProviderSendsEachKind(t *testing.T) {
 		want []string
 		not  []string
 	}{
-		{NewProvider{Kind: "github", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"github"`, `"oauthId":"cid"`, `"clientSecret":"csecret"`}, []string{"issuer", "devKeys"}},
+		{NewProvider{Kind: "github", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"github"`, `"clientId":"cid"`, `"clientSecret":"csecret"`}, []string{"issuer", "devKeys"}},
 		{NewProvider{Kind: "microsoft", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"microsoft"`}, []string{"issuer", "devKeys"}},
 		{NewProvider{Kind: "oidc", Name: "Corp", Issuer: "https://idp.example.test", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"oidc"`, `"name":"Corp"`, `"issuer":"https://idp.example.test"`}, []string{"devKeys"}},
 	}

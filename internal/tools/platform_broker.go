@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -113,8 +115,9 @@ var providerKinds = apiEnum{schema: "BrokerProviderType", values: []string{"oidc
 // devKeyKinds are the kinds Skycloak dev keys exist for.
 var devKeyKinds = []string{"google", "github"}
 
-// providerLabels are how the text names a kind.
-var providerLabels = map[string]string{"oidc": "OIDC", "google": "Google", "microsoft": "Microsoft", "github": "GitHub"}
+// providerLabels are how the text names a kind that has a name of its own. An
+// oidc provider is not here: the text calls it by the name it was given.
+var providerLabels = map[string]string{"google": "Google", "microsoft": "Microsoft", "github": "GitHub"}
 
 // AddProviderInput is the input for skycloak_add_provider. The client secret is
 // a plain field because the tool has to send it; it is never echoed back.
@@ -242,7 +245,12 @@ func addProvider(ctx context.Context, api BrokerAPI, in AddProviderInput) (*mcp.
 	if msg := checkAddProvider(in, kind); msg != "" {
 		return errResult(msg), AddProviderOutput{}
 	}
-	label := providerLabels[kind]
+	label, target := providerLabels[kind], "at "+providerLabels[kind]
+	if kind == "oidc" {
+		// A project may hold several oidc providers, so the kind would not say
+		// which one was added or whose button to look for.
+		label, target = strings.TrimSpace(in.Name), "at the provider"
+	}
 	p, callback, err := api.AddProvider(ctx, in.ProjectID, platform.NewProvider{
 		Kind: kind, Name: strings.TrimSpace(in.Name), Issuer: strings.TrimSpace(in.Issuer),
 		OAuthID: in.ClientID, ClientSecret: in.ClientSecret, DevKeys: in.UseDevKeys,
@@ -261,10 +269,6 @@ func addProvider(ctx context.Context, api BrokerAPI, in AddProviderInput) (*mcp.
 	if in.UseDevKeys {
 		text := fmt.Sprintf("Added the %s provider with dev keys (id %s). No redirect URI needs registering at %s. The %s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. Dev keys are for trying things out: use your own keys for production.", label, p.ID, label, label)
 		return brokerText(text), AddProviderOutput{Provider: p}
-	}
-	target := "at " + label
-	if kind == "oidc" {
-		target = "at the provider"
 	}
 	text := fmt.Sprintf("Added the %s provider with your own keys (id %s). Register this address %s as an authorized redirect URI:\n%s\nThe %s button shows on the project's sign-in page whether the broker setting is on or off; open a sign-in from one of the project's apps to see it. If it does not show, call skycloak_list_providers to check that the %s provider is listed.\nIf the project is also served on a custom domain, register https://<host>%s %s as well for each such host, because each sign-in host needs its own redirect entry.", label, p.ID, target, callback, label, label, platform.CallbackPath, target)
 	return brokerText(text), AddProviderOutput{Provider: p, CallbackURL: callback}
@@ -300,6 +304,12 @@ func checkAddProvider(in AddProviderInput, kind string) string {
 	return ""
 }
 
+// shortSecret is the length in bytes below which a client secret is redacted
+// only where it stands alone. The API accepts a secret of one character, and
+// replacing every "a" would leave an error nobody can read and give the secret
+// away by the letters that are missing.
+const shortSecret = 8
+
 // redactSecret takes the client secret out of an error result, in case the API
 // or a transport error repeats the request.
 func redactSecret(res *mcp.CallToolResult, secret string) *mcp.CallToolResult {
@@ -308,10 +318,41 @@ func redactSecret(res *mcp.CallToolResult, secret string) *mcp.CallToolResult {
 	}
 	for _, c := range res.Content {
 		if t, ok := c.(*mcp.TextContent); ok {
-			t.Text = strings.ReplaceAll(t.Text, secret, "[redacted]")
+			t.Text = redactText(t.Text, secret)
 		}
 	}
 	return res
+}
+
+// redactText replaces the secret in text: everywhere when it is long enough not
+// to be part of a word by chance, and otherwise only where no letter, digit or
+// underscore touches it, as in client_secret=abc or "abc".
+func redactText(text, secret string) string {
+	const mark = "[redacted]"
+	if len(secret) >= shortSecret {
+		return strings.ReplaceAll(text, secret, mark)
+	}
+	inWord := func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+	var b strings.Builder
+	copied, from := 0, 0
+	for {
+		i := strings.Index(text[from:], secret)
+		if i < 0 {
+			b.WriteString(text[copied:])
+			return b.String()
+		}
+		start, end := from+i, from+i+len(secret)
+		before, _ := utf8.DecodeLastRuneInString(text[:start])
+		after, _ := utf8.DecodeRuneInString(text[end:])
+		if inWord(before) || inWord(after) {
+			_, size := utf8.DecodeRuneInString(text[start:])
+			from = start + size
+			continue
+		}
+		b.WriteString(text[copied:start])
+		b.WriteString(mark)
+		copied, from = end, end
+	}
 }
 
 // DeleteProviderInput is the input for skycloak_delete_provider.
