@@ -189,12 +189,17 @@ func addSocialProvider(ctx context.Context, sp socialProvider, projectID, client
 	return brokerText(text), p, callback
 }
 
-// A refusal may quote the input as JSON or include it in a URL.
+// A refusal may quote the input as JSON (with or without HTML escaping) or include it in a URL.
 func providerSecretRedactor(raw, trimmed string) *strings.Replacer {
 	var pairs []string
 	for _, value := range []string{raw, trimmed} {
 		quoted, _ := json.Marshal(value)
-		for _, form := range []string{value, string(quoted[1 : len(quoted)-1]), url.QueryEscape(value), url.PathEscape(value)} {
+		var unescaped strings.Builder
+		enc := json.NewEncoder(&unescaped)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(value)
+		plain := strings.TrimSuffix(unescaped.String(), "\n")
+		for _, form := range []string{value, string(quoted[1 : len(quoted)-1]), plain[1 : len(plain)-1], url.QueryEscape(value), url.PathEscape(value)} {
 			pairs = append(pairs, form, "[redacted]")
 		}
 	}

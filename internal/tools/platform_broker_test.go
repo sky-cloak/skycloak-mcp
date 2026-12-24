@@ -464,3 +464,11 @@ func TestAddGoogleProviderRedactsEscapedInput(t *testing.T) {
 		t.Fatal("expected each escaped value to be redacted in the refusal")
 	}
 }
+
+func TestAddGoogleProviderRedactsHTMLEscapedAndUnescapedJSON(t *testing.T) {
+	b := &stubBroker{err: &platform.APIError{StatusCode: 400, Code: "invalid_input", Message: `Rejected a\"<b>&c and a\"\u003cb\u003e\u0026c.`}}
+	res, _, err := addGoogleProviderHandler(b)(t.Context(), nil, AddGoogleProviderInput{ProjectID: "p", ClientID: "c", ClientSecret: `a"<b>&c`})
+	if err != nil || !res.IsError || !strings.Contains(resultText(res), "Rejected [redacted] and [redacted].") {
+		t.Fatalf("expected both JSON forms to be redacted, got %q", resultText(res))
+	}
+}
