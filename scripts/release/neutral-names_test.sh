@@ -46,7 +46,8 @@ for ref in origin/main main; do
   if git -C "$root" rev-parse --verify -q "$ref" >/dev/null; then base=$ref; break; fi
 done
 if [[ -n "$base" ]]; then
-  if git -C "$root" log "$base"..HEAD --format=%B | grep -qiF -e "$word" -e "$route"; then
+  # Skip merge commits so auto-generated subjects naming the branch do not fail.
+  if git -C "$root" log --no-merges "$base"..HEAD --format=%B | grep -qiF -e "$word" -e "$route"; then
     echo "FAIL commit messages on this branch"; fail=1
   else
     echo "ok   commit messages"
