@@ -6,14 +6,33 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-23
+
+Releases `0.22.0` to `0.39.0` were tagged on main without changelog sections of
+their own, so the entries below cover changes since `0.21.0` through `0.40.0`,
+including cluster private link, cluster public access, and realm `frontend_url`
+support.
+
 ### Added
 - Tools never return a secret. `skycloak_create_app` always asks the API for a reveal link and returns the IDs, client ID, URLs and that link, in its text and its structured result; a confidential app's client secret is shown once at the link, in the console, and never in the chat, and the tool description says so. A secret passed in, such as a provider's client secret, is never echoed. A test runs every registered project tool against a fake API that plants secrets and fails if any result holds one. The API client is regenerated for the link option.
+- `skycloak_get_cluster_public_access` and `skycloak_set_cluster_public_access`,
+  covering the `public_access` field of `GET`/`PATCH /clusters/{cluster_id}`.
+  The read tool reports whether the cluster's public hostname is served or the
+  cluster is reachable only through its private link hostname. The write tool
+  turns it on or off and sends nothing else, so the cluster's other settings
+  are untouched; turning it off needs `confirm=true`. The API's refusals come
+  back as tool errors with its status and message: `403` when the plan has no
+  private networking, `422` when the cluster's site has no Azure private link,
+  and `409` unless private link is enabled and ready on the cluster. The tools
+  use the `clusters:read` and `clusters:write` scopes.
+- A sign-in can be limited to one workspace per product, picked when signing in. The token then carries a `workspaces` claim and the server asks each product for that workspace only: `?workspace=<id>` naming another one is refused with a message to sign in again to switch, the connect instructions and `skycloak_get_workspace` name the picked workspace, a product with no pick is left out, and a claim that is not an object of workspace IDs is refused with `401`, as is the claim on a token from a sign-in that never picks, and a session key answered for any workspace other than the pick is never used. Two connections of one person with different picks never share a session key or a tool list. A token without the claim behaves as before.
+- A sign-in with both products whose person belongs to several project workspaces, and who named none, gets `skycloak_list_project_workspaces` and connect instructions that say to pick one with `?workspace=<id>`. Before, the project tools were missing with no explanation. Naming a workspace of one product no longer drops the other product's tools.
 - `skycloak_revert_recipe` restores Passkeys or MFA settings with `confirm=true`. A refused revert lists the settings it would overwrite and whether it would use defaults. Retry with `force=true` only after the person approves those changes.
 - `skycloak_set_look_image` and `skycloak_remove_look_image` set or clear one image of a project's live look: the logo, the square logo icon or the favicon, each for light or dark mode. A file is a PNG, JPEG or SVG of at most 512 KB, sent as base64. Dark mode falls back to the light image, the logo icon to the logo and the favicon to the logo icon. Both take effect at once, leave the look draft alone, need `confirm=true` given only after the person agrees, and need `--allow-writes`.
 - `skycloak_preview_look` also returns a signed draft preview link for the target asked for, as text and as `draft_preview_url` and `draft_preview_expires_at`, next to the one Look tab link it already returns. The link shows the draft read-only, needs no sign-in, can be shared, and works for 15 minutes. If the link cannot be made, the rest of the answer is unchanged and says so. The API client is regenerated for the preview-link operation.
 - `skycloak_list_cluster_extensions` returns the build's error line beside a failed extension: an `error` field in the structured result and an indented `error:` line under the extension in the text, both folded onto one line and cut to 500 characters. Install and upgrade results share the shape and carry the field when the API sets it. The API client is regenerated for the new field.
 - `skycloak_get_security_logs` takes `offset`, `start_time` and `end_time` (RFC 3339) and passes them to the API, and `limit` may be up to 1000. The result carries `has_more` and `next_offset`, and the tool description tells agents to page with `offset` to read a full range. A start or end time that is not RFC 3339 is refused rather than dropped.
-- The HTTP transport can trust a second token issuer. With `SKYCLOAK_BROKER_URL` set, `SKYCLOAK_TRUST_HUB_ISSUER=true` also accepts tokens of the realm issuer (Managed Keycloak only), and `SKYCLOAK_ADVERTISE_HUB_ISSUER=true` makes the metadata name the realm instead of the broker while both stay trusted. Tokens of any other issuer get a `401`. Both are off by default.
+- The HTTP transport can trust a second token issuer. With `SKYCLOAK_BROKER_URL` set, `SKYCLOAK_TRUST_REALM_ISSUER=true` also accepts tokens of the realm issuer (Managed Keycloak only), and `SKYCLOAK_ADVERTISE_REALM_ISSUER=true` makes the metadata name the realm instead of the broker while both stay trusted. Tokens of any other issuer get a `401`. Both are off by default.
 - `skycloak_preview_cluster_upgrade_path`, `skycloak_start_cluster_upgrade_path`, `skycloak_get_cluster_upgrade_path_status` and `skycloak_cancel_cluster_upgrade_path` run a stepwise upgrade to a target Keycloak version: preview lists every step and blocker and starts nothing, start takes `timing` (`now` or `maintenance_window`) and returns the path ID and steps, status reads the path and each step, and cancel needs `confirm=true`. `force` accepts breaking changes and major version jumps and is refused unless `confirm=true` comes with it. The `keycloak-upgrade-readiness` skill now uses them for multi-version upgrades: preview, then start, then follow the path.
 - `skycloak_list_user_sessions` and `skycloak_list_project_sessions` list live sessions: device, browser, operating system, sign-in address (only when the caller may manage the project's users), city and country, sign-in method, start and last active times, the apps in the session, and a marker on the most recently active one. The project list is paged, with the total, the number of people and the countries, and filters by sign-in method, country and part of an email address. No token is returned.
 - `skycloak_end_user_session` ends one session of a user and its refresh tokens at once, and `skycloak_sign_out_user_everywhere` ends every session and token of a user. Both need `--allow-writes` and do nothing unless `confirm=true`.
@@ -42,6 +61,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 - **Breaking:** the `client_secret` field of the `skycloak_create_app` result is removed and replaced by `reveal_link` and `reveal_expires_at`. A confidential app's secret is shown once at the reveal link, so callers that read it from the result must open the link instead.
+- `SKYCLOAK_TRUST_HUB_ISSUER` and `SKYCLOAK_ADVERTISE_HUB_ISSUER` are now `SKYCLOAK_TRUST_REALM_ISSUER` and `SKYCLOAK_ADVERTISE_REALM_ISSUER`. The earlier names are still read, and the new name wins when both are set.
+- The realm issuer can be advertised with `SKYCLOAK_BROKER_MODE` on. Before, the server refused to start. The metadata and the challenge then leave out the `sides` scope, and realm sign-ins get Managed Keycloak only.
+- The server now refuses to start when the realm issuer and `SKYCLOAK_BROKER_URL` are the same address, trailing slashes aside.
+- A trusted realm token is accepted when it names the issuer with a trailing slash that the configured value does not have.
+- The README and listings now lead with Skycloak and describe what you can manage from any MCP client.
 - The live look and the draft now include `logo_position`. Use `skycloak_save_look_draft` to set `logo_position` to `inside` (the default) or `outside` to show the logo inside the card or above it. To restore the live position, pass `logoPosition` to `skycloak_revert_look_field`.
 - `skycloak_get_look` and the other tools that return the live look now also show the dark logo, the logo icon, the dark logo icon, the favicon and the dark favicon addresses, when set. `skycloak_list_look_presets` now also returns the colors each preset gives the page in light and dark mode.
 - **Breaking:** the provider result field `oauth_id` is now `client_id` (`skycloak_list_providers`, `skycloak_add_google_provider`, `skycloak_add_github_provider`), and the session result field `oauth_ids` is now `client_ids` (`skycloak_list_user_sessions`, `skycloak_list_project_sessions`). Callers that read the old names must switch.
@@ -58,6 +82,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - Provider errors keep the status, code and message while redacting the supplied client secret.
+- When a product picked at sign-in does not answer (timeout, network error, rate limit or server error) and the other one does, the connect instructions and `skycloak_get_workspace` say it could not be reached just now and to reconnect in a moment, instead of leaving its tools out without a word. The next request tries it again.
+- On a connection that holds both products, `skycloak_get_workspace` and the connect instructions name both workspaces and say which tools act on which, instead of naming the Managed Keycloak one as the only one. The result adds `project_workspace`. A session holding only the project product offers the tool too, and one whose project workspace still has to be picked says so.
+- A workspace named with `?workspace=<id>` is remembered for as long as the session uses it, rather than for ten minutes from the first request.
+- After a refused project key is renewed, later requests that named no workspace reuse the new key instead of asking again and possibly getting another default workspace.
 - `skycloak_get_security_logs` now lists every matched WAF rule ID and its variable when recorded, in both the structured result and the text summary. The summary now uses a hyphen before each log message. The tool description explains the default one-hour window and how to look back up to 90 days.
 - `skycloak_get_cluster_security` and `skycloak_update_cluster_security` now count trusted entries in the rate limiting summary. The read tool describes the trusted list of addresses and CIDRs that skip every rate limit.
 - `skycloak_add_github_provider` results now use GitHub's own terms: the dev keys result says no authorization callback URL needs registering, the conflict hint says to create an OAuth app, and the own-keys result asks for an authorization callback URL entry for each custom domain. The Google results keep redirect URI, OAuth client and redirect entry. The `skycloak_set_broker_setting` row in the README now says any provider's button shows whether the setting is on or off.

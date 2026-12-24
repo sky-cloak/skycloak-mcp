@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -38,12 +39,17 @@ const (
 	// scope and serve each side of a broker token on its own. Unset is off.
 	envBrokerMode = "SKYCLOAK_BROKER_MODE"
 
-	// envTrustHubIssuer, when true with a broker set, also accepts tokens of the
+	// envTrustRealmIssuer, when true with a broker set, also accepts tokens of the
 	// login realm, which are served Managed Keycloak only. Unset is off.
-	envTrustHubIssuer = "SKYCLOAK_TRUST_HUB_ISSUER"
+	envTrustRealmIssuer = "SKYCLOAK_TRUST_REALM_ISSUER"
 
-	// envAdvertiseHubIssuer, when true with envTrustHubIssuer, makes the metadata
+	// envAdvertiseRealmIssuer, when true with envTrustRealmIssuer, makes the metadata
 	// name the login realm instead of the broker. Unset names the broker.
+	envAdvertiseRealmIssuer = "SKYCLOAK_ADVERTISE_REALM_ISSUER"
+
+	// envTrustHubIssuer and envAdvertiseHubIssuer are the earlier names of the
+	// two settings above, still read when the current name is unset.
+	envTrustHubIssuer     = "SKYCLOAK_TRUST_HUB_ISSUER"
 	envAdvertiseHubIssuer = "SKYCLOAK_ADVERTISE_HUB_ISSUER"
 
 	// envConsoleURL is the address of the console itself, which the look preview
@@ -120,11 +126,11 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 	verifier := oauth.NewVerifier(cfg.platformIssuer, nil)
 	exchanger := platform.NewExchanger(endpoint, nil)
 	exchanger.SetLogger(cfg.logf)
-	signInTools := cfg.platformSurface(platform.WithSignIn())
+	projectTools := cfg.projectSurface()
 	// The renewal is added once, when the grant's server is built: the grant
 	// carries the subject and the workspace the request named.
-	servers := newSurfaceCache(func(grant) mcp.ServerOptions { return mcp.ServerOptions{} }, func(server *mcp.Server, g grant) {
-		signInTools(server, g)
+	servers := newSurfaceCache(projectServerOptions, func(server *mcp.Server, g grant) {
+		projectTools(server, g)
 		server.AddReceivingMiddleware(renewOnRefusal(exchanger, g.subject, g.requestedWorkspace))
 	})
 
@@ -140,6 +146,9 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 		g := signInGrant(cfg, resolved, readonly)
 		g.subject = resolved.subject
 		g.requestedWorkspace, _ = workspaceParam(r) // validated before the handler runs
+		if resolved.workspace.Reason == tools.ReasonPickedAtSignIn {
+			g.requestedWorkspace = resolved.workspace.ID
+		}
 		return servers.get(g)
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
 
@@ -169,6 +178,12 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageVerify, workspace: workspace, err: err})
 			return
 		}
+		if _, err := pickedSides(claims, workspace, oauth.SidePlatform); err != nil {
+			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspace, err: err})
+			return
+		}
+		pick := claims.Workspaces[oauth.SidePlatform]
+		workspace = cmp.Or(pick, workspace)
 		session, err := exchanger.Session(r.Context(), raw, claims.Subject, workspace)
 		if err != nil {
 			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspace, err: err})
@@ -178,7 +193,7 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 			apiKey:    session.APIKey,
 			subject:   claims.Subject,
 			readOnly:  session.ReadOnly,
-			workspace: tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason},
+			workspace: pickedAs(tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason}, pick),
 		}
 		handler.ServeHTTP(w, r.WithContext(withResolvedCredential(r.Context(), resolved)))
 	})
@@ -196,6 +211,8 @@ func writePlatformSignInError(w http.ResponseWriter, r *http.Request, cfg httpCo
 	status, body := http.StatusBadGateway, "could not obtain a session key; try again shortly"
 	var exchangeErr *platform.ExchangeError
 	switch {
+	case errors.Is(f, errNoPick), errors.Is(f, errOtherWorkspace):
+		status, body = http.StatusForbidden, f.Error()
 	case errors.Is(f, oauth.ErrInvalidToken):
 		status, body = http.StatusUnauthorized, "the access token was not accepted; sign in again"
 	case errors.As(f, &exchangeErr):

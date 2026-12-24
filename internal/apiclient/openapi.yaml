@@ -9098,6 +9098,8 @@ paths:
         Imports a realm (configuration, users, and credentials) into the cluster via the Keycloak Admin
         API. Preflight validates the target Keycloak version, refuses a name collision, and blocks on
         missing password-hash providers.
+        Inline JavaScript authorization policies (type `js`) are refused with 422. Remove them or
+        replace them with role or group policies, then import again.
         An `upload_s3_key` whose object was never uploaded, or whose upload did not finish, is refused
         with 422 on `/upload_s3_key`. Poll `GET /realm-imports/{import_id}` until `status` is
         `completed` or `failed`.
@@ -17869,8 +17871,10 @@ paths:
         a path containing `*` with the default `prefix` match type (set `path_match_type` for
         `exclusions.paths`, or `match_type` on a rule or target exclusion, to
         `pattern` to use wildcards), or a WAF configuration that does not compile. Nothing
-        is stored in that case. If the WAF check cannot be reached the request fails
-        with `503` and nothing is stored.
+        is stored in that case. If the WAF check itself errors, the request fails with
+        `503` and nothing is stored. If the check cannot be reached, the settings are
+        saved and checked when they are applied, and a configuration that does not
+        compile is then not applied.
 
         Required scope: `clusters:security:write`
       parameters:
@@ -27878,7 +27882,7 @@ components:
           type: string
           maxLength: 2048
           format: uri
-          description: URL to the logo displayed on the login button.
+          description: 'Custom icon for the login button, as an absolute http(s) URL. Providers created from a template or recipe return the bundled icon''s path instead, such as `/images/microsoft.svg`, which is accepted back unchanged.'
         button_text:
           type: string
           maxLength: 100
