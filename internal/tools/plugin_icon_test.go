@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,12 +19,27 @@ func TestPluginNamesOnlyItsIcon(t *testing.T) {
 	icon := filepath.Join("assets", "logo.png")
 	manifest := filepath.Join(".claude-plugin", "plugin.json")
 
-	files := 0
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	raw, err := os.ReadFile(filepath.Join(root, manifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claude struct {
+		Icon string `json:"icon"`
+	}
+	if err := json.Unmarshal(raw, &claude); err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.ToSlash(icon); claude.Icon != want {
+		t.Errorf("%s has icon %q, want %q", manifest, claude.Icon, want)
+	}
+	if _, err := os.Stat(filepath.Join(root, icon)); err != nil {
+		t.Error(err)
+	}
+
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		files++
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
@@ -53,8 +69,5 @@ func TestPluginNamesOnlyItsIcon(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	if files == 0 {
-		t.Fatal("no plugin files found")
 	}
 }
