@@ -8,6 +8,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 - The look tools report how well a project's logo reads on the dark sign-in page. The live look and the draft carry `dark_page_logo_contrast` next to `logo_url` and `logo_dark_url`: the ratio, the minimum and whether it passes, for the dark logo when there is one and the logo otherwise. It is left out when there is no logo or its colors cannot be worked out. `skycloak_set_look_image` and `skycloak_remove_look_image` return it too, so a new `logo_dark` is checked in the same call.
+- `skycloak_add_provider` adds a sign-in provider of any kind the API lists (`oidc`, `google`, `microsoft`, `github`), chosen with the required `kind`. A provider with its own keys takes `client_id` and `client_secret`, and `oidc` also takes a `name` and an `issuer`; the result has the callback address to register at the provider, with the note about custom domains. `use_dev_keys` works on `google` and `github` of a development project with no keys, and the result then has no callback address and says nothing needs registering. A kind without dev keys, dev keys with a client ID or secret, a field missing for the kind, and an issuer on a kind that fixes its own are refused before any API call, naming the field. An API refusal shows its status, code and message, and the client secret never appears in the output. A test compares the accepted kinds with the project API spec. It needs `--allow-writes`.
 
 ### Deprecated
 - `skycloak_add_google_provider` is deprecated in favour of `skycloak_add_provider` with `kind` `google`. It keeps its inputs and output fields and runs the same code, and it goes in the following release.
@@ -25,7 +26,6 @@ including cluster private link, cluster public access, and realm `frontend_url`
 support.
 
 ### Added
-- `skycloak_add_provider` adds a sign-in provider of any kind the API lists (`oidc`, `google`, `microsoft`, `github`), chosen with the required `kind`. A provider with its own keys takes `client_id` and `client_secret`, and `oidc` also takes a `name` and an `issuer`; the result has the callback address to register at the provider, with the note about custom domains. `use_dev_keys` works on `google` and `github` of a development project with no keys, and the result then has no callback address and says nothing needs registering. A kind without dev keys, dev keys with a client ID or secret, a field missing for the kind, and an issuer on a kind that fixes its own are refused before any API call, naming the field. An API refusal shows its status, code and message, and the client secret never appears in the output. A test compares the accepted kinds with the project API spec. It needs `--allow-writes`.
 - `skycloak_get_cluster_public_access` and `skycloak_set_cluster_public_access`,
   covering the `public_access` field of `GET`/`PATCH /clusters/{cluster_id}`.
   The read tool reports whether the cluster's public hostname is served or the
