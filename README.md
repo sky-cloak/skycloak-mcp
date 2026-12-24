@@ -291,9 +291,9 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_list_project_sessions` | lists a page of a project's live sessions with the total, the number of people and the countries; filters by sign-in method, country and part of an email address | no |
 | `skycloak_end_user_session` | ends one session of a user and its refresh tokens at once; needs `confirm=true` | yes |
 | `skycloak_sign_out_user_everywhere` | ends every session and token of a user, who can sign in again; needs `confirm=true` | yes |
-| `skycloak_get_look` | reads the live look of the project's hosted sign-in page and emails: colors, font, layout, corners, product name, links and logo | no |
+| `skycloak_get_look` | reads the live look of the project's hosted sign-in page and emails: colors, font, layout, corners, product name, links, logo and dark logo, and the contrast of the logo the dark page shows | no |
 | `skycloak_get_look_background_image` | reads the draft's background image: type, size and dimensions | no |
-| `skycloak_get_look_draft` | reads the look draft, how many fields differ from the live look, its light and dark colors and how well they read | no |
+| `skycloak_get_look_draft` | reads the look draft, how many fields differ from the live look, its light and dark colors and how well they read, and the contrast of the logo the dark page shows | no |
 | `skycloak_list_look_changes` | lists each draft field that differs from the live look, with both values | no |
 | `skycloak_list_look_presets` | lists the presets a draft can start from: `classic`, `ink`, `paper`, `lagoon` and `bloom` | no |
 | `skycloak_match_look` | reads a website you give (https only) and suggests a logo, colors and a bundled font for the project, naming any part the site did not give; nothing is saved and the draft does not change, and a project may match 10 times an hour | no |
@@ -312,7 +312,7 @@ On the http transport nothing is configured per server: a caller presenting an `
 
 Every create, add, delete and set tool is registered only when the server starts with `--allow-writes`; without it the group is read-only.
 
-Setting or removing a logo, logo icon or favicon takes effect at once and leaves the draft alone. Draft changes take effect only after `skycloak_publish_look`, which asks for the person's go-ahead as `confirm=true`.
+Setting or removing a logo, logo icon or favicon takes effect at once and leaves the draft alone. The dark logo shows on the hosted sign-in pages only; emails keep the logo. Draft changes take effect only after `skycloak_publish_look`, which asks for the person's go-ahead as `confirm=true`.
 
 Setup for Claude Code and Cursor, and the order to use these tools in, is in [docs/sign-in-setup.md](docs/sign-in-setup.md).
 
