@@ -248,8 +248,8 @@ func TestSecondIssuerWithBrokerMode(t *testing.T) {
 				"sides": []string{"managed_keycloak", "platform"},
 				"exp":   time.Now().Add(time.Hour).Unix(), "iat": time.Now().Add(-time.Minute).Unix(),
 			})
-			if status, body, _ := postStatus(t, st.ts.URL+"/mcp", both); status != http.StatusForbidden || !strings.Contains(body, "Request exactly one") {
-				t.Errorf("both sides = %d %q, want 403 asking for one side", status, body)
+			if status, body, _ := postStatus(t, st.ts.URL+"/mcp", both); status != http.StatusForbidden || !strings.Contains(body, "Sign in again with one account") {
+				t.Errorf("both sides = %d %q, want 403 asking to sign in again with one account", status, body)
 			}
 
 			if got := initStatus(t, st.ts.URL, st.stranger.token(t, "person-1")); got != http.StatusUnauthorized {

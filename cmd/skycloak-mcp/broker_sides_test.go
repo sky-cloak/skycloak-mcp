@@ -32,8 +32,8 @@ func TestBrokerModeRefusesBothSidesWithoutExchanging(t *testing.T) {
 				token = pickedToken(t, st, tt.picks)
 			}
 			status, body, _ := postStatus(t, st.ts.URL+tt.path, token)
-			if status != http.StatusForbidden || !strings.Contains(body, "Request exactly one") {
-				t.Errorf("status = %d, want 403 asking for one side", status)
+			if status != http.StatusForbidden || !strings.Contains(body, "Sign in again with one account") {
+				t.Errorf("status = %d, want 403 asking to sign in again with one account", status)
 			}
 			dashCalls, _, _ := st.dash.snapshot()
 			if apiCalls, _, _, _ := st.api.snapshot(); dashCalls+apiCalls != 0 {

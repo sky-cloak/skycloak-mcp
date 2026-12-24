@@ -206,19 +206,7 @@ type resolvedCredential struct {
 	// project is true when the key was exchanged for the project side of a
 	// broker sign-in, which is served the project tools.
 	project bool
-	// projectKey and projectReadOnly are set when the sign-in holds a session on
-	// both sides: apiKey is then the Managed Keycloak key and projectKey the
-	// project one, and project stays false.
-	projectKey      string
-	projectReadOnly bool
-	// platformWorkspace is what to tell a two-sided session about the project
-	// side's workspace.
-	platformWorkspace tools.PlatformWorkspace
 }
-
-// hasProject is true when a project session is held, alone or beside Managed
-// Keycloak's.
-func (c resolvedCredential) hasProject() bool { return c.project || c.projectKey != "" }
 
 type resolvedCredentialKey struct{}
 
@@ -243,7 +231,7 @@ var errNoSide = errors.New("this sign-in does not cover a Managed Keycloak accou
 var errNoSides = errors.New("this sign-in does not cover a Managed Keycloak account or a project account")
 
 // errBothSides means a broker token in broker mode carries more than one side.
-var errBothSides = errors.New("token carries more than one side. Request exactly one")
+var errBothSides = errors.New("token carries more than one side. Sign in again with one account")
 
 // errBrokerModeNeedsBroker is returned when broker mode is on with no broker to
 // verify tokens against.

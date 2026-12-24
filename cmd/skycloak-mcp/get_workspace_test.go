@@ -82,10 +82,10 @@ func TestGetWorkspaceOnAProjectOnlyConnection(t *testing.T) {
 // The tool answers from the grant, so two grants that differ only in why the
 // project workspace was picked must not share a server.
 func TestGrantsWithAnotherProjectPickReasonAreSeparate(t *testing.T) {
-	g := grant{apiKey: "k", projectKey: "p"}
-	g.platformWorkspace.Current = tools.Workspace{ID: "ws", Name: "Acme", Reason: "owned"}
+	g := grant{apiKey: "k", project: true}
+	g.workspace = tools.Workspace{ID: "ws", Name: "Acme", Reason: "owned"}
 	other := g
-	other.platformWorkspace.Current.Reason = "requested"
+	other.workspace.Reason = "requested"
 	if g.fingerprint() == other.fingerprint() {
 		t.Fatal("same fingerprint")
 	}

@@ -127,7 +127,7 @@ func TestBrokerModeRefusesEmptyOrBothSides(t *testing.T) {
 		want  string
 	}{
 		{"neither", nil, "does not cover"},
-		{"both", []string{"managed_keycloak", "platform"}, "token carries more than one side. Request exactly one"},
+		{"both", []string{"managed_keycloak", "platform"}, "token carries more than one side. Sign in again with one account"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			st := newModeStack(t, true)
