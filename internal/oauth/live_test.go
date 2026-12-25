@@ -837,8 +837,8 @@ func TestLiveMetadataThatHangsHoldsOneCallBriefly(t *testing.T) {
 		t.Errorf("a call during the read: %v", err)
 	}
 	select {
-	case <-first:
-		t.Error("the read was over, so this shows nothing about the call beside it")
+	case err := <-first:
+		t.Errorf("the read was over (%v), so this shows nothing about the call beside it", err)
 	default:
 	}
 	release <- struct{}{}
