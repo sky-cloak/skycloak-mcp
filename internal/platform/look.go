@@ -31,6 +31,8 @@ type Look struct {
 	LogoPosition    string     `json:"logo_position,omitempty" jsonschema:"inside (default) or outside the card, above it"`
 	ProductName     string     `json:"product_name,omitempty" jsonschema:"the product name shown on the page and in the emails"`
 	Links           []LookLink `json:"links" jsonschema:"the links at the foot of the page and the emails"`
+	ShowBadge       bool       `json:"show_badge" jsonschema:"whether the hosted sign-in pages show the badge; this is the value the server keeps, which may stay true when the setting cannot be turned off"`
+	MayRemoveBadge  bool       `json:"may_remove_badge" jsonschema:"whether the badge can be turned off; read-only"`
 	LogoURL         string     `json:"logo_url,omitempty" jsonschema:"where the live logo is served; the draft cannot change it"`
 	LogoDarkURL     string     `json:"logo_dark_url,omitempty" jsonschema:"where the live logo for dark mode is served; empty when not set"`
 
@@ -106,7 +108,7 @@ type LookPreset struct {
 }
 
 // LookFields are the fields a draft can differ in, as revert takes them.
-var LookFields = []string{"primaryColor", "accentColor", "backgroundColor", "textColor", "font", "layout", "corners", "logoPosition", "productName", "links"}
+var LookFields = []string{"primaryColor", "accentColor", "backgroundColor", "textColor", "font", "layout", "corners", "logoPosition", "productName", "links", "showBadge"}
 
 // LookPresetIDs are the presets a draft can start from.
 var LookPresetIDs = []string{"classic", "ink", "paper", "lagoon", "bloom"}
@@ -132,6 +134,8 @@ func lookFromAPI(b *platformclient.Branding) Look {
 		FaviconURL:      nullableString(b.FaviconUrl),
 		FaviconDarkURL:  nullableString(b.FaviconDarkUrl),
 		Links:           []LookLink{},
+		ShowBadge:       b.ShowBadge == nil || *b.ShowBadge,
+		MayRemoveBadge:  b.MayRemoveBadge != nil && *b.MayRemoveBadge,
 	}
 	for _, l := range b.Links {
 		out.Links = append(out.Links, LookLink{Label: l.Label, URL: l.Url})
@@ -174,6 +178,7 @@ func lookToAPI(l Look) platformclient.Branding {
 		LogoPosition:    (*platformclient.BrandingLogoPosition)(optional(l.LogoPosition)),
 		ProductName:     optional(l.ProductName),
 		Links:           linksToAPI(l.Links),
+		ShowBadge:       &l.ShowBadge,
 	}
 }
 
@@ -190,6 +195,7 @@ func lookToDraftInput(l Look) platformclient.BrandingDraftInput {
 		LogoPosition:    (*platformclient.BrandingLogoPosition)(optional(l.LogoPosition)),
 		ProductName:     optional(l.ProductName),
 		Links:           linksToAPI(l.Links),
+		ShowBadge:       &l.ShowBadge,
 	}
 	if l.Layout != "" {
 		v := platformclient.BrandingLayout(l.Layout)
@@ -491,6 +497,9 @@ func (l Look) String() string {
 	}
 	if len(l.Links) > 0 {
 		s += fmt.Sprintf(", %d link(s)", len(l.Links))
+	}
+	if !l.ShowBadge {
+		s += ", badge off"
 	}
 	if l.LogoURL != "" {
 		s += ", logo " + l.LogoURL
