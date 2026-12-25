@@ -296,7 +296,7 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_list_project_sessions` | lists a page of a project's live sessions with the total, the number of people and the countries; filters by sign-in method, country and part of an email address | no |
 | `skycloak_end_user_session` | ends one session of a user and its refresh tokens at once; needs `confirm=true` | yes |
 | `skycloak_sign_out_user_everywhere` | ends every session and token of a user, who can sign in again; needs `confirm=true` | yes |
-| `skycloak_get_look` | reads the live look of the project's hosted sign-in page and emails: colors, font, layout, corners, product name, links, logo and dark logo, and the contrast of the logo the dark page shows | no |
+| `skycloak_get_look` | reads the live look of the project's hosted sign-in page and emails: colors, font, layout, corners, product name, links, badge, logo and dark logo, and the contrast of the logo the dark page shows | no |
 | `skycloak_get_look_background_image` | reads the draft's background image: type, size and dimensions | no |
 | `skycloak_get_look_draft` | reads the look draft, how many fields differ from the live look, its light and dark colors and how well they read, and the contrast of the logo the dark page shows | no |
 | `skycloak_list_look_changes` | lists each draft field that differs from the live look, with both values | no |
@@ -304,7 +304,7 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_match_look` | reads a website you give (https only) and suggests a logo, colors and a bundled font for the project, naming any part the site did not give; nothing is saved and the draft does not change, and a project may match 10 times an hour | no |
 | `skycloak_set_look_image` | sets the live logo, square logo icon or favicon for light or dark mode from a base64-encoded PNG, JPEG or SVG of at most 512 KB. Needs `confirm=true` | yes |
 | `skycloak_remove_look_image` | removes the live logo, square logo icon or favicon for light or dark mode. Needs `confirm=true` | yes |
-| `skycloak_save_look_draft` | changes draft fields (brand color, accent, background and text colors, font, layout, corners, product name, links) and keeps the rest. Set `logo_position` to `inside` (default) or `outside` to place the logo in the card or above it | yes |
+| `skycloak_save_look_draft` | changes draft fields (brand color, accent, background and text colors, font, layout, corners, product name, links, badge) and keeps the rest. Set `logo_position` to `inside` (default) or `outside` to place the logo in the card or above it. `show_badge` false asks to hide the badge and the answer holds the value the server kept | yes |
 | `skycloak_upload_look_background_image` | sets the draft's background image from base64 bytes of a PNG or JPEG of at most 2 MB; shown by the split and full layouts once the draft is published | yes |
 | `skycloak_delete_look_background_image` | takes the background image out of the draft, so publishing removes the live one too | yes |
 | `skycloak_revert_look_field` | sets one draft field back to its live value | yes |
