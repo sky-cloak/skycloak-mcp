@@ -380,29 +380,26 @@ func TestLiveCheckStepUpKeepsTheScopesOfTheToken(t *testing.T) {
 }
 
 // An issuer that refuses the token of the next sign-in too would have a client
-// that does not count its tries sign in for ever.
-func TestLiveCheckSendsAPersonToStepUpOnce(t *testing.T) {
+// that does not count its tries sign in for ever. The person is sent three times.
+func TestLiveCheckSendsAPersonToStepUpAFewTimes(t *testing.T) {
 	for _, door := range liveDoors() {
 		t.Run(door.name, func(t *testing.T) {
 			st := newLiveServer(t, door, true, missingOpenID)
 			first := st.token(t, 0)
-			if status, body, _ := st.call(t, first); status != http.StatusForbidden {
-				t.Fatalf("the first token = %d %q, want 403", status, body)
+			for n := range 3 {
+				if status, body, _ := st.call(t, st.token(t, n)); status != http.StatusForbidden {
+					t.Fatalf("token %d = %d %q, want 403", n+1, status, body)
+				}
 			}
-			st.door.claims = maps.Clone(door.claims)
-			if st.door.claims == nil {
-				st.door.claims = jwt.MapClaims{}
-			}
-			st.door.claims["iat"] = time.Now().Unix()
-			status, body, header := st.call(t, st.token(t, 1))
+			status, body, header := st.call(t, st.token(t, 3))
 			if status != http.StatusServiceUnavailable || header.Get("WWW-Authenticate") != "" || header.Get("Retry-After") != "60" {
-				t.Errorf("the token of the next sign-in = %d %q %v, want 503, Retry-After and no challenge", status, body, header)
+				t.Errorf("the token of one more sign-in = %d %q %v, want 503, Retry-After and no challenge", status, body, header)
 			}
 			if status, body, _ := st.call(t, first); status != http.StatusForbidden {
 				t.Errorf("the first token again = %d %q, want 403", status, body)
 			}
 			st.realm.answerUserinfo(livePerson)
-			if status, body, _ := st.call(t, st.token(t, 2)); status != http.StatusOK {
+			if status, body, _ := st.call(t, st.token(t, 4)); status != http.StatusOK {
 				t.Errorf("a token the issuer confirms = %d: %s", status, body)
 			}
 		})
