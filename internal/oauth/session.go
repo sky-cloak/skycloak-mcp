@@ -120,7 +120,9 @@ type Exchanger struct {
 
 	mu       sync.Mutex
 	sessions map[string]*Session
-	clock    func() time.Time
+	// minting is the exchanges now running: see Forget.
+	minting grant.Minting
+	clock   func() time.Time
 	// mint coalesces concurrent misses for the same session, so a burst of
 	// requests creates one key rather than one each.
 	mint singleflight.Group
@@ -137,6 +139,7 @@ func NewExchanger(dashboardURL string, hc *http.Client) *Exchanger {
 		hc:           hc,
 		timeout:      exchangeTimeout,
 		sessions:     map[string]*Session{},
+		minting:      grant.Minting{},
 		clock:        time.Now,
 	}
 }
@@ -188,7 +191,14 @@ func (e *Exchanger) SessionFor(ctx context.Context, token, subject, workspaceID,
 			detached, cancel = context.WithDeadline(detached, deadline)
 			defer cancel()
 		}
+		owner := sessionKey(subject, "", "", grantKey)
+		e.mu.Lock()
+		done := e.minting.Start(owner)
+		e.mu.Unlock()
 		minted, err := e.request(detached, token, workspaceID, organization)
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		keep := done()
 		if err != nil {
 			// Deliberately not cached: a dashboard blip must not lock the caller
 			// out for the rest of the key's lifetime.
@@ -206,8 +216,11 @@ func (e *Exchanger) SessionFor(ctx context.Context, token, subject, workspaceID,
 			// server yet anyway.
 			return minted, nil
 		}
-		minted.owner = sessionKey(subject, "", "", grantKey)
-		e.mu.Lock()
+		if !keep {
+			// The sign-in ended meanwhile. Whoever waits was let in before that.
+			return minted, nil
+		}
+		minted.owner = owner
 		e.evictLocked(e.clock())
 		e.sessions[key] = minted
 		// Also index under the workspace the dashboard actually chose. Asking for
@@ -217,7 +230,6 @@ func (e *Exchanger) SessionFor(ctx context.Context, token, subject, workspaceID,
 		if resolved := sessionKey(subject, minted.WorkspaceID, organization, grantKey); resolved != key {
 			e.sessions[resolved] = minted
 		}
-		e.mu.Unlock()
 		return minted, nil
 	})
 	if err != nil {
@@ -227,11 +239,13 @@ func (e *Exchanger) SessionFor(ctx context.Context, token, subject, workspaceID,
 }
 
 // Forget drops every key held for subject under token's grant, whatever
-// workspace it is for. Call it when the token has ended.
+// workspace it is for, and those an exchange is still fetching. Call it when the
+// token has ended.
 func (e *Exchanger) Forget(token, subject string) {
 	owner := sessionKey(subject, "", "", grant.Key(token))
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.minting.Forget(owner)
 	maps.DeleteFunc(e.sessions, func(_ string, s *Session) bool { return s.owner == owner })
 }
 

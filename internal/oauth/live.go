@@ -1,17 +1,20 @@
 package oauth
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -41,15 +44,19 @@ const (
 	// liveTimeout bounds one check, which sits in the request path.
 	liveTimeout = time.Second
 	// maxLiveTokens bounds the answers held. Dropping one early costs one more
-	// check, and the grace of that token.
+	// check, and the grace of that token. It bounds the people held in stepUps too.
 	maxLiveTokens = 4096
+	// stepUpMemory is how long a person who was asked to sign in again with openid
+	// is not asked once more.
+	stepUpMemory = 10 * time.Minute
 )
 
 // LiveChecker asks an issuer's userinfo endpoint whether the tokens it issued
 // are still live. A signature and an expiry say what was true when the token
 // was issued; only the issuer knows that the sign-in has ended since.
 //
-// Only a 401 means a token has ended. Everything else that is not a yes says
+// Only the endpoint's own 401 means a token has ended, and near the token's own
+// expiry it means no more than that. Everything else that is not a yes says
 // nothing about the sign-in, so the last yes keeps counting for a while. An
 // endpoint that asks for a scope the token lacks is one of those, told apart
 // because the caller can do something about it.
@@ -66,10 +73,21 @@ type LiveChecker struct {
 
 	mu      sync.Mutex
 	entries map[[sha256.Size]byte]liveEntry
+	// stepUps holds, by the digest of a subject, who was asked to sign in again
+	// with openid.
+	stepUps map[[sha256.Size]byte]stepUp
 	// group makes calls that arrive together share one check.
 	group singleflight.Group
-	// noEndpoint logs once that the issuer has no userinfo endpoint.
-	noEndpoint sync.Once
+	// unchecked is true once it was logged that the issuer names no userinfo
+	// endpoint, until it names one.
+	unchecked atomic.Bool
+}
+
+// stepUp is one request to sign in again with openid.
+type stepUp struct {
+	// token is the digest of the token it answered.
+	token [sha256.Size]byte
+	at    time.Time
 }
 
 // liveEntry is what the issuer last said about one token.
@@ -78,8 +96,9 @@ type liveEntry struct {
 	asked time.Time
 	// yes is when the last check that found the token live was sent. Zero when
 	// none did, and once the token has ended.
-	yes   time.Time
-	ended bool
+	yes time.Time
+	// over is why the issuer no longer accepts the token, empty while it does.
+	over VerifyReason
 	// needsOpenID is true once the endpoint refused the token for want of a
 	// scope. A token never gains one, so only a yes clears it.
 	needsOpenID bool
@@ -93,6 +112,7 @@ const (
 	liveUnknown liveAnswer = iota
 	liveYes
 	liveEnded
+	liveExpired
 	liveNeedsOpenID
 )
 
@@ -108,6 +128,7 @@ func NewLiveChecker(v *Verifier, transport http.RoundTripper) *LiveChecker {
 		clock:   time.Now,
 		timeout: liveTimeout,
 		entries: map[[sha256.Size]byte]liveEntry{},
+		stepUps: map[[sha256.Size]byte]stepUp{},
 	}
 }
 
@@ -125,26 +146,29 @@ func (c *LiveChecker) log(format string, args ...any) {
 }
 
 // Check returns nil when raw is live, an ErrInvalidToken when its issuer says it
-// has ended, ErrNeedsOpenID when the issuer does not say for want of that scope,
-// and ErrLiveUnknown when it does not say for any other reason. raw must have
-// been verified, and subject is its subject. onEnd, when set, runs once when the
-// token is found to have ended.
+// has ended or expired, ErrNeedsOpenID when the issuer does not say for want of
+// that scope, and ErrLiveUnknown when it does not say for any other reason. raw
+// must have been verified, and subject is its subject. onEnd, when set, runs once
+// when the token is found to have ended, and not when it only expired.
 //
 // A nil checker asks nobody, and neither does one whose issuer names no userinfo
-// endpoint.
+// endpoint. Its metadata is then looked at again every LiveCheckInterval.
 func (c *LiveChecker) Check(ctx context.Context, raw, subject string, onEnd func()) error {
 	if c == nil {
 		return nil
 	}
-	address, err := userinfoAddress(c.verifier.issuer, c.verifier.userinfoEndpoint())
+	address, err := userinfoAddress(c.verifier.issuer, c.verifier.userinfoEndpoint(ctx, c.clock(), c.timeout))
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrLiveUnknown, err)
 	}
 	if address == "" {
-		c.noEndpoint.Do(func() {
+		if !c.unchecked.Swap(true) {
 			c.log("live token check: issuer %s names no userinfo endpoint, so its tokens are not checked", c.verifier.issuer)
-		})
+		}
 		return nil
+	}
+	if c.unchecked.CompareAndSwap(true, false) {
+		c.log("live token check: issuer %s now names a userinfo endpoint, so its tokens are checked", c.verifier.issuer)
 	}
 
 	key := sha256.Sum256([]byte(raw))
@@ -159,6 +183,9 @@ func (c *LiveChecker) Check(ctx context.Context, raw, subject string, onEnd func
 		asked := c.clock()
 		// Detached: the answer serves every call waiting on it.
 		answer, detail := c.ask(context.WithoutCancel(ctx), address, raw, subject)
+		if answer == liveNeedsOpenID && c.askedToStepUp(sha256.Sum256([]byte(subject)), key, issuedAt(raw), asked) {
+			answer, detail = liveUnknown, "the endpoint refused the token of a new sign-in for want of a scope too"
+		}
 		if answer == liveUnknown || answer == liveNeedsOpenID {
 			c.log("live token check: no answer: grant=%q err=%q", grant.Label(raw), detail)
 		}
@@ -191,8 +218,8 @@ func (c *LiveChecker) recent(key [sha256.Size]byte) (liveEntry, bool) {
 
 func (c *LiveChecker) verdict(e liveEntry) error {
 	switch {
-	case e.ended:
-		return rejected(ReasonEnded, "the token issuer no longer accepts this token")
+	case e.over != "":
+		return rejected(e.over, "the token issuer no longer accepts this token")
 	case !e.yes.IsZero() && c.clock().Sub(e.yes) < liveGrace:
 		return nil
 	case e.needsOpenID:
@@ -208,14 +235,16 @@ func (c *LiveChecker) record(key [sha256.Size]byte, asked time.Time, answer live
 	defer c.mu.Unlock()
 	e, known := c.entries[key]
 	if !known {
-		c.evictLocked(asked)
+		makeRoom(c.entries, asked, liveGrace, func(e liveEntry) time.Time { return e.asked })
 	}
-	ends := answer == liveEnded && !e.ended
+	ends := answer == liveEnded && e.over != ReasonEnded
 	switch answer {
 	case liveYes:
-		e.yes, e.ended, e.needsOpenID = asked, false, false
+		e.yes, e.over, e.needsOpenID = asked, "", false
 	case liveEnded:
-		e.yes, e.ended = time.Time{}, true
+		e.yes, e.over = time.Time{}, ReasonEnded
+	case liveExpired:
+		e.over = cmp.Or(e.over, ReasonExpired)
 	case liveNeedsOpenID:
 		e.needsOpenID = true
 	}
@@ -224,23 +253,35 @@ func (c *LiveChecker) record(key [sha256.Size]byte, asked time.Time, answer live
 	return ends
 }
 
-// evictLocked drops the entries whose last yes no longer counts, and if that is
-// not enough, the ones asked about longest ago.
-func (c *LiveChecker) evictLocked(now time.Time) {
-	for k, e := range c.entries {
-		if now.Sub(e.asked) >= liveGrace {
-			delete(c.entries, k)
-		}
+// askedToStepUp reports whether person was asked to sign in again a short while
+// ago and token is what came of it: asking once more would only go round in
+// circles. If not, they are asked now. A token issued before they were asked is
+// not what came of it, but another tool's.
+func (c *LiveChecker) askedToStepUp(person, token [sha256.Size]byte, issued, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	last, ok := c.stepUps[person]
+	if ok && now.Sub(last.at) < stepUpMemory {
+		return token != last.token && (issued.IsZero() || issued.Add(verifyLeeway).After(last.at))
 	}
-	for len(c.entries) >= maxLiveTokens {
+	makeRoom(c.stepUps, now, stepUpMemory, func(s stepUp) time.Time { return s.at })
+	c.stepUps[person] = stepUp{token: token, at: now}
+	return false
+}
+
+// makeRoom drops the entries that are as old as keep, and if that is not enough,
+// the oldest ones.
+func makeRoom[E any](held map[[sha256.Size]byte]E, now time.Time, keep time.Duration, at func(E) time.Time) {
+	maps.DeleteFunc(held, func(_ [sha256.Size]byte, e E) bool { return now.Sub(at(e)) >= keep })
+	for len(held) >= maxLiveTokens {
 		var oldest [sha256.Size]byte
-		var asked time.Time
-		for k, e := range c.entries {
-			if asked.IsZero() || e.asked.Before(asked) {
-				oldest, asked = k, e.asked
+		var since time.Time
+		for k, e := range held {
+			if since.IsZero() || at(e).Before(since) {
+				oldest, since = k, at(e)
 			}
 		}
-		delete(c.entries, oldest)
+		delete(held, oldest)
 	}
 }
 
@@ -262,6 +303,12 @@ func (c *LiveChecker) ask(ctx context.Context, address, raw, subject string) (li
 	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
 	case http.StatusUnauthorized:
+		switch {
+		case !refusesToken(resp.Header):
+			return liveUnknown, "status 401 without a challenge about the token"
+		case expires(raw, c.clock().Add(verifyLeeway)):
+			return liveExpired, ""
+		}
 		return liveEnded, ""
 	case http.StatusOK:
 	case http.StatusForbidden:
@@ -285,23 +332,61 @@ func (c *LiveChecker) ask(ctx context.Context, address, raw, subject string) (li
 	return liveYes, ""
 }
 
+// refusesToken reports whether a 401 is the endpoint's own refusal of the token
+// (RFC 6750 section 3, RFC 9449 section 7.1). A firewall or a proxy in front of
+// it sends no such challenge, and one about a proof or a nonce does not say that
+// the sign-in is over.
+func refusesToken(h http.Header) bool {
+	return challenged(h, func(c oauthex.Challenge) bool {
+		reason := c.Params["error"]
+		return (c.Scheme == "bearer" || c.Scheme == "dpop") && (reason == "" || reason == "invalid_token")
+	})
+}
+
 // asksForScope reports whether a 403 is the endpoint's own refusal of a token
-// for want of a scope (RFC 6750 section 3.1). A firewall or a proxy in front of
-// it sends no such challenge.
+// for want of a scope (RFC 6750 section 3.1).
 func asksForScope(h http.Header) bool {
-	challenges, err := oauthex.ParseWWWAuthenticate(h.Values("WWW-Authenticate"))
-	return err == nil && slices.ContainsFunc(challenges, func(c oauthex.Challenge) bool {
+	return challenged(h, func(c oauthex.Challenge) bool {
 		return c.Scheme == "bearer" && c.Params["error"] == "insufficient_scope"
 	})
 }
 
+func challenged(h http.Header, by func(oauthex.Challenge) bool) bool {
+	challenges, err := oauthex.ParseWWWAuthenticate(h.Values("WWW-Authenticate"))
+	return err == nil && slices.ContainsFunc(challenges, by)
+}
+
+// readClaims reads the claims of a token that was verified before.
+func readClaims(raw string) (claims realmClaims) {
+	_, _, _ = jwt.NewParser().ParseUnverified(raw, &claims)
+	return claims
+}
+
+// expires reports whether raw has expired by at.
+func expires(raw string, at time.Time) bool {
+	exp := readClaims(raw).ExpiresAt
+	return exp != nil && !at.Before(exp.Time)
+}
+
+// issuedAt is when raw was issued, zero when it does not say.
+func issuedAt(raw string) time.Time {
+	if iat := readClaims(raw).IssuedAt; iat != nil {
+		return iat.Time
+	}
+	return time.Time{}
+}
+
+// GrantedScopes is the scopes a verified token names, none when it names none.
+func GrantedScopes(raw string) []string {
+	if scope := readClaims(raw).Scope; scope != nil {
+		return strings.Fields(*scope)
+	}
+	return nil
+}
+
 // namesOpenID reports whether a verified token says it was granted openid.
 // Signing in again for a scope it has would only end the same way, over and over.
-func namesOpenID(raw string) bool {
-	var claims realmClaims
-	_, _, err := jwt.NewParser().ParseUnverified(raw, &claims)
-	return err == nil && claims.Scope != nil && slices.Contains(strings.Fields(*claims.Scope), "openid")
-}
+func namesOpenID(raw string) bool { return slices.Contains(GrantedScopes(raw), "openid") }
 
 // userinfoAddress returns the userinfo endpoint an issuer's metadata names, or
 // an error when a token must not be sent there. It has to be on the origin of

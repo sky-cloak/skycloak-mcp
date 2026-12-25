@@ -548,16 +548,27 @@ func liveUnknown(w http.ResponseWriter) (status int, body string) {
 
 // needsOpenID answers for a token its issuer will not confirm for want of the
 // openid scope. It is the 403 that RFC 6750 and the MCP step-up flow name, not a
-// 401: a client counts its tries at a step-up, so an issuer that refuses the
-// next token too cannot keep it signing in. scopes are those the address asks
-// for, to which openid is added where it is not one of them.
-func needsOpenID(w http.ResponseWriter, metadata string, scopes []string) (status int, body string) {
-	if !slices.Contains(scopes, "openid") {
-		scopes = append([]string{"openid"}, scopes...)
+// 401. A person is sent to sign in once: the live check answers ErrLiveUnknown
+// when the next token is refused as well. The challenge asks for openid, the
+// scopes the address asks for and those the request's token has, which a new
+// token would otherwise lose.
+func needsOpenID(w http.ResponseWriter, r *http.Request, metadata string, advertised []string) (status int, body string) {
+	token, _ := classifyCredential(r)
+	scopes := []string{"openid"}
+	for _, scope := range slices.Concat(advertised, oauth.GrantedScopes(token)) {
+		if !slices.Contains(scopes, scope) && fitsChallenge(scope) {
+			scopes = append(scopes, scope)
+		}
 	}
 	w.Header().Set("WWW-Authenticate", bearerChallenge(metadata, scopes)+
 		`, error="insufficient_scope", error_description="the openid scope is needed to confirm that the sign-in is still active"`)
 	return http.StatusForbidden, needsOpenIDMessage
+}
+
+// fitsChallenge reports whether scope is made of what RFC 6749 section 3.3 allows,
+// which is also what a quoted challenge parameter can hold as it is.
+func fitsChallenge(scope string) bool {
+	return !strings.ContainsFunc(scope, func(r rune) bool { return r <= ' ' || r > '~' || r == '"' || r == '\\' })
 }
 
 // unverifiedIssuer reads the issuer a token names, without trusting it. It only
@@ -611,7 +622,7 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 	case errors.Is(err, oauth.ErrLiveUnknown):
 		status, body = liveUnknown(w)
 	case errors.Is(err, oauth.ErrNeedsOpenID):
-		status, body = needsOpenID(w, publicBaseURL(cfg.publicURL, r)+resourceMetadataPath+metadataSuffixFor(r), cfg.advertisedScopes())
+		status, body = needsOpenID(w, r, publicBaseURL(cfg.publicURL, r)+resourceMetadataPath+metadataSuffixFor(r), cfg.advertisedScopes())
 	case errors.As(err, &ambiguous):
 		status, body = http.StatusBadRequest, ambiguous.Error()
 	case errors.Is(err, oauth.ErrBadRequest):

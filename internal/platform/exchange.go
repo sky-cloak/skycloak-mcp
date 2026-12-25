@@ -122,8 +122,10 @@ type Exchanger struct {
 
 	mu       sync.Mutex
 	sessions map[string]*Session
-	clock    func() time.Time
-	mint     singleflight.Group
+	// minting is the exchanges now running: see Forget.
+	minting grant.Minting
+	clock   func() time.Time
+	mint    singleflight.Group
 }
 
 // NewExchanger returns an Exchanger against the API at endpoint, the same
@@ -136,6 +138,7 @@ func NewExchanger(endpoint string, hc *http.Client) *Exchanger {
 		endpoint: strings.TrimRight(endpoint, "/"),
 		hc:       hc,
 		sessions: map[string]*Session{},
+		minting:  grant.Minting{},
 		clock:    time.Now,
 	}
 }
@@ -174,12 +177,24 @@ func (e *Exchanger) Session(ctx context.Context, token, subject, workspaceID str
 		if s := e.cached(key); s != nil {
 			return s, nil
 		}
+		owner := sessionDigest(subject, "", grant.Key(token))
+		e.mu.Lock()
+		done := e.minting.Start(owner)
+		e.mu.Unlock()
 		// Detached: the result serves every caller waiting on this flight.
 		s, err := e.request(context.WithoutCancel(ctx), token, workspaceID)
 		pick := grant.Pick(token, grant.SidePlatform)
 		if err == nil && !grant.Answers(pick, s.WorkspaceID) {
 			err = errors.New("session key exchange: the answer is for another workspace than the one picked at sign-in")
 		}
+		e.mu.Lock()
+		// A sign-in that ended meanwhile leaves no key behind.
+		if keep := done(); keep && err == nil {
+			s.owner = owner
+			e.evictLocked(e.clock())
+			e.sessions[key] = s
+		}
+		e.mu.Unlock()
 		if err != nil {
 			status := 0
 			var refusal *ExchangeError
@@ -191,11 +206,6 @@ func (e *Exchanger) Session(ctx context.Context, token, subject, workspaceID str
 			return nil, err
 		}
 		e.log("session key exchange: request=%s grant=%q workspace=%q result=ok key=%s expires=%s", requestID(ctx), grant.Label(token), s.WorkspaceID, keyID(s.APIKey), s.ExpiresAt.UTC().Format(time.RFC3339))
-		s.owner = sessionDigest(subject, "", grant.Key(token))
-		e.mu.Lock()
-		e.evictLocked(e.clock())
-		e.sessions[key] = s
-		e.mu.Unlock()
 		return s, nil
 	})
 	if err != nil {
@@ -231,6 +241,9 @@ func (e *Exchanger) Renew(ctx context.Context, token, subject, workspaceID, stal
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.sessions[sessionDigest(subject, workspaceID, grant.Key(token))] != s {
+		return s, nil // the sign-in ended meanwhile, so no entry may hold it
+	}
 	for k, workspace := range dropped {
 		if _, taken := e.sessions[k]; !taken && workspace == s.WorkspaceID {
 			e.evictLocked(e.clock())
@@ -241,11 +254,13 @@ func (e *Exchanger) Renew(ctx context.Context, token, subject, workspaceID, stal
 }
 
 // Forget drops every key held for subject under token's grant, whatever
-// workspace it is for. Call it when the token has ended.
+// workspace it is for, and those an exchange is still fetching. Call it when the
+// token has ended.
 func (e *Exchanger) Forget(token, subject string) {
 	owner := sessionDigest(subject, "", grant.Key(token))
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.minting.Forget(owner)
 	maps.DeleteFunc(e.sessions, func(_ string, s *Session) bool { return s.owner == owner })
 }
 

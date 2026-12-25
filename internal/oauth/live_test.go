@@ -132,17 +132,22 @@ func hang(_ http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// refuse answers 403 with a challenge, as an issuer does, and a body that says
+// refuseWith answers with a challenge, as an issuer does, and a body that says
 // what any proxy in front of it might.
-func refuse(challenge string) http.HandlerFunc {
+func refuseWith(code int, challenge string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		if challenge != "" {
 			w.Header().Set("WWW-Authenticate", challenge)
 		}
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte("Forbidden: insufficient_scope"))
+		w.WriteHeader(code)
+		_, _ = w.Write([]byte("refused: insufficient_scope invalid_token"))
 	}
 }
+
+func refuse(challenge string) http.HandlerFunc { return refuseWith(http.StatusForbidden, challenge) }
+
+// ended is how an issuer answers for a token it no longer accepts.
+var ended = refuseWith(http.StatusUnauthorized, `Bearer realm="acme", error="invalid_token", error_description="user_session_not_found"`)
 
 const needsScope = `Bearer realm="acme", error="insufficient_scope", error_description="Missing openid scope"`
 
@@ -150,8 +155,15 @@ const needsScope = `Bearer realm="acme", error="insufficient_scope", error_descr
 func noAnswers() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"400": status(http.StatusBadRequest),
-		"403": status(http.StatusForbidden),
-		"404": status(http.StatusNotFound),
+		// A 401 of anything but the endpoint itself, such as a proxy's own page.
+		"401":                               status(http.StatusUnauthorized),
+		"401 with another scheme":           refuseWith(http.StatusUnauthorized, `Basic realm="proxy", error="invalid_token"`),
+		"401 for another reason":            refuseWith(http.StatusUnauthorized, `Bearer error="invalid_request"`),
+		"401 about a proof":                 refuseWith(http.StatusUnauthorized, `DPoP error="invalid_dpop_proof", algs="ES256"`),
+		"401 that wants a nonce":            refuseWith(http.StatusUnauthorized, `DPoP error="use_dpop_nonce"`),
+		"401 with a challenge nobody reads": refuseWith(http.StatusUnauthorized, `Bearer error="invalid_token`),
+		"403":                               status(http.StatusForbidden),
+		"404":                               status(http.StatusNotFound),
 		// A 403 of anything but the endpoint itself, such as a firewall.
 		"403 without a challenge":           refuse(""),
 		"403 with another scheme":           refuse(`Basic realm="proxy", error="insufficient_scope"`),
@@ -186,7 +198,7 @@ func TestLiveEndedTokenIsRefusedWithinAMinute(t *testing.T) {
 		t.Fatalf("a live token: %v", err)
 	}
 
-	st.set(status(http.StatusUnauthorized))
+	st.set(ended)
 	st.wait(LiveCheckInterval)
 	var refusal *VerifyError
 	if err := check(); !errors.Is(err, ErrInvalidToken) || !errors.As(err, &refusal) || refusal.Reason != ReasonEnded {
@@ -210,6 +222,79 @@ func TestLiveEndedTokenIsRefusedWithinAMinute(t *testing.T) {
 	st.wait(LiveCheckInterval)
 	if err := check(); !errors.Is(err, ErrInvalidToken) {
 		t.Fatalf("with the issuer down: %v, want an ended token", err)
+	}
+}
+
+// Issuers word their refusal in more than one way.
+func TestLiveEndIsReadFromTheChallenge(t *testing.T) {
+	for _, challenge := range []string{
+		`Bearer error="invalid_token"`,
+		`Bearer realm="acme"`,
+		`bearer realm="acme", error="invalid_token"`,
+		`DPoP error="invalid_token", error_description="over", algs="ES256 RS256"`,
+		`Basic realm="proxy", Bearer error="invalid_token"`,
+	} {
+		t.Run(challenge, func(t *testing.T) {
+			st := newLiveStack(t)
+			token := st.verified(t, "user-1", 0)
+			st.set(refuseWith(http.StatusUnauthorized, challenge))
+			told := 0
+			err := st.checker.Check(t.Context(), token, "user-1", func() { told++ })
+			if !errors.Is(err, ErrInvalidToken) || told != 1 {
+				t.Errorf("%v, told of the end %d times, want an ended token and 1", err, told)
+			}
+		})
+	}
+}
+
+// Around a token's own expiry the issuer's refusal says that it expired, not
+// that the sign-in ended: the next token of the same sign-in is as good as ever.
+func TestLiveExpiredTokenIsNotAnEnd(t *testing.T) {
+	for name, tc := range map[string]struct {
+		left time.Duration
+		want VerifyReason
+	}{
+		"past its expiry":              {-10 * time.Second, ReasonExpired},
+		"at its expiry":                {0, ReasonExpired},
+		"the issuer's clock is ahead":  {verifyLeeway, ReasonExpired},
+		"with time left on both sides": {verifyLeeway + time.Second, ReasonEnded},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newLiveStack(t)
+			token := st.verified(t, "user-1", 0)
+			if err := st.check(t, token); err != nil {
+				t.Fatalf("a live token: %v", err)
+			}
+			exp := readClaims(token).ExpiresAt.Time
+			st.wait(exp.Sub(st.clock()) - tc.left)
+			st.set(ended)
+			told := 0
+			check := func() error { return st.checker.Check(t.Context(), token, "user-1", func() { told++ }) }
+			var refusal *VerifyError
+			if err := check(); !errors.As(err, &refusal) || refusal.Reason != tc.want {
+				t.Fatalf("%v, want a token refused as %s", err, tc.want)
+			}
+			if want := map[VerifyReason]int{ReasonExpired: 0, ReasonEnded: 1}[tc.want]; told != want {
+				t.Errorf("told of the end %d times, want %d", told, want)
+			}
+			// An issuer that then fails does not bring it back.
+			st.set(status(http.StatusServiceUnavailable))
+			st.wait(LiveCheckInterval)
+			if err := check(); !errors.As(err, &refusal) || refusal.Reason != tc.want {
+				t.Errorf("with the issuer down: %v, want %s", err, tc.want)
+			}
+		})
+	}
+}
+
+// Verification allows for clocks that differ, so a token just past its expiry is
+// fine while its issuer says so.
+func TestLiveTokenPastItsExpiryIsStillAsked(t *testing.T) {
+	st := newLiveStack(t)
+	token := st.verified(t, "user-1", 0)
+	st.wait(readClaims(token).ExpiresAt.Sub(st.clock()) + 10*time.Second)
+	if err := st.check(t, token); err != nil {
+		t.Errorf("a token its issuer still accepts: %v", err)
 	}
 }
 
@@ -361,7 +446,7 @@ func TestLiveMissingScopeAsksForIt(t *testing.T) {
 		t.Error("want a log line that never shows the token")
 	}
 
-	st.set(status(http.StatusUnauthorized))
+	st.set(ended)
 	st.wait(LiveCheckInterval)
 	if err := st.check(t, token); !errors.Is(err, ErrInvalidToken) {
 		t.Errorf("once ended: %v, want %v", err, ErrInvalidToken)
@@ -400,6 +485,83 @@ func TestLiveMissingScopeNeverAsksForOneTheTokenHas(t *testing.T) {
 	}
 	if err := st.check(t, token); !errors.Is(err, ErrLiveUnknown) || errors.Is(err, ErrNeedsOpenID) {
 		t.Errorf("a token that has openid: %v, want %v", err, ErrLiveUnknown)
+	}
+}
+
+// scoped is a verified token of subject that names its scopes, issued at iat.
+func (st *liveStack) scoped(t *testing.T, subject, scope string, iat time.Time) string {
+	t.Helper()
+	claims := jwt.MapClaims{"iss": st.iss.srv.URL, "sub": subject, "exp": time.Now().Add(10 * time.Hour).Unix()}
+	if scope != "" {
+		claims["scope"] = scope
+	}
+	if !iat.IsZero() {
+		claims["iat"] = iat.Unix()
+	}
+	return signWithRealmKey(t, st.iss, "kid-1", claims)
+}
+
+// A client that does not count its tries would sign in for ever at an issuer
+// that refuses the next token too. The person is sent once, then told to wait.
+func TestLiveMissingScopeSendsAPersonToSignInOnce(t *testing.T) {
+	st := newLiveStack(t)
+	st.verified(t, "user-1", 0) // which finds the endpoint
+	st.set(refuse(needsScope))
+	check := func(what, token, subject string, want error) {
+		t.Helper()
+		err := st.checker.Check(t.Context(), token, subject, func() { t.Error("told of an end nobody stated") })
+		if !errors.Is(err, want) || errors.Is(err, ErrNeedsOpenID) != errors.Is(want, ErrNeedsOpenID) || errors.Is(err, ErrInvalidToken) {
+			t.Errorf("%s: %v, want %v", what, err, want)
+		}
+	}
+	start := st.clock()
+	first := st.scoped(t, "user-1", "", start.Add(-time.Hour))
+	otherTool := st.scoped(t, "user-1", "tools", start.Add(-2*time.Hour))
+	otherPerson := st.scoped(t, "user-2", "", start.Add(time.Minute))
+
+	check("the first token", first, "user-1", ErrNeedsOpenID)
+	st.wait(20 * time.Second)
+	second := st.scoped(t, "user-1", "", st.clock())
+	unsigned := st.scoped(t, "user-1", "", time.Time{})
+	check("the token of the next sign-in", second, "user-1", ErrLiveUnknown)
+	check("one that does not say when it was issued", unsigned, "user-1", ErrLiveUnknown)
+	check("a token from before, such as another tool's", otherTool, "user-1", ErrNeedsOpenID)
+	check("another person's", otherPerson, "user-2", ErrNeedsOpenID)
+
+	// Both keep their answer for as long as the first try is remembered.
+	for at := 20 * time.Second; at+LiveCheckInterval < stepUpMemory; at += LiveCheckInterval {
+		st.wait(LiveCheckInterval)
+		check("the first token again", first, "user-1", ErrNeedsOpenID)
+		check("the next one again", second, "user-1", ErrLiveUnknown)
+	}
+	// Then the person is asked once more.
+	st.wait(LiveCheckInterval)
+	check("the next one, later", second, "user-1", ErrNeedsOpenID)
+	st.wait(20 * time.Second)
+	check("the token after it", st.scoped(t, "user-1", "", st.clock()), "user-1", ErrLiveUnknown)
+
+	// A token that has what the issuer needs is served whatever came before it.
+	st.set(answerFor("user-1"))
+	check("a token its issuer confirms", st.scoped(t, "user-1", "openid", st.clock()), "user-1", nil)
+}
+
+func TestLiveStepUpMemoryIsBounded(t *testing.T) {
+	st := newLiveStack(t)
+	person := func(n int) (key [32]byte) {
+		binary.BigEndian.PutUint64(key[:], uint64(n))
+		return key
+	}
+	for n := range maxLiveTokens + 100 {
+		st.checker.askedToStepUp(person(n), person(n), time.Time{}, st.clock())
+		st.wait(time.Millisecond)
+	}
+	if got := len(st.checker.stepUps); got != maxLiveTokens {
+		t.Fatalf("%d people held, want %d", got, maxLiveTokens)
+	}
+	st.wait(stepUpMemory)
+	st.checker.askedToStepUp(person(-1), person(-1), time.Time{}, st.clock())
+	if got := len(st.checker.stepUps); got != 1 {
+		t.Errorf("%d people held after the others lapsed, want 1", got)
 	}
 }
 
@@ -545,7 +707,7 @@ func TestLiveIssuerWithoutUserinfoIsNotAsked(t *testing.T) {
 	for _, address := range []any{nil, ""} {
 		st := newLiveStack(t)
 		st.iss.userinfo = address
-		st.set(status(http.StatusUnauthorized))
+		st.set(ended)
 		token := st.verified(t, "user-1", 0)
 		for range 3 {
 			if err := st.check(t, token); err != nil {
@@ -562,6 +724,189 @@ func TestLiveIssuerWithoutUserinfoIsNotAsked(t *testing.T) {
 	}
 }
 
+// metadata makes the issuer publish two documents: the OpenID one, answered by
+// openID, and the RFC 8414 one, which names no userinfo endpoint. It returns how
+// often the first was asked for.
+func (st *liveStack) metadata(openID http.HandlerFunc) *atomic.Int64 {
+	next := st.iss.srv.Config.Handler
+	var reads atomic.Int64
+	st.iss.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			reads.Add(1)
+			openID(w, r)
+		case "/.well-known/oauth-authorization-server":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"issuer": st.iss.srv.URL, "jwks_uri": st.iss.srv.URL + "/protocol/openid-connect/certs",
+			})
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
+	return &reads
+}
+
+func (st *liveStack) openIDDocument(w http.ResponseWriter, _ *http.Request) {
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"issuer": st.iss.srv.URL, "jwks_uri": st.iss.srv.URL + "/protocol/openid-connect/certs",
+		"userinfo_endpoint": st.iss.srv.URL + "/userinfo",
+	})
+}
+
+// One failed read of the OpenID document leaves a document that names no
+// userinfo endpoint. That must not turn the check off until a restart.
+func TestLiveReadsTheMetadataAgainWhileItNamesNoEndpoint(t *testing.T) {
+	st := newLiveStack(t)
+	var up atomic.Bool
+	reads := st.metadata(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			status(http.StatusBadGateway)(w, r)
+			return
+		}
+		st.openIDDocument(w, r)
+	})
+	st.set(ended)
+	token := st.verified(t, "user-1", 0)
+
+	for range 50 { // within a minute
+		if err := st.check(t, token); err != nil {
+			t.Fatalf("while no endpoint is known: %v", err)
+		}
+		st.wait(time.Second)
+	}
+	if got := reads.Load(); got != 1 {
+		t.Errorf("the document was read %d times in a minute, want 1", got)
+	}
+	st.wait(LiveCheckInterval)
+	if err := st.check(t, token); err != nil || reads.Load() != 2 {
+		t.Errorf("a read that failed again: %v after %d reads, want none and 2", err, reads.Load())
+	}
+
+	up.Store(true)
+	st.wait(LiveCheckInterval)
+	if err := st.check(t, token); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("once the document can be read: %v, want an ended token", err)
+	}
+	for range 3 {
+		st.wait(LiveCheckInterval)
+		_ = st.check(t, token)
+	}
+	if got := reads.Load(); got != 3 {
+		t.Errorf("the document was read %d times, want 3: an endpoint that is known needs no more", got)
+	}
+	if len(st.logs) != 2 || !strings.Contains(st.logs[0], "no userinfo endpoint") || !strings.Contains(st.logs[1], "are checked") {
+		t.Errorf("logs = %q, want one line when the check is off and one when it is on", st.logs)
+	}
+}
+
+// waitFor fails the test when nothing comes through ch.
+func waitFor[T any](t *testing.T, what string, ch <-chan T) (got T) {
+	t.Helper()
+	select {
+	case got = <-ch:
+	case <-time.After(20 * time.Second):
+		t.Fatalf("%s never came", what)
+	}
+	return got
+}
+
+// A read in the request path is bounded like a check, and holds one call only.
+func TestLiveMetadataThatHangsHoldsOneCallBriefly(t *testing.T) {
+	st := newLiveStack(t)
+	var slow atomic.Bool
+	arrived, release := make(chan struct{}, 4), make(chan struct{})
+	st.metadata(func(w http.ResponseWriter, r *http.Request) {
+		if slow.Load() {
+			arrived <- struct{}{}
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			case <-time.After(10 * time.Second):
+			}
+		}
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	token := st.verified(t, "user-1", 0)
+	slow.Store(true)
+
+	st.wait(2 * LiveCheckInterval)
+	first := make(chan error, 1)
+	go func() { first <- st.checker.Check(context.Background(), token, "user-1", nil) }()
+	waitFor(t, "a second read", arrived)
+	if err := st.check(t, token); err != nil {
+		t.Errorf("a call during the read: %v", err)
+	}
+	select {
+	case <-first:
+		t.Error("the read was over, so this shows nothing about the call beside it")
+	default:
+	}
+	release <- struct{}{}
+	if err := waitFor(t, "the end of the read", first); err != nil {
+		t.Errorf("the call that read: %v", err)
+	}
+
+	st.impatient(true)
+	st.wait(LiveCheckInterval)
+	start := time.Now()
+	if err := st.check(t, token); err != nil {
+		t.Errorf("a read that hangs: %v", err)
+	}
+	waitFor(t, "a third read", arrived)
+	// Less than the 3 seconds the HTTP client allows by itself.
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("a read that hangs held the call for %s", took)
+	}
+}
+
+// The keys are read again every few minutes. That must not lose the endpoint a
+// second look at the metadata has found meanwhile.
+func TestLiveKeyRefreshKeepsTheEndpoint(t *testing.T) {
+	st := newLiveStack(t)
+	var up atomic.Bool
+	st.metadata(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			status(http.StatusBadGateway)(w, r)
+			return
+		}
+		st.openIDDocument(w, r)
+	})
+	next := st.iss.srv.Config.Handler
+	var hold atomic.Bool
+	arrived, release := make(chan struct{}), make(chan struct{})
+	st.iss.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hold.Load() && strings.HasSuffix(r.URL.Path, "/certs") {
+			close(arrived)
+			<-release
+		}
+		next.ServeHTTP(w, r)
+	})
+	token := st.verified(t, "user-1", 0)
+	up.Store(true)
+	hold.Store(true)
+	st.v.mu.Lock()
+	st.v.clock = func() time.Time { return time.Now().Add(maxKeySetAge) }
+	st.v.mu.Unlock()
+	refreshed := make(chan error, 1)
+	go func() {
+		_, err := st.v.Verify(context.Background(), token)
+		refreshed <- err
+	}()
+	waitFor(t, "the refresh", arrived)
+	st.wait(2 * LiveCheckInterval)
+	st.set(ended)
+	if err := st.check(t, token); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("during the refresh: %v, want an ended token", err)
+	}
+	close(release)
+	if err := waitFor(t, "the end of the refresh", refreshed); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.v.userinfoEndpoint(t.Context(), time.Time{}, time.Second); got == "" {
+		t.Error("the refresh of the keys lost the userinfo endpoint")
+	}
+}
+
 func TestLiveAnswerIsNeverUsedForAnotherToken(t *testing.T) {
 	st := newLiveStack(t)
 	first, second := st.verified(t, "user-1", 1), st.verified(t, "user-1", 2)
@@ -573,7 +918,7 @@ func TestLiveAnswerIsNeverUsedForAnotherToken(t *testing.T) {
 		case "Bearer " + other:
 			answerFor("user-2")(w, r)
 		default:
-			status(http.StatusUnauthorized)(w, r)
+			ended(w, r)
 		}
 	})
 	for range 2 {
@@ -604,7 +949,7 @@ func TestLiveNeverShowsTheToken(t *testing.T) {
 			said = append(said, err.Error())
 		}
 	}
-	st.set(status(http.StatusUnauthorized))
+	st.set(ended)
 	st.impatient(false)
 	st.wait(LiveCheckInterval)
 	if err := st.check(t, token); err != nil {

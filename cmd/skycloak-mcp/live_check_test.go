@@ -156,6 +156,12 @@ func livePerson(w http.ResponseWriter, _ *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"sub": "person-1"})
 }
 
+// signInEnded is how an issuer answers for a token it no longer accepts.
+func signInEnded(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="acme", error="invalid_token", error_description="user_session_not_found"`)
+	w.WriteHeader(http.StatusUnauthorized)
+}
+
 func answers(status int) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }
 }
@@ -174,7 +180,7 @@ func TestLiveCheckEndsACachedSessionWithinAMinute(t *testing.T) {
 				t.Fatalf("three calls made %d checks and %d exchanges, want 1 and 1", checks, exchanges)
 			}
 
-			st.realm.answerUserinfo(answers(http.StatusUnauthorized))
+			st.realm.answerUserinfo(signInEnded)
 			st.wait(time.Minute)
 			status, body, header := st.call(t, token)
 			if status != http.StatusUnauthorized || !strings.Contains(body, "sign in again") {
@@ -194,6 +200,69 @@ func TestLiveCheckEndsACachedSessionWithinAMinute(t *testing.T) {
 			}
 			if got := st.exchanges(); got != 2 {
 				t.Errorf("%d exchanges in all, want 2: the ended token's key was served again", got)
+			}
+		})
+	}
+}
+
+// A 401 of something in front of the issuer says nothing about the sign-in: the
+// person goes on, with the same key.
+func TestLiveCheckTakesAProxys401ForNoAnswer(t *testing.T) {
+	for _, door := range liveDoors() {
+		t.Run(door.name, func(t *testing.T) {
+			st := newLiveServer(t, door, true, livePerson)
+			token := st.token(t, 0)
+			if status, body, _ := st.call(t, token); status != http.StatusOK {
+				t.Fatalf("a live token = %d: %s", status, body)
+			}
+			st.realm.answerUserinfo(answers(http.StatusUnauthorized))
+			st.wait(time.Minute)
+			if status, body, _ := st.call(t, token); status != http.StatusOK {
+				t.Errorf("after a 401 without a challenge = %d: %s", status, body)
+			}
+			if status, _, header := st.call(t, st.token(t, 1)); status != http.StatusServiceUnavailable || header.Get("WWW-Authenticate") != "" {
+				t.Errorf("a new token = %d, challenge %q, want 503 and none", status, header.Get("WWW-Authenticate"))
+			}
+			st.realm.answerUserinfo(livePerson)
+			st.wait(time.Minute)
+			if status, body, _ := st.call(t, st.token(t, 2)); status != http.StatusOK || st.exchanges() != 1 {
+				t.Errorf("afterwards = %d %q after %d exchanges, want 200 and 1", status, body, st.exchanges())
+			}
+		})
+	}
+}
+
+// A token that only ran out leaves its key to the token a client refreshes it to.
+func TestLiveCheckKeepsTheKeyOfAnExpiredToken(t *testing.T) {
+	for _, door := range liveDoors() {
+		t.Run(door.name, func(t *testing.T) {
+			st := newLiveServer(t, door, true, livePerson)
+			st.door.claims = maps.Clone(door.claims)
+			if st.door.claims == nil {
+				st.door.claims = jwt.MapClaims{}
+			}
+			st.door.claims["exp"] = time.Now().Add(50 * time.Second).Unix()
+			token := st.token(t, 0)
+			if status, body, _ := st.call(t, token); status != http.StatusOK {
+				t.Fatalf("a live token = %d: %s", status, body)
+			}
+			st.realm.answerUserinfo(signInEnded)
+			st.wait(time.Minute)
+			status, body, header := st.call(t, token)
+			if status != http.StatusUnauthorized || !strings.Contains(header.Get("WWW-Authenticate"), "resource_metadata=") {
+				t.Fatalf("an expired token = %d %q, challenge %q, want 401 and the sign-in challenge", status, body, header.Get("WWW-Authenticate"))
+			}
+			if logs := st.logs.String(); !strings.Contains(logs, "reason=expired") {
+				t.Errorf("logs do not say the token expired: %s", strings.ReplaceAll(logs, token, "<TOKEN>"))
+			}
+
+			st.realm.answerUserinfo(livePerson)
+			delete(st.door.claims, "exp")
+			if status, body, _ := st.call(t, st.token(t, 1)); status != http.StatusOK {
+				t.Fatalf("the refreshed token = %d: %s", status, body)
+			}
+			if got := st.exchanges(); got != 1 {
+				t.Errorf("%d exchanges, want 1: an expiry cost the sign-in its key", got)
 			}
 		})
 	}
@@ -237,10 +306,7 @@ func TestLiveCheckIssuerDownIs503AfterFiveMinutes(t *testing.T) {
 func TestLiveCheckAsksForAMissingOpenIDScope(t *testing.T) {
 	for _, door := range liveDoors() {
 		t.Run(door.name, func(t *testing.T) {
-			st := newLiveServer(t, door, true, func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("WWW-Authenticate", `Bearer realm="acme", error="insufficient_scope", error_description="Missing openid scope"`)
-				w.WriteHeader(http.StatusForbidden)
-			})
+			st := newLiveServer(t, door, true, missingOpenID)
 			token := st.token(t, 0)
 			for range 2 {
 				status, body, header := st.call(t, token)
@@ -271,6 +337,73 @@ func TestLiveCheckAsksForAMissingOpenIDScope(t *testing.T) {
 			st.realm.answerUserinfo(livePerson)
 			if status, body, _ := st.call(t, st.token(t, 1)); status != http.StatusOK {
 				t.Errorf("after signing in again = %d: %s", status, body)
+			}
+		})
+	}
+}
+
+func missingOpenID(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="acme", error="insufficient_scope", error_description="Missing openid scope"`)
+	w.WriteHeader(http.StatusForbidden)
+}
+
+// The new token must not lose what the old one could do, whether or not the
+// address advertises its scopes.
+func TestLiveCheckStepUpKeepsTheScopesOfTheToken(t *testing.T) {
+	for _, door := range liveDoors() {
+		if door.kid == "" && door.path != secondPath {
+			continue // a token of these that names its scopes has openid
+		}
+		t.Run(door.name, func(t *testing.T) {
+			st := newLiveServer(t, door, true, missingOpenID)
+			st.door.claims = maps.Clone(door.claims)
+			st.door.claims["scope"] = `mcp tools:write odd"scope back\slash mcp`
+			status, body, header := st.call(t, st.token(t, 0))
+			if status != http.StatusForbidden {
+				t.Fatalf("a token without openid = %d %q, want 403", status, body)
+			}
+			challenges, err := oauthex.ParseWWWAuthenticate(header.Values("WWW-Authenticate"))
+			if err != nil || len(challenges) != 1 {
+				t.Fatalf("challenge %q: %v", header.Values("WWW-Authenticate"), err)
+			}
+			asked := strings.Fields(challenges[0].Params["scope"])
+			for _, scope := range []string{"openid", "mcp", "tools:write"} {
+				if n := len(slices.DeleteFunc(slices.Clone(asked), func(s string) bool { return s != scope })); n != 1 {
+					t.Errorf("asks for %q, want %s in it once", asked, scope)
+				}
+			}
+			if challenges[0].Params["error"] != "insufficient_scope" || strings.Contains(header.Get("WWW-Authenticate"), "odd") {
+				t.Errorf("challenge = %q: a scope no challenge can hold broke it", header.Get("WWW-Authenticate"))
+			}
+		})
+	}
+}
+
+// An issuer that refuses the token of the next sign-in too would have a client
+// that does not count its tries sign in for ever.
+func TestLiveCheckSendsAPersonToStepUpOnce(t *testing.T) {
+	for _, door := range liveDoors() {
+		t.Run(door.name, func(t *testing.T) {
+			st := newLiveServer(t, door, true, missingOpenID)
+			first := st.token(t, 0)
+			if status, body, _ := st.call(t, first); status != http.StatusForbidden {
+				t.Fatalf("the first token = %d %q, want 403", status, body)
+			}
+			st.door.claims = maps.Clone(door.claims)
+			if st.door.claims == nil {
+				st.door.claims = jwt.MapClaims{}
+			}
+			st.door.claims["iat"] = time.Now().Unix()
+			status, body, header := st.call(t, st.token(t, 1))
+			if status != http.StatusServiceUnavailable || header.Get("WWW-Authenticate") != "" || header.Get("Retry-After") != "60" {
+				t.Errorf("the token of the next sign-in = %d %q %v, want 503, Retry-After and no challenge", status, body, header)
+			}
+			if status, body, _ := st.call(t, first); status != http.StatusForbidden {
+				t.Errorf("the first token again = %d %q, want 403", status, body)
+			}
+			st.realm.answerUserinfo(livePerson)
+			if status, body, _ := st.call(t, st.token(t, 2)); status != http.StatusOK {
+				t.Errorf("a token the issuer confirms = %d: %s", status, body)
 			}
 		})
 	}
@@ -307,7 +440,7 @@ func TestLiveCheckIsNotAskedForATokenThatNamesNoOpenID(t *testing.T) {
 func TestLiveCheckOffAsksNobody(t *testing.T) {
 	for _, door := range liveDoors() {
 		t.Run(door.name, func(t *testing.T) {
-			st := newLiveServer(t, door, false, answers(http.StatusUnauthorized))
+			st := newLiveServer(t, door, false, signInEnded)
 			token := st.token(t, 0)
 			for range 3 {
 				if status, body, _ := st.call(t, token); status != http.StatusOK {

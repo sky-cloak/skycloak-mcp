@@ -224,7 +224,7 @@ func writePlatformSignInError(w http.ResponseWriter, r *http.Request, cfg httpCo
 	case errors.Is(f, oauth.ErrLiveUnknown):
 		status, body = liveUnknown(w)
 	case errors.Is(f, oauth.ErrNeedsOpenID):
-		status, body = needsOpenID(w, publicBaseURL(cfg.publicURL, r)+resourceMetadataPath+secondPath, cfg.platformScopes)
+		status, body = needsOpenID(w, r, publicBaseURL(cfg.publicURL, r)+resourceMetadataPath+secondPath, cfg.platformScopes)
 	case errors.As(f, &exchangeErr):
 		switch exchangeErr.Status {
 		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:

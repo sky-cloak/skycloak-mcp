@@ -10,6 +10,7 @@
 package oauth
 
 import (
+	"cmp"
 	"context"
 	"crypto/rsa"
 	"encoding/base64"
@@ -136,6 +137,9 @@ const maxKeySetAge = 10 * time.Minute
 // minRSAModulusBits is the smallest signing key accepted from the realm's JWKS.
 const minRSAModulusBits = 2048
 
+// verifyLeeway is how far the clocks of this server and the issuer may differ.
+const verifyLeeway = 30 * time.Second
+
 // discoveryTimeout bounds the calls to the realm. They sit in the request path,
 // so a hanging Keycloak must not hold the caller open.
 const discoveryTimeout = 3 * time.Second
@@ -185,7 +189,9 @@ type Verifier struct {
 	// userinfo is the userinfo endpoint the same metadata names, unchecked and
 	// empty when there is none. See userinfoAddress.
 	userinfo string
-	keys     map[string]*rsa.PublicKey
+	// metadataRead is when the metadata was last read, or began to be.
+	metadataRead time.Time
+	keys         map[string]*rsa.PublicKey
 	// lastAttempt covers failures too, so an unreachable issuer cannot be used
 	// to drive one outbound request per inbound request.
 	lastAttempt time.Time
@@ -301,7 +307,7 @@ func parserOptions(issuer string) []jwt.ParserOption {
 		jwt.WithValidMethods([]string{"RS256", "RS384", "RS512"}),
 		jwt.WithIssuer(issuer),
 		jwt.WithExpirationRequired(),
-		jwt.WithLeeway(30 * time.Second),
+		jwt.WithLeeway(verifyLeeway),
 	}
 }
 
@@ -372,7 +378,7 @@ func (v *Verifier) refetch(ctx context.Context) error {
 			v.mu.Unlock()
 			return nil, nil
 		}
-		uri, userinfo := v.jwksURI, v.userinfo
+		uri := v.jwksURI
 		v.lastAttempt = v.clock()
 		v.mu.Unlock()
 
@@ -382,11 +388,14 @@ func (v *Verifier) refetch(ctx context.Context) error {
 		defer cancel()
 
 		if uri == "" {
-			var err error
-			uri, userinfo, err = v.discover(fetchCtx)
+			found, userinfo, err := v.discover(fetchCtx)
 			if err != nil {
 				return nil, err
 			}
+			uri = found
+			v.mu.Lock()
+			v.userinfo, v.metadataRead = cmp.Or(userinfo, v.userinfo), v.clock()
+			v.mu.Unlock()
 		}
 
 		keys, err := fetchJWKS(fetchCtx, v.hc, uri)
@@ -395,7 +404,7 @@ func (v *Verifier) refetch(ctx context.Context) error {
 		}
 
 		v.mu.Lock()
-		v.jwksURI, v.userinfo = uri, userinfo
+		v.jwksURI = uri
 		v.keys = keys
 		v.lastSuccess = v.clock()
 		v.mu.Unlock()
@@ -423,12 +432,32 @@ func discoveryURLs(issuer string) []string {
 	return append(urls, issuer+rfc8414)
 }
 
-// userinfoEndpoint is the userinfo endpoint the issuer's metadata names. It is
-// known once a token has been verified, since that takes the same metadata.
-func (v *Verifier) userinfoEndpoint() string {
+// userinfoEndpoint is the userinfo endpoint the issuer's metadata names, empty
+// when it names none. The metadata was read to verify a token; while no endpoint
+// is known it is read again, once per LiveCheckInterval and for at most timeout,
+// because the document that names one may just have failed to load. Calls that
+// come during such a read go on without it.
+func (v *Verifier) userinfoEndpoint(ctx context.Context, now time.Time, timeout time.Duration) string {
+	v.mu.Lock()
+	known := v.userinfo
+	due := known == "" && now.Sub(v.metadataRead) >= LiveCheckInterval
+	if due {
+		v.metadataRead = now
+	}
+	v.mu.Unlock()
+	if !due {
+		return known
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	defer cancel()
+	_, found, err := v.discover(ctx)
+	if err != nil || found == "" {
+		return ""
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.userinfo
+	v.userinfo = found
+	return found
 }
 
 // discover reads the issuer's metadata from the first location that answers
