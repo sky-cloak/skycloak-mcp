@@ -148,20 +148,25 @@ func TestSignInCodeFilePaths(t *testing.T) {
 }
 
 // secretValueRE finds a client secret name (client_secret, clientSecret or
-// OIDC_CLIENT_SECRET) followed by a colon or equals sign and the start of its
-// value, which is a quoted string or a bare word. The value is captured.
-var secretValueRE = regexp.MustCompile("(?i)(?:client_secret|clientsecret|oidc_client_secret)[\"'`]?\\s*[:=]\\s*([\"'`][^\"'`\\s]|[^\\s\"'`,;&)}\\]]+)")
+// OIDC_CLIENT_SECRET) followed by a colon or equals sign, or by a comma when
+// the name is quoted, and the start of its value, which is a quoted string or
+// a bare word. The value is captured.
+var secretValueRE = regexp.MustCompile("(?i)(?:client_secret|clientsecret|oidc_client_secret)(?:[\"'`]?\\s*[:=]|[\"'`]\\s*,)\\s*([\"'`][^\"'`\\s]|[^\\s\"'`,;&)}\\]]+)")
 
-// secretFromEnvRE matches a value read from the environment, which is how the
-// generated code is meant to get its secret.
-var secretFromEnvRE = regexp.MustCompile(`(?i)^(?:process\.env|import\.meta\.env|os\.environ|env\b)`)
+// secretReferenceRE matches a value read from the environment, which is how the
+// generated code is meant to get its secret, or from the config that holds it.
+var secretReferenceRE = regexp.MustCompile(`(?i)^(?:process\.env|import\.meta\.env|os\.environ|env\b|config\.clientSecret$)`)
+
+// secretFallbackRE matches a reference that falls back to a literal.
+var secretFallbackRE = regexp.MustCompile("(?i)^[\\w.]+(?:\\[[^\\]]*\\])?\\s*(?:\\?\\?|\\|\\|)\\s*[\"'`][^\"'`]")
 
 // holdsSecretLiteral reports whether text writes a literal client secret:
-// quoted with double quotes, single quotes or backticks, bare, or as a form
-// parameter value. A value read from the environment is not a literal.
+// quoted with double quotes, single quotes or backticks, bare, as a form
+// parameter value, or as the fallback of a reference. A value read from the
+// environment or the config is not a literal.
 func holdsSecretLiteral(text string) bool {
-	for _, m := range secretValueRE.FindAllStringSubmatch(text, -1) {
-		if !secretFromEnvRE.MatchString(m[1]) {
+	for _, m := range secretValueRE.FindAllStringSubmatchIndex(text, -1) {
+		if !secretReferenceRE.MatchString(text[m[2]:m[3]]) || secretFallbackRE.MatchString(text[m[2]:]) {
 			return true
 		}
 	}
@@ -183,6 +188,10 @@ func TestSecretCheckFlagsEveryFormOfALiteralSecret(t *testing.T) {
 		{"environment name bare", `OIDC_CLIENT_SECRET=s3cr3t node server.mjs`, true},
 		{"form parameter", `body = "grant_type=authorization_code&client_secret=s3cr3t&code=" + code`, true},
 		{"form parameter object", `new URLSearchParams({ clientSecret: "s3cr3t" })`, true},
+		{"form set", `form.set("client_secret", "s3cr3t")`, true},
+		{"fallback after the environment", `const clientSecret = process.env.OIDC_CLIENT_SECRET ?? "s3cr3t"`, true},
+		{"fallback after a bracket read", `clientSecret: process.env["OIDC_CLIENT_SECRET"] || 's3cr3t',`, true},
+		{"form set from the config", `form.set("client_secret", config.clientSecret)`, false},
 		{"read from the environment", `const clientSecret = process.env.OIDC_CLIENT_SECRET`, false},
 		{"property from the environment", `client_secret: process.env.OIDC_CLIENT_SECRET,`, false},
 		{"form parameter from the environment", `params.set("client_secret", process.env.OIDC_CLIENT_SECRET)`, false},
@@ -196,8 +205,9 @@ func TestSecretCheckFlagsEveryFormOfALiteralSecret(t *testing.T) {
 	}
 }
 
-// The prompt reads only platform.App, which carries no secret, so no secret
-// can reach the text. A field with "secret" in its Go or JSON name fails here.
+// The prompt reads only platform.App and platform.Project, which carry no
+// secret, so no secret can reach the text. A field with "secret" in its Go or
+// JSON name fails here.
 func TestSignInCodeReadsATypeWithoutASecret(t *testing.T) {
 	var walk func(rt reflect.Type, path string)
 	walk = func(rt reflect.Type, path string) {
@@ -218,18 +228,23 @@ func TestSignInCodeReadsATypeWithoutASecret(t *testing.T) {
 		}
 	}
 	walk(reflect.TypeOf(platform.App{}), "App")
+	walk(reflect.TypeOf(platform.Project{}), "Project")
 }
 
 func TestSignInCodeNeverCreatesAnApp(t *testing.T) {
-	api := signInStub(signInApp())
-	api.gotApp = &appCall{}
-	for _, framework := range []string{"nextjs", "express"} {
-		if _, err := signInPrompt(t, api, map[string]string{"framework": framework, "project_id": signInProject, "app_id": "app-1"}); err != nil {
-			t.Fatal(err)
+	for _, appType := range []string{"public", "confidential"} {
+		app := signInApp()
+		app.Type = appType
+		api := signInStub(app)
+		api.gotApp = &appCall{}
+		for _, framework := range []string{"nextjs", "express"} {
+			if _, err := signInPrompt(t, api, map[string]string{"framework": framework, "project_id": signInProject, "app_id": "app-1"}); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	if got := api.gotApp; got.projectID != "" || got.name != "" || got.clientType != "" {
-		t.Errorf("building the prompt called CreateApp with %+v", *got)
+		if got := api.gotApp; got.projectID != "" || got.name != "" || got.clientType != "" {
+			t.Errorf("building the prompt for a %s app called CreateApp with %+v", appType, *got)
+		}
 	}
 }
 
