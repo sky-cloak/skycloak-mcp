@@ -545,6 +545,66 @@ func TestLiveMissingScopeSendsAPersonToSignInOnce(t *testing.T) {
 	check("a token its issuer confirms", st.scoped(t, "user-1", "openid", st.clock()), "user-1", nil)
 }
 
+// Once the new sign-in works, the person is no longer in the middle of one. The
+// next tool they connect gets the challenge it needs, not a call to wait.
+func TestLiveConfirmedSignInAsksTheNextToolToo(t *testing.T) {
+	st := newLiveStack(t)
+	st.verified(t, "user-1", 0) // which finds the endpoint
+	check := func(what, token string, want error) {
+		t.Helper()
+		if err := st.check(t, token); !errors.Is(err, want) || errors.Is(err, ErrNeedsOpenID) != errors.Is(want, ErrNeedsOpenID) {
+			t.Errorf("%s: %v, want %v", what, err, want)
+		}
+	}
+	older := st.scoped(t, "user-1", "openid", st.clock().Add(-time.Hour))
+
+	st.set(refuse(needsScope))
+	check("the first tool", st.scoped(t, "user-1", "", st.clock().Add(-time.Minute)), ErrNeedsOpenID)
+	st.wait(20 * time.Second)
+	st.set(answerFor("user-1"))
+	check("a tool that signed in before", older, nil)
+	st.set(refuse(needsScope))
+	check("a tool connected while the first signs in again", st.scoped(t, "user-1", "", st.clock()), ErrLiveUnknown)
+
+	st.wait(stepUpMemory)
+	check("the first tool, later", st.scoped(t, "user-1", "a", st.clock().Add(-time.Minute)), ErrNeedsOpenID)
+	st.wait(20 * time.Second)
+	st.set(answerFor("user-1"))
+	check("its new sign-in", st.scoped(t, "user-1", "openid", st.clock()), nil)
+	st.wait(20 * time.Second)
+	st.set(refuse(needsScope))
+	check("a second tool", st.scoped(t, "user-1", "b", st.clock()), ErrNeedsOpenID)
+	st.wait(20 * time.Second)
+	check("the second tool's new sign-in, refused too", st.scoped(t, "user-1", "b", st.clock()), ErrLiveUnknown)
+}
+
+// A tool whose every token is refused stays told to wait, however often a good
+// tool of the same person gets a new token meanwhile.
+func TestLiveGoodToolDoesNotSendABadOneRoundAgain(t *testing.T) {
+	st := newLiveStack(t)
+	st.verified(t, "user-1", 0) // which finds the endpoint
+	asked := 0
+	for range int(stepUpMemory / LiveCheckInterval) {
+		st.set(refuse(needsScope))
+		if errors.Is(st.check(t, st.scoped(t, "user-1", "", st.clock())), ErrNeedsOpenID) {
+			asked++
+		}
+		st.wait(20 * time.Second)
+		if errors.Is(st.check(t, st.scoped(t, "user-1", "", st.clock())), ErrNeedsOpenID) {
+			asked++
+		}
+		st.wait(20 * time.Second)
+		st.set(answerFor("user-1"))
+		if err := st.check(t, st.scoped(t, "user-1", "openid", st.clock())); err != nil {
+			t.Fatalf("the good tool: %v", err)
+		}
+		st.wait(20 * time.Second)
+	}
+	if asked != 1 {
+		t.Errorf("sent to sign in %d times, want 1", asked)
+	}
+}
+
 func TestLiveStepUpMemoryIsBounded(t *testing.T) {
 	st := newLiveStack(t)
 	person := func(n int) (key [32]byte) {
@@ -799,6 +859,98 @@ func TestLiveReadsTheMetadataAgainWhileItNamesNoEndpoint(t *testing.T) {
 	}
 }
 
+// An issuer that names a wrong address can put it right. That must not need a
+// restart here.
+func TestLiveReadsTheMetadataAgainWhileTheEndpointIsNoUse(t *testing.T) {
+	for what, address := range map[string]string{
+		"on another origin":  "https://elsewhere.example/userinfo",
+		"which is not there": "/moved",
+	} {
+		t.Run(what, func(t *testing.T) {
+			st := newLiveStack(t)
+			if strings.HasPrefix(address, "/") {
+				address = st.iss.srv.URL + address
+			}
+			var right atomic.Bool
+			reads := st.metadata(func(w http.ResponseWriter, r *http.Request) {
+				if right.Load() {
+					st.openIDDocument(w, r)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"issuer": st.iss.srv.URL, "jwks_uri": st.iss.srv.URL + "/protocol/openid-connect/certs",
+					"userinfo_endpoint": address,
+				})
+			})
+			token := st.verified(t, "user-1", 0)
+			for range 50 { // within a minute
+				if err := st.check(t, token); !errors.Is(err, ErrLiveUnknown) {
+					t.Fatalf("an endpoint %s: %v, want %v", what, err, ErrLiveUnknown)
+				}
+				st.wait(time.Second)
+			}
+			if got := reads.Load(); got != 1 {
+				t.Errorf("the document was read %d times in a minute, want 1", got)
+			}
+			st.wait(LiveCheckInterval)
+			if err := st.check(t, token); !errors.Is(err, ErrLiveUnknown) || reads.Load() != 2 {
+				t.Errorf("while it names the same one: %v after %d reads, want %v and 2", err, reads.Load(), ErrLiveUnknown)
+			}
+
+			right.Store(true)
+			st.wait(LiveCheckInterval)
+			if err := st.check(t, token); err != nil {
+				t.Errorf("once the issuer names the right one: %v", err)
+			}
+			for range 3 {
+				st.wait(LiveCheckInterval)
+				_ = st.check(t, token)
+			}
+			if got := reads.Load(); got != 3 {
+				t.Errorf("the document was read %d times, want 3: an endpoint that answers needs no more", got)
+			}
+		})
+	}
+}
+
+// An issuer in trouble may fail to serve its metadata along with its endpoint.
+// Forgetting the endpoint then would turn the check off.
+func TestLiveShortFailureKeepsTheEndpoint(t *testing.T) {
+	st := newLiveStack(t)
+	var down atomic.Bool
+	reads := st.metadata(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			status(http.StatusBadGateway)(w, r)
+			return
+		}
+		st.openIDDocument(w, r)
+	})
+	token := st.verified(t, "user-1", 0)
+	if err := st.check(t, token); err != nil {
+		t.Fatal(err)
+	}
+	down.Store(true)
+	st.set(status(http.StatusBadGateway))
+	for passed := LiveCheckInterval; passed < 2*liveGrace; passed += LiveCheckInterval {
+		st.wait(LiveCheckInterval)
+		var want error
+		if passed >= liveGrace {
+			want = ErrLiveUnknown
+		}
+		if err := st.check(t, token); !errors.Is(err, want) {
+			t.Errorf("%s into the failure: %v, want %v", passed, err, want)
+		}
+	}
+	if reads.Load() < 2 {
+		t.Error("the document was not read again, so this shows nothing")
+	}
+	st.set(ended)
+	st.wait(LiveCheckInterval)
+	if err := st.check(t, token); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("once the endpoint answers again: %v, want an ended token", err)
+	}
+}
+
 // waitFor fails the test when nothing comes through ch.
 func waitFor[T any](t *testing.T, what string, ch <-chan T) (got T) {
 	t.Helper()
@@ -902,7 +1054,7 @@ func TestLiveKeyRefreshKeepsTheEndpoint(t *testing.T) {
 	if err := waitFor(t, "the end of the refresh", refreshed); err != nil {
 		t.Fatal(err)
 	}
-	if got := st.v.userinfoEndpoint(t.Context(), time.Time{}, time.Second); got == "" {
+	if got, err := st.v.userinfoEndpoint(t.Context(), time.Time{}, time.Second, false); got == "" || err != nil {
 		t.Error("the refresh of the keys lost the userinfo endpoint")
 	}
 }

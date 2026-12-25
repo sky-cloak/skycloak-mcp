@@ -433,31 +433,35 @@ func discoveryURLs(issuer string) []string {
 }
 
 // userinfoEndpoint is the userinfo endpoint the issuer's metadata names, empty
-// when it names none. The metadata was read to verify a token; while no endpoint
-// is known it is read again, once per LiveCheckInterval and for at most timeout,
-// because the document that names one may just have failed to load. Calls that
-// come during such a read go on without it.
-func (v *Verifier) userinfoEndpoint(ctx context.Context, now time.Time, timeout time.Duration) string {
+// when it names none, and an error when a token must not be sent there. The
+// metadata was read to verify a token. While that gave no usable endpoint, or the
+// endpoint is silent, it is read again, once per LiveCheckInterval and for at most
+// timeout: the document that names one may just have failed to load, or the issuer
+// may have put it right. Calls that come during such a read go on without it.
+//
+// Only another endpoint replaces the one that is known. An issuer in trouble may
+// serve a document that names none, and that must not turn the check off.
+func (v *Verifier) userinfoEndpoint(ctx context.Context, now time.Time, timeout time.Duration, silent bool) (string, error) {
 	v.mu.Lock()
-	known := v.userinfo
-	due := known == "" && now.Sub(v.metadataRead) >= LiveCheckInterval
+	address, err := userinfoAddress(v.issuer, v.userinfo)
+	due := (address == "" || silent) && now.Sub(v.metadataRead) >= LiveCheckInterval
 	if due {
 		v.metadataRead = now
 	}
 	v.mu.Unlock()
 	if !due {
-		return known
+		return address, err
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
-	_, found, err := v.discover(ctx)
-	if err != nil || found == "" {
-		return ""
+	_, found, readErr := v.discover(ctx)
+	if readErr != nil || found == "" {
+		return address, err
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.userinfo = found
-	return found
+	return userinfoAddress(v.issuer, found)
 }
 
 // discover reads the issuer's metadata from the first location that answers

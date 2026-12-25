@@ -81,6 +81,8 @@ type LiveChecker struct {
 	// unchecked is true once it was logged that the issuer names no userinfo
 	// endpoint, until it names one.
 	unchecked atomic.Bool
+	// silent is true while the endpoint's last answer said nothing about a token.
+	silent atomic.Bool
 }
 
 // stepUp is one request to sign in again with openid.
@@ -88,6 +90,14 @@ type stepUp struct {
 	// token is the digest of the token it answered.
 	token [sha256.Size]byte
 	at    time.Time
+	// failed is true once a token issued since was refused for a scope as well.
+	failed bool
+}
+
+// answeredBy reports whether a token issued at that time may be what came of the
+// request. One that does not say when it was issued may be.
+func (s stepUp) answeredBy(issued time.Time) bool {
+	return issued.IsZero() || issued.Add(verifyLeeway).After(s.at)
 }
 
 // liveEntry is what the issuer last said about one token.
@@ -152,12 +162,13 @@ func (c *LiveChecker) log(format string, args ...any) {
 // when the token is found to have ended, and not when it only expired.
 //
 // A nil checker asks nobody, and neither does one whose issuer names no userinfo
-// endpoint. Its metadata is then looked at again every LiveCheckInterval.
+// endpoint. While it names none, or one that is no use, its metadata is looked at
+// again every LiveCheckInterval.
 func (c *LiveChecker) Check(ctx context.Context, raw, subject string, onEnd func()) error {
 	if c == nil {
 		return nil
 	}
-	address, err := userinfoAddress(c.verifier.issuer, c.verifier.userinfoEndpoint(ctx, c.clock(), c.timeout))
+	address, err := c.verifier.userinfoEndpoint(ctx, c.clock(), c.timeout, c.silent.Load())
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrLiveUnknown, err)
 	}
@@ -183,7 +194,12 @@ func (c *LiveChecker) Check(ctx context.Context, raw, subject string, onEnd func
 		asked := c.clock()
 		// Detached: the answer serves every call waiting on it.
 		answer, detail := c.ask(context.WithoutCancel(ctx), address, raw, subject)
-		if answer == liveNeedsOpenID && c.askedToStepUp(sha256.Sum256([]byte(subject)), key, issuedAt(raw), asked) {
+		c.silent.Store(answer == liveUnknown)
+		person := sha256.Sum256([]byte(subject))
+		switch {
+		case answer == liveYes:
+			c.steppedUp(person, issuedAt(raw))
+		case answer == liveNeedsOpenID && c.askedToStepUp(person, key, issuedAt(raw), asked):
 			answer, detail = liveUnknown, "the endpoint refused the token of a new sign-in for want of a scope too"
 		}
 		if answer == liveUnknown || answer == liveNeedsOpenID {
@@ -262,11 +278,28 @@ func (c *LiveChecker) askedToStepUp(person, token [sha256.Size]byte, issued, now
 	defer c.mu.Unlock()
 	last, ok := c.stepUps[person]
 	if ok && now.Sub(last.at) < stepUpMemory {
-		return token != last.token && (issued.IsZero() || issued.Add(verifyLeeway).After(last.at))
+		if token == last.token || !last.answeredBy(issued) {
+			return false
+		}
+		last.failed = true
+		c.stepUps[person] = last
+		return true
 	}
 	makeRoom(c.stepUps, now, stepUpMemory, func(s stepUp) time.Time { return s.at })
 	c.stepUps[person] = stepUp{token: token, at: now}
 	return false
+}
+
+// steppedUp forgets that person was asked to sign in again once a token issued
+// since is live, so that the next tool they connect is asked for what it needs.
+// Not after a new sign-in has failed as well: a good tool that gets new tokens
+// would then send a bad one round in circles.
+func (c *LiveChecker) steppedUp(person [sha256.Size]byte, issued time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if last, ok := c.stepUps[person]; ok && !last.failed && !issued.IsZero() && last.answeredBy(issued) {
+		delete(c.stepUps, person)
+	}
 }
 
 // makeRoom drops the entries that are as old as keep, and if that is not enough,
