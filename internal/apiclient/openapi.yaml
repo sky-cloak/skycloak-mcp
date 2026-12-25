@@ -2828,6 +2828,277 @@ paths:
         - ApiKeyAuth: []
       x-scopes:
         - clusters:backups:write
+  /clusters/{cluster_id}/backups/{backup_id}/restore-realm:
+    get:
+      operationId: listBackupRealms
+      summary: List backed-up realms and restore requests
+      description: 'The first request or a retry after a failed inspection queues inspection of a completed, unexpired backup. Poll for the realm list and restore status. Required scope: `clusters:backups:write`.'
+      parameters:
+        - name: cluster_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClusterId'
+        - name: backup_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/BackupId'
+        - $ref: '#/components/parameters/CommonParameters'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupRealms'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '402':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PlanLimitErrorBody'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorBody'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Limit:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Remaining:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Reset:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Day:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Day:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '501':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+      tags:
+        - Cluster Backups
+      security:
+        - ApiKeyAuth: []
+      x-scopes:
+        - clusters:backups:write
+    post:
+      operationId: restoreBackupRealm
+      summary: Restore one realm in place
+      description: "List the backup's realms first. Restoring replaces the realm on its original cluster. Sessions and later changes are lost. Returns 409 while another restore runs. Required scope: `clusters:backups:write`."
+      parameters:
+        - name: cluster_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClusterId'
+        - name: backup_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/BackupId'
+        - $ref: '#/components/parameters/CommonParameters'
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RealmRestore'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '402':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PlanLimitErrorBody'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorBody'
+        '429':
+          description: Client error
+          headers:
+            Retry-After:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Limit:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Remaining:
+              required: false
+              schema:
+                type: integer
+            RateLimit-Reset:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Second:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Minute:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Hour:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Limit-Day:
+              required: false
+              schema:
+                type: integer
+            X-RateLimit-Remaining-Day:
+              required: false
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '501':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+      tags:
+        - Cluster Backups
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestoreRealmRequest'
+      security:
+        - ApiKeyAuth: []
+      x-scopes:
+        - clusters:backups:write
   /clusters/{cluster_id}/credentials:
     get:
       operationId: getClusterCredentials
@@ -24208,6 +24479,35 @@ components:
           allOf:
             - $ref: '#/components/schemas/BackupDestination'
           description: The off-site copy destination, when one is set. Never includes the secret.
+    BackupRealms:
+      type: object
+      required:
+        - status
+        - realms
+        - restores
+      properties:
+        status:
+          allOf:
+            - $ref: '#/components/schemas/RealmRestoreStatus'
+          description: Status of the backup inspection. Wait for completed before choosing a realm.
+        realms:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+        restores:
+          type: array
+          items:
+            $ref: '#/components/schemas/RealmRestore'
+          description: Restore requests for this backup, newest first.
+        failure_reason:
+          type: string
+          x-oapi-codegen-extra-tags:
+            validate: omitnil,max=500
+        retry_at:
+          type: string
+          format: date-time
     BackupSchedule:
       type: object
       required:
@@ -24251,6 +24551,7 @@ components:
       enum:
         - automatic
         - manual
+        - pre-restore
     BotChallengeMode:
       type: string
       enum:
@@ -24589,7 +24890,7 @@ components:
           type: string
           x-oapi-codegen-extra-tags:
             validate: omitnil,max=500
-          description: The build's error line when `status` is `failed` because the image build gave up. Absent otherwise.
+          description: The reason a build or event listener cleanup failed. Only present when `status` is `failed`.
       example:
         extension_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
         extension_name: Social Login Bundle
@@ -26702,6 +27003,13 @@ components:
           nullable: true
           maxLength: 200
           description: Friendly name shown in place of `name` when set. `name` never changes once an extension is catalogued; `display_name` lets the shown label change independently. Absent or null when the extension has none, in which case clients should fall back to `name`.
+        event_listener_ids:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          description: Event listener ids this catalog extension provides. Uninstalling it removes them from `eventsListeners` in every realm of the cluster. Absent when none are recorded.
         description:
           type: string
           x-oapi-codegen-extra-tags:
@@ -28314,6 +28622,43 @@ components:
       pattern: ^[a-zA-Z][a-zA-Z0-9-]*$
       description: Keycloak realm name (not ID). Must start with a letter; allows letters, digits, and hyphens.
       example: customer-portal
+    RealmRestore:
+      type: object
+      required:
+        - id
+        - backup_id
+        - realm
+        - status
+      properties:
+        id:
+          type: string
+          x-oapi-codegen-extra-tags:
+            validate: omitnil,max=500
+        backup_id:
+          $ref: '#/components/schemas/BackupId'
+        realm:
+          type: string
+          x-oapi-codegen-extra-tags:
+            validate: omitnil,max=500
+        status:
+          $ref: '#/components/schemas/RealmRestoreStatus'
+        failure_reason:
+          type: string
+          x-oapi-codegen-extra-tags:
+            validate: omitnil,max=500
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+    RealmRestoreStatus:
+      type: string
+      enum:
+        - pending
+        - running
+        - completed
+        - failed
     RealmRole:
       type: object
       required:
@@ -28559,6 +28904,21 @@ components:
             $ref: '#/components/schemas/EndpointStat'
           description: Per-endpoint breakdown for the top auth endpoints by request volume.
       description: Response time statistics for authentication endpoints.
+    RestoreRealmRequest:
+      type: object
+      required:
+        - realm
+        - confirmation
+      properties:
+        realm:
+          type: string
+          x-oapi-codegen-extra-tags:
+            validate: omitnil,max=500
+        confirmation:
+          type: string
+          x-oapi-codegen-extra-tags:
+            validate: omitnil,max=500
+          description: Repeat the exact realm name to confirm replacement.
     RevertRecipeConflict:
       type: object
       required:
@@ -29101,7 +29461,7 @@ components:
           description: Request path. The query string is not stored.
         method:
           type: string
-          description: HTTP method. Empty for WAF `detect` events, whose log lines do not carry it.
+          description: HTTP method. Empty when the log line does not carry it (such as WAF `detect` events), or when several gateway records could match the entry and disagree on it.
           example: POST
         message:
           type: string
@@ -29171,7 +29531,7 @@ components:
           description: Whether the request carried a `KC_RESTART` cookie. The cookie value is never stored.
         keycloak_status:
           type: integer
-          description: HTTP status Keycloak answered with. Omitted when the request did not reach Keycloak, for example when the gateway blocked it.
+          description: HTTP status Keycloak answered with. Omitted when the request did not reach Keycloak, for example when the gateway blocked it, or when several gateway records could match the entry and disagree on it.
           example: 200
         asn:
           type: integer
@@ -30637,6 +30997,7 @@ components:
       type: string
       maxLength: 2048
       format: password
+      description: Value sent in the Authorization header. New or changed non-empty values must contain at least 16 characters after trimming surrounding whitespace. Omit on update to keep the current value.
     WebhookEventType:
       type: object
       required:

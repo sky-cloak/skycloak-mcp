@@ -74,8 +74,9 @@ const (
 
 // Defines values for BackupType.
 const (
-	Automatic BackupType = "automatic"
-	Manual    BackupType = "manual"
+	Automatic  BackupType = "automatic"
+	Manual     BackupType = "manual"
+	PreRestore BackupType = "pre-restore"
 )
 
 // Defines values for BotChallengeMode.
@@ -346,6 +347,14 @@ const (
 	Upload RealmImportSourceKind = "upload"
 )
 
+// Defines values for RealmRestoreStatus.
+const (
+	RealmRestoreStatusCompleted RealmRestoreStatus = "completed"
+	RealmRestoreStatusFailed    RealmRestoreStatus = "failed"
+	RealmRestoreStatusPending   RealmRestoreStatus = "pending"
+	RealmRestoreStatusRunning   RealmRestoreStatus = "running"
+)
+
 // Defines values for RealmSslRequired.
 const (
 	RealmSslRequiredAll      RealmSslRequired = "all"
@@ -525,10 +534,10 @@ const (
 
 // Defines values for ThemeStatus.
 const (
-	ThemeStatusDeployed    ThemeStatus = "deployed"
-	ThemeStatusDeploying   ThemeStatus = "deploying"
-	ThemeStatusFailed      ThemeStatus = "failed"
-	ThemeStatusUndeploying ThemeStatus = "undeploying"
+	Deployed    ThemeStatus = "deployed"
+	Deploying   ThemeStatus = "deploying"
+	Failed      ThemeStatus = "failed"
+	Undeploying ThemeStatus = "undeploying"
 )
 
 // Defines values for ThemeType.
@@ -906,6 +915,19 @@ type BackupList struct {
 	StorageUsedBytes int64 `json:"storage_used_bytes"`
 }
 
+// BackupRealms defines model for BackupRealms.
+type BackupRealms struct {
+	FailureReason *string  `json:"failure_reason,omitempty" validate:"omitnil,max=500"`
+	Realms        []string `json:"realms"`
+
+	// Restores Restore requests for this backup, newest first.
+	Restores []RealmRestore `json:"restores"`
+	RetryAt  *time.Time     `json:"retry_at,omitempty"`
+
+	// Status Status of the backup inspection. Wait for completed before choosing a realm.
+	Status RealmRestoreStatus `json:"status"`
+}
+
 // BackupSchedule defines model for BackupSchedule.
 type BackupSchedule struct {
 	// DefaultTimeOfDay The time derived from the maintenance window, used when no custom time is set.
@@ -1067,7 +1089,7 @@ type ClusterExtension struct {
 	// AvailableVersion Version the cluster would get by upgrading now. For `platform` extensions it is the build published for the cluster's Keycloak version (`unknown` when that build states no version), and `null` when no build supports the cluster's Keycloak version. For `custom` extensions it is the latest uploaded version.
 	AvailableVersion nullable.Nullable[string] `json:"available_version" validate:"omitnil,max=500"`
 
-	// Error The build's error line when `status` is `failed` because the image build gave up. Absent otherwise.
+	// Error The reason a build or event listener cleanup failed. Only present when `status` is `failed`.
 	Error           *string         `json:"error,omitempty" validate:"omitnil,max=500"`
 	ExtensionId     ExtensionId     `json:"extension_id"`
 	ExtensionName   string          `json:"extension_name" validate:"omitnil,max=500"`
@@ -1853,6 +1875,7 @@ type CreateSIEMDestinationRequest struct {
 
 // CreateWebhookSubscriptionRequest defines model for CreateWebhookSubscriptionRequest.
 type CreateWebhookSubscriptionRequest struct {
+	// AuthorizationHeader Value sent in the Authorization header. New or changed non-empty values must contain at least 16 characters after trimming surrounding whitespace. Omit on update to keep the current value.
 	AuthorizationHeader *WebhookAuthorizationHeader `json:"authorization_header,omitempty"`
 	ClusterId           *ClusterId                  `json:"cluster_id,omitempty"`
 	Enabled             *bool                       `json:"enabled,omitempty"`
@@ -2253,6 +2276,9 @@ type Extension struct {
 	// DisplayName Friendly name shown in place of `name` when set. `name` never changes once an extension is catalogued; `display_name` lets the shown label change independently. Absent or null when the extension has none, in which case clients should fall back to `name`.
 	DisplayName      nullable.Nullable[string] `json:"display_name,omitempty" validate:"omitnil,max=500"`
 	DocumentationUrl nullable.Nullable[string] `json:"documentation_url" validate:"omitnil,max=500"`
+
+	// EventListenerIds Event listener ids this catalog extension provides. Uninstalling it removes them from `eventsListeners` in every realm of the cluster. Absent when none are recorded.
+	EventListenerIds *[]string `json:"event_listener_ids,omitempty"`
 
 	// FileSizeBytes JAR file size in bytes. Only set for `custom` extensions.
 	FileSizeBytes nullable.Nullable[int]    `json:"file_size_bytes"`
@@ -3029,6 +3055,21 @@ type RealmImportSourceKind string
 // RealmName Keycloak realm name (not ID). Must start with a letter; allows letters, digits, and hyphens.
 type RealmName = string
 
+// RealmRestore defines model for RealmRestore.
+type RealmRestore struct {
+	// BackupId Backup identifier: `auto-<yyyymmddhhmm>` for an automatic backup, `manual-<timestamp>-<suffix>` for an on-demand one.
+	BackupId      BackupId           `json:"backup_id"`
+	CompletedAt   *time.Time         `json:"completed_at,omitempty"`
+	CreatedAt     *time.Time         `json:"created_at,omitempty"`
+	FailureReason *string            `json:"failure_reason,omitempty" validate:"omitnil,max=500"`
+	Id            string             `json:"id" validate:"omitnil,max=500"`
+	Realm         string             `json:"realm" validate:"omitnil,max=500"`
+	Status        RealmRestoreStatus `json:"status"`
+}
+
+// RealmRestoreStatus defines model for RealmRestoreStatus.
+type RealmRestoreStatus string
+
 // RealmRole defines model for RealmRole.
 type RealmRole struct {
 	// ClientRole Whether this is a client-scoped role rather than a realm-scoped role.
@@ -3139,6 +3180,13 @@ type ResponseTimeMetrics struct {
 	P50        MetricSeries   `json:"p50"`
 	P95        MetricSeries   `json:"p95"`
 	P99        MetricSeries   `json:"p99"`
+}
+
+// RestoreRealmRequest defines model for RestoreRealmRequest.
+type RestoreRealmRequest struct {
+	// Confirmation Repeat the exact realm name to confirm replacement.
+	Confirmation string `json:"confirmation" validate:"omitnil,max=500"`
+	Realm        string `json:"realm" validate:"omitnil,max=500"`
 }
 
 // RevertRecipeConflict defines model for RevertRecipeConflict.
@@ -3417,7 +3465,7 @@ type SecurityLog struct {
 	HasKeycloakSession *bool  `json:"has_keycloak_session,omitempty"`
 	Id                 string `json:"id"`
 
-	// KeycloakStatus HTTP status Keycloak answered with. Omitted when the request did not reach Keycloak, for example when the gateway blocked it.
+	// KeycloakStatus HTTP status Keycloak answered with. Omitted when the request did not reach Keycloak, for example when the gateway blocked it, or when several gateway records could match the entry and disagree on it.
 	KeycloakStatus *int `json:"keycloak_status,omitempty"`
 
 	// MatchedRules All OWASP CRS rules matched for this request, aggregated from related WAF events.
@@ -3428,7 +3476,7 @@ type SecurityLog struct {
 	MatchedVariable *string `json:"matched_variable,omitempty"`
 	Message         string  `json:"message"`
 
-	// Method HTTP method. Empty for WAF `detect` events, whose log lines do not carry it.
+	// Method HTTP method. Empty when the log line does not carry it (such as WAF `detect` events), or when several gateway records could match the entry and disagree on it.
 	Method string `json:"method"`
 
 	// Origin Origin of the request reduced to scheme and host.
@@ -4157,7 +4205,7 @@ type WAFTargetExclusion struct {
 	Target WAFExclusionTarget `json:"target"`
 }
 
-// WebhookAuthorizationHeader defines model for WebhookAuthorizationHeader.
+// WebhookAuthorizationHeader Value sent in the Authorization header. New or changed non-empty values must contain at least 16 characters after trimming surrounding whitespace. Omit on update to keep the current value.
 type WebhookAuthorizationHeader = string
 
 // WebhookEventType defines model for WebhookEventType.
@@ -4347,6 +4395,16 @@ type RetryClusterBackupCopyParams struct {
 
 // CreateClusterBackupDownloadLinkParams defines parameters for CreateClusterBackupDownloadLink.
 type CreateClusterBackupDownloadLinkParams struct {
+	APIVersion CommonParameters `json:"API-Version"`
+}
+
+// ListBackupRealmsParams defines parameters for ListBackupRealms.
+type ListBackupRealmsParams struct {
+	APIVersion CommonParameters `json:"API-Version"`
+}
+
+// RestoreBackupRealmParams defines parameters for RestoreBackupRealm.
+type RestoreBackupRealmParams struct {
 	APIVersion CommonParameters `json:"API-Version"`
 }
 
@@ -5407,6 +5465,9 @@ type CreateClusterBackupJSONRequestBody = CreateBackupRequest
 // CreateClusterBackupDownloadLinkJSONRequestBody defines body for CreateClusterBackupDownloadLink for application/json ContentType.
 type CreateClusterBackupDownloadLinkJSONRequestBody = CreateBackupDownloadLinkRequest
 
+// RestoreBackupRealmJSONRequestBody defines body for RestoreBackupRealm for application/json ContentType.
+type RestoreBackupRealmJSONRequestBody = RestoreRealmRequest
+
 // CreateDomainJSONRequestBody defines body for CreateDomain for application/json ContentType.
 type CreateDomainJSONRequestBody = CreateDomainRequest
 
@@ -5727,6 +5788,14 @@ type ClientInterface interface {
 	CreateClusterBackupDownloadLinkWithBody(ctx context.Context, clusterId ClusterId, backupId BackupId, params *CreateClusterBackupDownloadLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	CreateClusterBackupDownloadLink(ctx context.Context, clusterId ClusterId, backupId BackupId, params *CreateClusterBackupDownloadLinkParams, body CreateClusterBackupDownloadLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListBackupRealms request
+	ListBackupRealms(ctx context.Context, clusterId ClusterId, backupId BackupId, params *ListBackupRealmsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RestoreBackupRealmWithBody request with any body
+	RestoreBackupRealmWithBody(ctx context.Context, clusterId ClusterId, backupId BackupId, params *RestoreBackupRealmParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RestoreBackupRealm(ctx context.Context, clusterId ClusterId, backupId BackupId, params *RestoreBackupRealmParams, body RestoreBackupRealmJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetClusterCredentials request
 	GetClusterCredentials(ctx context.Context, clusterId ClusterId, params *GetClusterCredentialsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -6666,6 +6735,42 @@ func (c *Client) CreateClusterBackupDownloadLinkWithBody(ctx context.Context, cl
 
 func (c *Client) CreateClusterBackupDownloadLink(ctx context.Context, clusterId ClusterId, backupId BackupId, params *CreateClusterBackupDownloadLinkParams, body CreateClusterBackupDownloadLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateClusterBackupDownloadLinkRequest(c.Server, clusterId, backupId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListBackupRealms(ctx context.Context, clusterId ClusterId, backupId BackupId, params *ListBackupRealmsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListBackupRealmsRequest(c.Server, clusterId, backupId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RestoreBackupRealmWithBody(ctx context.Context, clusterId ClusterId, backupId BackupId, params *RestoreBackupRealmParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRestoreBackupRealmRequestWithBody(c.Server, clusterId, backupId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RestoreBackupRealm(ctx context.Context, clusterId ClusterId, backupId BackupId, params *RestoreBackupRealmParams, body RestoreBackupRealmJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRestoreBackupRealmRequest(c.Server, clusterId, backupId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -10343,6 +10448,127 @@ func NewCreateClusterBackupDownloadLinkRequestWithBody(server string, clusterId 
 	}
 
 	operationPath := fmt.Sprintf("/clusters/%s/backups/%s/download-link", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithLocation("simple", false, "API-Version", runtime.ParamLocationHeader, params.APIVersion)
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("API-Version", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewListBackupRealmsRequest generates requests for ListBackupRealms
+func NewListBackupRealmsRequest(server string, clusterId ClusterId, backupId BackupId, params *ListBackupRealmsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "cluster_id", runtime.ParamLocationPath, clusterId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "backup_id", runtime.ParamLocationPath, backupId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/clusters/%s/backups/%s/restore-realm", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithLocation("simple", false, "API-Version", runtime.ParamLocationHeader, params.APIVersion)
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("API-Version", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewRestoreBackupRealmRequest calls the generic RestoreBackupRealm builder with application/json body
+func NewRestoreBackupRealmRequest(server string, clusterId ClusterId, backupId BackupId, params *RestoreBackupRealmParams, body RestoreBackupRealmJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRestoreBackupRealmRequestWithBody(server, clusterId, backupId, params, "application/json", bodyReader)
+}
+
+// NewRestoreBackupRealmRequestWithBody generates requests for RestoreBackupRealm with any type of body
+func NewRestoreBackupRealmRequestWithBody(server string, clusterId ClusterId, backupId BackupId, params *RestoreBackupRealmParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "cluster_id", runtime.ParamLocationPath, clusterId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "backup_id", runtime.ParamLocationPath, backupId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/clusters/%s/backups/%s/restore-realm", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -20810,6 +21036,14 @@ type ClientWithResponsesInterface interface {
 
 	CreateClusterBackupDownloadLinkWithResponse(ctx context.Context, clusterId ClusterId, backupId BackupId, params *CreateClusterBackupDownloadLinkParams, body CreateClusterBackupDownloadLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateClusterBackupDownloadLinkResponse, error)
 
+	// ListBackupRealmsWithResponse request
+	ListBackupRealmsWithResponse(ctx context.Context, clusterId ClusterId, backupId BackupId, params *ListBackupRealmsParams, reqEditors ...RequestEditorFn) (*ListBackupRealmsResponse, error)
+
+	// RestoreBackupRealmWithBodyWithResponse request with any body
+	RestoreBackupRealmWithBodyWithResponse(ctx context.Context, clusterId ClusterId, backupId BackupId, params *RestoreBackupRealmParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RestoreBackupRealmResponse, error)
+
+	RestoreBackupRealmWithResponse(ctx context.Context, clusterId ClusterId, backupId BackupId, params *RestoreBackupRealmParams, body RestoreBackupRealmJSONRequestBody, reqEditors ...RequestEditorFn) (*RestoreBackupRealmResponse, error)
+
 	// GetClusterCredentialsWithResponse request
 	GetClusterCredentialsWithResponse(ctx context.Context, clusterId ClusterId, params *GetClusterCredentialsParams, reqEditors ...RequestEditorFn) (*GetClusterCredentialsResponse, error)
 
@@ -22055,6 +22289,68 @@ func (r CreateClusterBackupDownloadLinkResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r CreateClusterBackupDownloadLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListBackupRealmsResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *BackupRealms
+	ApplicationproblemJSON401 *ErrorBody
+	ApplicationproblemJSON402 *PlanLimitErrorBody
+	ApplicationproblemJSON403 *ErrorBody
+	ApplicationproblemJSON404 *ErrorBody
+	ApplicationproblemJSON409 *ErrorBody
+	ApplicationproblemJSON422 *ValidationErrorBody
+	ApplicationproblemJSON429 *ErrorBody
+	ApplicationproblemJSON500 *ErrorBody
+	ApplicationproblemJSON501 *ErrorBody
+}
+
+// Status returns HTTPResponse.Status
+func (r ListBackupRealmsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListBackupRealmsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RestoreBackupRealmResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON202                   *RealmRestore
+	ApplicationproblemJSON401 *ErrorBody
+	ApplicationproblemJSON402 *PlanLimitErrorBody
+	ApplicationproblemJSON403 *ErrorBody
+	ApplicationproblemJSON404 *ErrorBody
+	ApplicationproblemJSON409 *ErrorBody
+	ApplicationproblemJSON422 *ValidationErrorBody
+	ApplicationproblemJSON429 *ErrorBody
+	ApplicationproblemJSON500 *ErrorBody
+	ApplicationproblemJSON501 *ErrorBody
+}
+
+// Status returns HTTPResponse.Status
+func (r RestoreBackupRealmResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RestoreBackupRealmResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -26928,6 +27224,32 @@ func (c *ClientWithResponses) CreateClusterBackupDownloadLinkWithResponse(ctx co
 	return ParseCreateClusterBackupDownloadLinkResponse(rsp)
 }
 
+// ListBackupRealmsWithResponse request returning *ListBackupRealmsResponse
+func (c *ClientWithResponses) ListBackupRealmsWithResponse(ctx context.Context, clusterId ClusterId, backupId BackupId, params *ListBackupRealmsParams, reqEditors ...RequestEditorFn) (*ListBackupRealmsResponse, error) {
+	rsp, err := c.ListBackupRealms(ctx, clusterId, backupId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListBackupRealmsResponse(rsp)
+}
+
+// RestoreBackupRealmWithBodyWithResponse request with arbitrary body returning *RestoreBackupRealmResponse
+func (c *ClientWithResponses) RestoreBackupRealmWithBodyWithResponse(ctx context.Context, clusterId ClusterId, backupId BackupId, params *RestoreBackupRealmParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RestoreBackupRealmResponse, error) {
+	rsp, err := c.RestoreBackupRealmWithBody(ctx, clusterId, backupId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRestoreBackupRealmResponse(rsp)
+}
+
+func (c *ClientWithResponses) RestoreBackupRealmWithResponse(ctx context.Context, clusterId ClusterId, backupId BackupId, params *RestoreBackupRealmParams, body RestoreBackupRealmJSONRequestBody, reqEditors ...RequestEditorFn) (*RestoreBackupRealmResponse, error) {
+	rsp, err := c.RestoreBackupRealm(ctx, clusterId, backupId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRestoreBackupRealmResponse(rsp)
+}
+
 // GetClusterCredentialsWithResponse request returning *GetClusterCredentialsResponse
 func (c *ClientWithResponses) GetClusterCredentialsWithResponse(ctx context.Context, clusterId ClusterId, params *GetClusterCredentialsParams, reqEditors ...RequestEditorFn) (*GetClusterCredentialsResponse, error) {
 	rsp, err := c.GetClusterCredentials(ctx, clusterId, params, reqEditors...)
@@ -30349,6 +30671,184 @@ func ParseCreateClusterBackupDownloadLinkResponse(rsp *http.Response) (*CreateCl
 			return nil, err
 		}
 		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ValidationErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListBackupRealmsResponse parses an HTTP response from a ListBackupRealmsWithResponse call
+func ParseListBackupRealmsResponse(rsp *http.Response) (*ListBackupRealmsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListBackupRealmsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BackupRealms
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 402:
+		var dest PlanLimitErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON402 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ValidationErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRestoreBackupRealmResponse parses an HTTP response from a RestoreBackupRealmWithResponse call
+func ParseRestoreBackupRealmResponse(rsp *http.Response) (*RestoreBackupRealmResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RestoreBackupRealmResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest RealmRestore
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 402:
+		var dest PlanLimitErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON402 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorBody
