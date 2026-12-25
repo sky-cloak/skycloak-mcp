@@ -26,6 +26,8 @@ type fakeIssuer struct {
 	keys      map[string]*rsa.PrivateKey
 	jwksCalls atomic.Int64
 	discCalls atomic.Int64
+	// userinfo, when set, is the userinfo_endpoint the discovery document names.
+	userinfo any
 }
 
 func newFakeIssuer(t *testing.T) *fakeIssuer {
@@ -37,10 +39,14 @@ func newFakeIssuer(t *testing.T) *fakeIssuer {
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		f.discCalls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		doc := map[string]any{
 			"issuer":   f.srv.URL,
 			"jwks_uri": f.srv.URL + "/protocol/openid-connect/certs",
-		})
+		}
+		if f.userinfo != nil {
+			doc["userinfo_endpoint"] = f.userinfo
+		}
+		_ = json.NewEncoder(w).Encode(doc)
 	})
 	mux.HandleFunc("/protocol/openid-connect/certs", func(w http.ResponseWriter, _ *http.Request) {
 		f.jwksCalls.Add(1)

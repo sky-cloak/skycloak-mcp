@@ -179,6 +179,10 @@ func runServer(ctx context.Context, args []string) {
 		if err != nil {
 			log.Fatalf("http config: %v", err)
 		}
+		liveTokenCheck, err := boolFromEnv(os.Getenv, envLiveTokenCheck)
+		if err != nil {
+			log.Fatalf("http config: %v", err)
+		}
 		trustRealm, err := renamedBoolFromEnv(os.Getenv, envTrustRealmIssuer, envTrustHubIssuer)
 		if err != nil {
 			log.Fatalf("http config: %v", err)
@@ -199,6 +203,7 @@ func runServer(ctx context.Context, args []string) {
 			brokerURL:            os.Getenv("SKYCLOAK_BROKER_URL"),
 			brokerMode:           brokerMode,
 			trustRealmIssuer:     trustRealm,
+			liveTokenCheck:       liveTokenCheck,
 			advertiseRealmIssuer: advertiseRealm,
 			consoleIssuer:        strings.TrimSpace(os.Getenv(envConsoleIssuer)),
 			consoleURL:           consoleAddr,
@@ -308,6 +313,12 @@ type httpConfig struct {
 	// resolveBudget overrides the budget for token verification and the exchange
 	// together; zero keeps the default. Tests use it.
 	resolveBudget time.Duration
+	// liveTokenCheck asks a token's issuer, at most once a minute, that the
+	// token is still live before a cached session is served. Off trusts a token
+	// until it expires.
+	liveTokenCheck bool
+	// clock drives the live token check; nil is the real one. Tests set it.
+	clock func() time.Time
 	// publicURL is the externally reachable base URL of this server, used as the
 	// `resource` identifier in RFC 9728 metadata. Empty means derive it from each
 	// request, which is what a single-host deployment behind a proxy wants.
