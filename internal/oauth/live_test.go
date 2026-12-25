@@ -488,25 +488,27 @@ func TestLiveMissingScopeNeverAsksForOneTheTokenHas(t *testing.T) {
 	}
 }
 
-// scoped is a verified token of subject that names its scopes, issued at iat.
-func (st *liveStack) scoped(t *testing.T, subject, scope string, iat time.Time) string {
+// scoped is a token of subject that names its scopes, issued now.
+func (st *liveStack) scoped(t *testing.T, subject, scope string) string {
 	t.Helper()
-	claims := jwt.MapClaims{"iss": st.iss.srv.URL, "sub": subject, "exp": time.Now().Add(10 * time.Hour).Unix()}
-	if scope != "" {
-		claims["scope"] = scope
-	}
-	if !iat.IsZero() {
-		claims["iat"] = iat.Unix()
-	}
-	return signWithRealmKey(t, st.iss, "kid-1", claims)
+	return signWithRealmKey(t, st.iss, "kid-1", jwt.MapClaims{
+		"iss": st.iss.srv.URL, "sub": subject, "scope": scope,
+		"iat": st.clock().Unix(), "exp": time.Now().Add(10 * time.Hour).Unix(),
+	})
 }
 
 // A client that does not count its tries would sign in for ever at an issuer
-// that refuses the next token too. The person is sent once, then told to wait.
-func TestLiveMissingScopeSendsAPersonToSignInOnce(t *testing.T) {
+// that refuses the next token too. The person is sent a few times, then told to
+// wait.
+func TestLiveMissingScopeSendsAPersonToSignInAFewTimes(t *testing.T) {
 	st := newLiveStack(t)
 	st.verified(t, "user-1", 0) // which finds the endpoint
 	st.set(refuse(needsScope))
+	n := 0
+	next := func(subject string) string {
+		n++
+		return st.scoped(t, subject, fmt.Sprintf("tool-%d", n))
+	}
 	check := func(what, token, subject string, want error) {
 		t.Helper()
 		err := st.checker.Check(t.Context(), token, subject, func() { t.Error("told of an end nobody stated") })
@@ -514,94 +516,61 @@ func TestLiveMissingScopeSendsAPersonToSignInOnce(t *testing.T) {
 			t.Errorf("%s: %v, want %v", what, err, want)
 		}
 	}
-	start := st.clock()
-	first := st.scoped(t, "user-1", "", start.Add(-time.Hour))
-	otherTool := st.scoped(t, "user-1", "tools", start.Add(-2*time.Hour))
-	otherPerson := st.scoped(t, "user-2", "", start.Add(time.Minute))
 
+	first := next("user-1")
 	check("the first token", first, "user-1", ErrNeedsOpenID)
-	st.wait(20 * time.Second)
-	second := st.scoped(t, "user-1", "", st.clock())
-	unsigned := st.scoped(t, "user-1", "", time.Time{})
-	check("the token of the next sign-in", second, "user-1", ErrLiveUnknown)
-	check("one that does not say when it was issued", unsigned, "user-1", ErrLiveUnknown)
-	check("a token from before, such as another tool's", otherTool, "user-1", ErrNeedsOpenID)
-	check("another person's", otherPerson, "user-2", ErrNeedsOpenID)
-
-	// Both keep their answer for as long as the first try is remembered.
-	for at := 20 * time.Second; at+LiveCheckInterval < stepUpMemory; at += LiveCheckInterval {
-		st.wait(LiveCheckInterval)
+	// Asking about it again is no new try.
+	for range 2 * maxStepUps {
+		st.wait(LiveCheckInterval / 2)
 		check("the first token again", first, "user-1", ErrNeedsOpenID)
-		check("the next one again", second, "user-1", ErrLiveUnknown)
 	}
-	// Then the person is asked once more.
-	st.wait(LiveCheckInterval)
-	check("the next one, later", second, "user-1", ErrNeedsOpenID)
-	st.wait(20 * time.Second)
-	check("the token after it", st.scoped(t, "user-1", "", st.clock()), "user-1", ErrLiveUnknown)
+	for range maxStepUps - 1 {
+		check("the token of a new sign-in", next("user-1"), "user-1", ErrNeedsOpenID)
+	}
+	over := next("user-1")
+	check("one more", over, "user-1", ErrLiveUnknown)
+	check("the first token, still", first, "user-1", ErrNeedsOpenID)
+	check("another person's", next("user-2"), "user-2", ErrNeedsOpenID)
 
 	// A token that has what the issuer needs is served whatever came before it.
 	st.set(answerFor("user-1"))
-	check("a token its issuer confirms", st.scoped(t, "user-1", "openid", st.clock()), "user-1", nil)
+	check("a token its issuer confirms", st.scoped(t, "user-1", "openid"), "user-1", nil)
+
+	// Ten minutes after the first try the person is asked again.
+	st.set(refuse(needsScope))
+	st.wait(stepUpWindow - maxStepUps*LiveCheckInterval - time.Second)
+	check("just before", over, "user-1", ErrLiveUnknown)
+	st.wait(LiveCheckInterval)
+	check("after", over, "user-1", ErrNeedsOpenID)
 }
 
-// Once the new sign-in works, the person is no longer in the middle of one. The
-// next tool they connect gets the challenge it needs, not a call to wait.
-func TestLiveConfirmedSignInAsksTheNextToolToo(t *testing.T) {
-	st := newLiveStack(t)
-	st.verified(t, "user-1", 0) // which finds the endpoint
-	check := func(what, token string, want error) {
-		t.Helper()
-		if err := st.check(t, token); !errors.Is(err, want) || errors.Is(err, ErrNeedsOpenID) != errors.Is(want, ErrNeedsOpenID) {
-			t.Errorf("%s: %v, want %v", what, err, want)
-		}
-	}
-	older := st.scoped(t, "user-1", "openid", st.clock().Add(-time.Hour))
-
-	st.set(refuse(needsScope))
-	check("the first tool", st.scoped(t, "user-1", "", st.clock().Add(-time.Minute)), ErrNeedsOpenID)
-	st.wait(20 * time.Second)
-	st.set(answerFor("user-1"))
-	check("a tool that signed in before", older, nil)
-	st.set(refuse(needsScope))
-	check("a tool connected while the first signs in again", st.scoped(t, "user-1", "", st.clock()), ErrLiveUnknown)
-
-	st.wait(stepUpMemory)
-	check("the first tool, later", st.scoped(t, "user-1", "a", st.clock().Add(-time.Minute)), ErrNeedsOpenID)
-	st.wait(20 * time.Second)
-	st.set(answerFor("user-1"))
-	check("its new sign-in", st.scoped(t, "user-1", "openid", st.clock()), nil)
-	st.wait(20 * time.Second)
-	st.set(refuse(needsScope))
-	check("a second tool", st.scoped(t, "user-1", "b", st.clock()), ErrNeedsOpenID)
-	st.wait(20 * time.Second)
-	check("the second tool's new sign-in, refused too", st.scoped(t, "user-1", "b", st.clock()), ErrLiveUnknown)
-}
-
-// A tool whose every token is refused stays told to wait, however often a good
-// tool of the same person gets a new token meanwhile.
+// A tool whose every token is refused is told to wait after a few tries, however
+// often a good tool of the same person gets a new token, and whenever it does.
 func TestLiveGoodToolDoesNotSendABadOneRoundAgain(t *testing.T) {
-	st := newLiveStack(t)
-	st.verified(t, "user-1", 0) // which finds the endpoint
-	asked := 0
-	for range int(stepUpMemory / LiveCheckInterval) {
-		st.set(refuse(needsScope))
-		if errors.Is(st.check(t, st.scoped(t, "user-1", "", st.clock())), ErrNeedsOpenID) {
-			asked++
-		}
-		st.wait(20 * time.Second)
-		if errors.Is(st.check(t, st.scoped(t, "user-1", "", st.clock())), ErrNeedsOpenID) {
-			asked++
-		}
-		st.wait(20 * time.Second)
-		st.set(answerFor("user-1"))
-		if err := st.check(t, st.scoped(t, "user-1", "openid", st.clock())); err != nil {
-			t.Fatalf("the good tool: %v", err)
-		}
-		st.wait(20 * time.Second)
-	}
-	if asked != 1 {
-		t.Errorf("sent to sign in %d times, want 1", asked)
+	for what, refusals := range map[string]int{"after each refusal": 1, "after two": 2} {
+		t.Run(what, func(t *testing.T) {
+			st := newLiveStack(t)
+			st.verified(t, "user-1", 0) // which finds the endpoint
+			asked, n := 0, 0
+			for start := st.clock(); st.clock().Sub(start) < stepUpWindow; {
+				st.set(refuse(needsScope))
+				for range refusals {
+					n++
+					if errors.Is(st.check(t, st.scoped(t, "user-1", fmt.Sprintf("bad-%d", n))), ErrNeedsOpenID) {
+						asked++
+					}
+					st.wait(20 * time.Second)
+				}
+				st.set(answerFor("user-1"))
+				if err := st.check(t, st.scoped(t, "user-1", fmt.Sprintf("openid good-%d", n))); err != nil {
+					t.Fatalf("the good tool: %v", err)
+				}
+				st.wait(20 * time.Second)
+			}
+			if asked != maxStepUps {
+				t.Errorf("sent to sign in %d times in %s, want %d", asked, stepUpWindow, maxStepUps)
+			}
+		})
 	}
 }
 
@@ -612,14 +581,14 @@ func TestLiveStepUpMemoryIsBounded(t *testing.T) {
 		return key
 	}
 	for n := range maxLiveTokens + 100 {
-		st.checker.askedToStepUp(person(n), person(n), time.Time{}, st.clock())
+		st.checker.mayStepUp(person(n), st.clock())
 		st.wait(time.Millisecond)
 	}
 	if got := len(st.checker.stepUps); got != maxLiveTokens {
 		t.Fatalf("%d people held, want %d", got, maxLiveTokens)
 	}
-	st.wait(stepUpMemory)
-	st.checker.askedToStepUp(person(-1), person(-1), time.Time{}, st.clock())
+	st.wait(stepUpWindow)
+	st.checker.mayStepUp(person(-1), st.clock())
 	if got := len(st.checker.stepUps); got != 1 {
 		t.Errorf("%d people held after the others lapsed, want 1", got)
 	}
@@ -939,6 +908,43 @@ func TestLiveShortFailureKeepsTheEndpoint(t *testing.T) {
 		}
 		if err := st.check(t, token); !errors.Is(err, want) {
 			t.Errorf("%s into the failure: %v, want %v", passed, err, want)
+		}
+	}
+	if reads.Load() < 2 {
+		t.Error("the document was not read again, so this shows nothing")
+	}
+	st.set(ended)
+	st.wait(LiveCheckInterval)
+	if err := st.check(t, token); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("once the endpoint answers again: %v, want an ended token", err)
+	}
+}
+
+// An issuer in trouble may also name an endpoint that must not be asked. Taking
+// it would refuse everyone at once, whom the last yes still covers.
+func TestLiveRefusedEndpointDoesNotReplaceAGoodOne(t *testing.T) {
+	st := newLiveStack(t)
+	var wrong atomic.Bool
+	reads := st.metadata(func(w http.ResponseWriter, r *http.Request) {
+		if !wrong.Load() {
+			st.openIDDocument(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer": st.iss.srv.URL, "jwks_uri": st.iss.srv.URL + "/protocol/openid-connect/certs",
+			"userinfo_endpoint": "https://elsewhere.example/userinfo",
+		})
+	})
+	token := st.verified(t, "user-1", 0)
+	if err := st.check(t, token); err != nil {
+		t.Fatal(err)
+	}
+	wrong.Store(true)
+	st.set(status(http.StatusBadGateway))
+	for passed := LiveCheckInterval; passed < liveGrace; passed += LiveCheckInterval {
+		st.wait(LiveCheckInterval)
+		if err := st.check(t, token); err != nil {
+			t.Errorf("%s into the failure: %v, want the last yes to count", passed, err)
 		}
 	}
 	if reads.Load() < 2 {
