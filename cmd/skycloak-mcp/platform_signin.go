@@ -96,11 +96,7 @@ func platformAudiences(cfg httpConfig) []string {
 }
 
 func platformChallenge(cfg httpConfig, r *http.Request) string {
-	challenge := `Bearer realm="skycloak-mcp", resource_metadata="` + publicBaseURL(cfg.publicURL, r) + resourceMetadataPath + secondPath + `"`
-	if len(cfg.platformScopes) > 0 {
-		challenge += `, scope="` + strings.Join(cfg.platformScopes, " ") + `"`
-	}
-	return challenge
+	return bearerChallenge(publicBaseURL(cfg.publicURL, r)+resourceMetadataPath+secondPath, cfg.platformScopes)
 }
 
 // platformMetadataHandler names the broker tenant as the one authorization
@@ -227,6 +223,8 @@ func writePlatformSignInError(w http.ResponseWriter, r *http.Request, cfg httpCo
 		status, body = http.StatusUnauthorized, "the access token was not accepted; sign in again"
 	case errors.Is(f, oauth.ErrLiveUnknown):
 		status, body = liveUnknown(w)
+	case errors.Is(f, oauth.ErrNeedsOpenID):
+		status, body = needsOpenID(w, publicBaseURL(cfg.publicURL, r)+resourceMetadataPath+secondPath, cfg.platformScopes)
 	case errors.As(f, &exchangeErr):
 		switch exchangeErr.Status {
 		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:

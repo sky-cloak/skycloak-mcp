@@ -2,16 +2,20 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
 )
 
 // liveDoor is one way in for a signed-in caller: an address, the issuer whose
@@ -26,6 +30,9 @@ type liveDoor struct {
 	claims  jwt.MapClaims
 }
 
+// liveDoors are all of them. Their tokens name no scope, or not openid: an
+// issuer may leave the claim out, and its userinfo endpoint may need no scope,
+// so only that endpoint can say that a token lacks one.
 func liveDoors() []liveDoor {
 	return []liveDoor{
 		{
@@ -221,6 +228,79 @@ func TestLiveCheckIssuerDownIs503AfterFiveMinutes(t *testing.T) {
 			unavailable("after five minutes", token)
 			unavailable("a token never seen live", st.token(t, 1))
 		})
+	}
+}
+
+// The userinfo endpoint of an OpenID provider refuses a token without openid
+// before it looks at the sign-in. Waiting never helps such a caller; signing in
+// with the scope does.
+func TestLiveCheckAsksForAMissingOpenIDScope(t *testing.T) {
+	for _, door := range liveDoors() {
+		t.Run(door.name, func(t *testing.T) {
+			st := newLiveServer(t, door, true, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="acme", error="insufficient_scope", error_description="Missing openid scope"`)
+				w.WriteHeader(http.StatusForbidden)
+			})
+			token := st.token(t, 0)
+			for range 2 {
+				status, body, header := st.call(t, token)
+				if status != http.StatusForbidden || !strings.Contains(body, "openid") || !strings.Contains(body, "ign in again") {
+					t.Fatalf("a token without openid = %d %q, want 403 and what to do", status, body)
+				}
+				challenges, err := oauthex.ParseWWWAuthenticate(header.Values("WWW-Authenticate"))
+				if err != nil || len(challenges) != 1 {
+					t.Fatalf("challenge %q: %v", header.Values("WWW-Authenticate"), err)
+				}
+				params := challenges[0].Params
+				if challenges[0].Scheme != "bearer" || params["error"] != "insufficient_scope" || params["error_description"] == "" ||
+					params["resource_metadata"] == "" || !slices.Contains(strings.Fields(params["scope"]), "openid") {
+					t.Errorf("challenge = %v, want insufficient_scope, openid and the metadata", challenges[0])
+				}
+				if header.Get("Retry-After") != "" {
+					t.Error("told to wait, which never helps")
+				}
+			}
+			if checks, exchanges := st.realm.checks(), st.exchanges(); checks != 1 || exchanges != 0 {
+				t.Errorf("%d checks and %d exchanges, want 1 and 0", checks, exchanges)
+			}
+			if logs := st.logs.String(); !strings.Contains(logs, "stage=live status=403") || strings.Contains(logs, token) {
+				t.Errorf("logs must name the refusal and never show the token: %s", strings.ReplaceAll(logs, token, "<TOKEN>"))
+			}
+
+			// The way out: the token of a sign-in with the scope.
+			st.realm.answerUserinfo(livePerson)
+			if status, body, _ := st.call(t, st.token(t, 1)); status != http.StatusOK {
+				t.Errorf("after signing in again = %d: %s", status, body)
+			}
+		})
+	}
+}
+
+// A token that names its scopes without openid never reaches the issuer, where
+// openid is needed: the challenge that names the scopes answers it, the same
+// with the check on and off.
+func TestLiveCheckIsNotAskedForATokenThatNamesNoOpenID(t *testing.T) {
+	for _, door := range liveDoors() {
+		if door.kid != "" || door.path == secondPath {
+			continue // these issuers grant scopes of their own
+		}
+		for _, on := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, check on %t", door.name, on), func(t *testing.T) {
+				st := newLiveServer(t, door, on, livePerson)
+				st.door.claims = maps.Clone(door.claims)
+				if st.door.claims == nil {
+					st.door.claims = jwt.MapClaims{}
+				}
+				st.door.claims["scope"] = "profile email"
+				status, body, header := st.call(t, st.token(t, 0))
+				if status != http.StatusUnauthorized || !strings.Contains(header.Get("WWW-Authenticate"), `scope="openid profile email`) {
+					t.Errorf("= %d %q, challenge %q, want 401 and the scopes", status, body, header.Get("WWW-Authenticate"))
+				}
+				if got := st.realm.checks(); got != 0 {
+					t.Errorf("%d checks, want 0", got)
+				}
+			})
+		}
 	}
 }
 

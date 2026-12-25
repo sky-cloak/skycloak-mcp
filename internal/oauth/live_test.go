@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 )
 
 // liveStack is a checker against a fake issuer whose userinfo endpoint answers
@@ -130,21 +132,40 @@ func hang(_ http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// refuse answers 403 with a challenge, as an issuer does, and a body that says
+// what any proxy in front of it might.
+func refuse(challenge string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		if challenge != "" {
+			w.Header().Set("WWW-Authenticate", challenge)
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("Forbidden: insufficient_scope"))
+	}
+}
+
+const needsScope = `Bearer realm="acme", error="insufficient_scope", error_description="Missing openid scope"`
+
 // noAnswers are the ways an issuer can fail to say whether a token is live.
 func noAnswers() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"400":             status(http.StatusBadRequest),
-		"403":             status(http.StatusForbidden),
-		"404":             status(http.StatusNotFound),
-		"429":             status(http.StatusTooManyRequests),
-		"500":             status(http.StatusInternalServerError),
-		"502":             status(http.StatusBadGateway),
-		"503":             status(http.StatusServiceUnavailable),
-		"timeout":         hang,
-		"not JSON":        text("<html>maintenance</html>"),
-		"empty":           text(""),
-		"no subject":      text(`{"email":"a@example.test"}`),
-		"another subject": answerFor("user-2"),
+		"400": status(http.StatusBadRequest),
+		"403": status(http.StatusForbidden),
+		"404": status(http.StatusNotFound),
+		// A 403 of anything but the endpoint itself, such as a firewall.
+		"403 without a challenge":           refuse(""),
+		"403 with another scheme":           refuse(`Basic realm="proxy", error="insufficient_scope"`),
+		"403 for another reason":            refuse(`Bearer error="invalid_request"`),
+		"403 with a challenge nobody reads": refuse(`Bearer error="insufficient_scope`),
+		"429":                               status(http.StatusTooManyRequests),
+		"500":                               status(http.StatusInternalServerError),
+		"502":                               status(http.StatusBadGateway),
+		"503":                               status(http.StatusServiceUnavailable),
+		"timeout":                           hang,
+		"not JSON":                          text("<html>maintenance</html>"),
+		"empty":                             text(""),
+		"no subject":                        text(`{"email":"a@example.test"}`),
+		"another subject":                   answerFor("user-2"),
 		"dropped connection": func(http.ResponseWriter, *http.Request) {
 			panic(http.ErrAbortHandler)
 		},
@@ -308,6 +329,77 @@ func TestLiveTokenWithoutAYesGetsNoGrace(t *testing.T) {
 				t.Fatalf("first use: %v, want %v", err, ErrLiveUnknown)
 			}
 		})
+	}
+}
+
+// An endpoint that needs a scope the token lacks says so before it looks at the
+// sign-in, so its answer is neither an end nor a yes, and waiting changes nothing.
+func TestLiveMissingScopeAsksForIt(t *testing.T) {
+	st := newLiveStack(t)
+	st.set(refuse(needsScope))
+	token := st.verified(t, "user-1", 0) // names no scope at all
+	check := func() error {
+		return st.checker.Check(t.Context(), token, "user-1", func() { t.Error("told of an end nobody stated") })
+	}
+	for range 3 {
+		if err := check(); !errors.Is(err, ErrNeedsOpenID) || errors.Is(err, ErrInvalidToken) || errors.Is(err, ErrLiveUnknown) {
+			t.Fatalf("a token without the scope: %v, want %v", err, ErrNeedsOpenID)
+		}
+	}
+	if got := st.calls.Load(); got != 1 {
+		t.Errorf("%d checks in a minute, want 1", got)
+	}
+
+	// The scopes of a token never change, so an issuer that then fails does not
+	// turn the refusal into one that waiting could solve.
+	st.set(status(http.StatusBadGateway))
+	st.wait(LiveCheckInterval)
+	if err := check(); !errors.Is(err, ErrNeedsOpenID) {
+		t.Errorf("while the issuer fails: %v, want %v", err, ErrNeedsOpenID)
+	}
+	if len(st.logs) == 0 || strings.Contains(strings.Join(st.logs, "\n"), token) {
+		t.Error("want a log line that never shows the token")
+	}
+
+	st.set(status(http.StatusUnauthorized))
+	st.wait(LiveCheckInterval)
+	if err := st.check(t, token); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("once ended: %v, want %v", err, ErrInvalidToken)
+	}
+}
+
+func TestLiveMissingScopeKeepsTheLastYes(t *testing.T) {
+	st := newLiveStack(t)
+	token := st.verified(t, "user-1", 0)
+	if err := st.check(t, token); err != nil {
+		t.Fatal(err)
+	}
+	st.set(refuse(needsScope))
+	for at := LiveCheckInterval; at < liveGrace; at += LiveCheckInterval {
+		st.wait(LiveCheckInterval)
+		if err := st.check(t, token); err != nil {
+			t.Fatalf("%s after the last yes: %v", at, err)
+		}
+	}
+	st.wait(LiveCheckInterval)
+	if err := st.check(t, token); !errors.Is(err, ErrNeedsOpenID) {
+		t.Errorf("after five minutes: %v, want %v", err, ErrNeedsOpenID)
+	}
+}
+
+// Signing in again would bring the same scopes and the same answer, so a client
+// that has openid is never sent to do it.
+func TestLiveMissingScopeNeverAsksForOneTheTokenHas(t *testing.T) {
+	st := newLiveStack(t)
+	st.set(refuse(needsScope))
+	token := signWithRealmKey(t, st.iss, "kid-1", jwt.MapClaims{
+		"iss": st.iss.srv.URL, "sub": "user-1", "scope": "profile openid", "exp": time.Now().Add(time.Hour).Unix(),
+	})
+	if _, err := st.v.Verify(t.Context(), token); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.check(t, token); !errors.Is(err, ErrLiveUnknown) || errors.Is(err, ErrNeedsOpenID) {
+		t.Errorf("a token that has openid: %v, want %v", err, ErrLiveUnknown)
 	}
 }
 

@@ -9,10 +9,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/sky-cloak/skycloak-mcp/internal/grant"
@@ -22,6 +25,11 @@ import (
 // no recent answer covers for it. It is never a reason to sign in again: the
 // token may be perfectly good.
 var ErrLiveUnknown = errors.New("the token issuer did not confirm that this sign-in is still active")
+
+// ErrNeedsOpenID means the issuer will not say whether a token is still live
+// because the token was granted without the openid scope. Signing in again with
+// that scope helps.
+var ErrNeedsOpenID = errors.New("the token issuer needs the openid scope to confirm that this sign-in is still active")
 
 const (
 	// LiveCheckInterval is how long one answer about a token is used, whatever
@@ -42,7 +50,9 @@ const (
 // was issued; only the issuer knows that the sign-in has ended since.
 //
 // Only a 401 means a token has ended. Everything else that is not a yes says
-// nothing about the token, so the last yes keeps counting for a while.
+// nothing about the sign-in, so the last yes keeps counting for a while. An
+// endpoint that asks for a scope the token lacks is one of those, told apart
+// because the caller can do something about it.
 //
 // Answers are kept by the SHA-256 of the whole token, so no answer reaches
 // another token, even of the same person, and no token can be read back.
@@ -70,6 +80,9 @@ type liveEntry struct {
 	// none did, and once the token has ended.
 	yes   time.Time
 	ended bool
+	// needsOpenID is true once the endpoint refused the token for want of a
+	// scope. A token never gains one, so only a yes clears it.
+	needsOpenID bool
 	// detail is why the last check gave no answer.
 	detail string
 }
@@ -80,6 +93,7 @@ const (
 	liveUnknown liveAnswer = iota
 	liveYes
 	liveEnded
+	liveNeedsOpenID
 )
 
 // NewLiveChecker returns a checker of the tokens v verifies. transport may be nil.
@@ -111,8 +125,9 @@ func (c *LiveChecker) log(format string, args ...any) {
 }
 
 // Check returns nil when raw is live, an ErrInvalidToken when its issuer says it
-// has ended, and ErrLiveUnknown when the issuer does not say. raw must have been
-// verified, and subject is its subject. onEnd, when set, runs once when the
+// has ended, ErrNeedsOpenID when the issuer does not say for want of that scope,
+// and ErrLiveUnknown when it does not say for any other reason. raw must have
+// been verified, and subject is its subject. onEnd, when set, runs once when the
 // token is found to have ended.
 //
 // A nil checker asks nobody, and neither does one whose issuer names no userinfo
@@ -144,7 +159,7 @@ func (c *LiveChecker) Check(ctx context.Context, raw, subject string, onEnd func
 		asked := c.clock()
 		// Detached: the answer serves every call waiting on it.
 		answer, detail := c.ask(context.WithoutCancel(ctx), address, raw, subject)
-		if answer == liveUnknown {
+		if answer == liveUnknown || answer == liveNeedsOpenID {
 			c.log("live token check: no answer: grant=%q err=%q", grant.Label(raw), detail)
 		}
 		if c.record(key, asked, answer, detail) && onEnd != nil {
@@ -180,6 +195,8 @@ func (c *LiveChecker) verdict(e liveEntry) error {
 		return rejected(ReasonEnded, "the token issuer no longer accepts this token")
 	case !e.yes.IsZero() && c.clock().Sub(e.yes) < liveGrace:
 		return nil
+	case e.needsOpenID:
+		return ErrNeedsOpenID
 	default:
 		return fmt.Errorf("%w: %s", ErrLiveUnknown, e.detail)
 	}
@@ -196,9 +213,11 @@ func (c *LiveChecker) record(key [sha256.Size]byte, asked time.Time, answer live
 	ends := answer == liveEnded && !e.ended
 	switch answer {
 	case liveYes:
-		e.yes, e.ended = asked, false
+		e.yes, e.ended, e.needsOpenID = asked, false, false
 	case liveEnded:
 		e.yes, e.ended = time.Time{}, true
+	case liveNeedsOpenID:
+		e.needsOpenID = true
 	}
 	e.asked, e.detail = asked, detail
 	c.entries[key] = e
@@ -245,6 +264,11 @@ func (c *LiveChecker) ask(ctx context.Context, address, raw, subject string) (li
 	case http.StatusUnauthorized:
 		return liveEnded, ""
 	case http.StatusOK:
+	case http.StatusForbidden:
+		if asksForScope(resp.Header) && !namesOpenID(raw) {
+			return liveNeedsOpenID, "the endpoint needs a scope the token lacks"
+		}
+		return liveUnknown, "status 403"
 	default:
 		return liveUnknown, fmt.Sprintf("status %d", resp.StatusCode)
 	}
@@ -259,6 +283,24 @@ func (c *LiveChecker) ask(ctx context.Context, address, raw, subject string) (li
 		return liveUnknown, "the answer does not name the subject of the token"
 	}
 	return liveYes, ""
+}
+
+// asksForScope reports whether a 403 is the endpoint's own refusal of a token
+// for want of a scope (RFC 6750 section 3.1). A firewall or a proxy in front of
+// it sends no such challenge.
+func asksForScope(h http.Header) bool {
+	challenges, err := oauthex.ParseWWWAuthenticate(h.Values("WWW-Authenticate"))
+	return err == nil && slices.ContainsFunc(challenges, func(c oauthex.Challenge) bool {
+		return c.Scheme == "bearer" && c.Params["error"] == "insufficient_scope"
+	})
+}
+
+// namesOpenID reports whether a verified token says it was granted openid.
+// Signing in again for a scope it has would only end the same way, over and over.
+func namesOpenID(raw string) bool {
+	var claims realmClaims
+	_, _, err := jwt.NewParser().ParseUnverified(raw, &claims)
+	return err == nil && claims.Scope != nil && slices.Contains(strings.Fields(*claims.Scope), "openid")
 }
 
 // userinfoAddress returns the userinfo endpoint an issuer's metadata names, or

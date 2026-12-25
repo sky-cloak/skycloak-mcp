@@ -169,12 +169,18 @@ func (c httpConfig) advertisedScopes() []string {
 // bare-origin document sees a resource that is not the URL it asked for, and a
 // strict client treats that mismatch as a reason to stop (RFC 9728 §3.3).
 func challengeHeader(cfg httpConfig, r *http.Request) string {
-	challenge := `Bearer realm="skycloak-mcp"`
-	if cfg.oauthEnabled() {
-		challenge += `, resource_metadata="` + publicBaseURL(cfg.publicURL, r) + resourceMetadataPath + metadataSuffixFor(r) + `"`
-		if scopes := cfg.advertisedScopes(); len(scopes) > 0 {
-			challenge += `, scope="` + strings.Join(scopes, " ") + `"`
-		}
+	if !cfg.oauthEnabled() {
+		return `Bearer realm="skycloak-mcp"`
+	}
+	return bearerChallenge(publicBaseURL(cfg.publicURL, r)+resourceMetadataPath+metadataSuffixFor(r), cfg.advertisedScopes())
+}
+
+// bearerChallenge names the metadata document of the address that was called and
+// the scopes to sign in with, if any.
+func bearerChallenge(metadata string, scopes []string) string {
+	challenge := `Bearer realm="skycloak-mcp", resource_metadata="` + metadata + `"`
+	if len(scopes) > 0 {
+		challenge += `, scope="` + strings.Join(scopes, " ") + `"`
 	}
 	return challenge
 }
@@ -423,6 +429,10 @@ const exchangeUnavailableMessage = "Skycloak couldn't start your session, try ag
 // said for a while whether the token is still live.
 const liveUnknownMessage = "Skycloak could not confirm that your sign-in is still active, try again in a minute"
 
+// needsOpenIDMessage is what a person is told when their sign-in lacks the scope
+// its issuer needs to confirm it.
+const needsOpenIDMessage = "Skycloak could not confirm that your sign-in is still active, because it does not include the openid scope: sign in again and allow it"
+
 // oauthStage names the step a request was refused at. They fail for
 // entirely different reasons and are answered with statuses that overlap, so
 // the stage travels with the error rather than being guessed from it later.
@@ -536,6 +546,20 @@ func liveUnknown(w http.ResponseWriter) (status int, body string) {
 	return http.StatusServiceUnavailable, liveUnknownMessage
 }
 
+// needsOpenID answers for a token its issuer will not confirm for want of the
+// openid scope. It is the 403 that RFC 6750 and the MCP step-up flow name, not a
+// 401: a client counts its tries at a step-up, so an issuer that refuses the
+// next token too cannot keep it signing in. scopes are those the address asks
+// for, to which openid is added where it is not one of them.
+func needsOpenID(w http.ResponseWriter, metadata string, scopes []string) (status int, body string) {
+	if !slices.Contains(scopes, "openid") {
+		scopes = append([]string{"openid"}, scopes...)
+	}
+	w.Header().Set("WWW-Authenticate", bearerChallenge(metadata, scopes)+
+		`, error="insufficient_scope", error_description="the openid scope is needed to confirm that the sign-in is still active"`)
+	return http.StatusForbidden, needsOpenIDMessage
+}
+
 // unverifiedIssuer reads the issuer a token names, without trusting it. It only
 // picks which verifier checks the token; that verifier then requires the issuer
 // and the signature. A token that cannot be read names no issuer.
@@ -586,6 +610,8 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 		status, body = http.StatusUnauthorized, "the access token was not accepted; sign in again"
 	case errors.Is(err, oauth.ErrLiveUnknown):
 		status, body = liveUnknown(w)
+	case errors.Is(err, oauth.ErrNeedsOpenID):
+		status, body = needsOpenID(w, publicBaseURL(cfg.publicURL, r)+resourceMetadataPath+metadataSuffixFor(r), cfg.advertisedScopes())
 	case errors.As(err, &ambiguous):
 		status, body = http.StatusBadRequest, ambiguous.Error()
 	case errors.Is(err, oauth.ErrBadRequest):
