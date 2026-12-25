@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -37,6 +38,23 @@ const (
 	// envBrokerMode, when true with a broker set, makes /mcp ask for the sides
 	// scope and serve each side of a broker token on its own. Unset is off.
 	envBrokerMode = "SKYCLOAK_BROKER_MODE"
+
+	// envTrustRealmIssuer, when true with a broker set, also accepts tokens of the
+	// login realm, which are served Managed Keycloak only. Unset is off.
+	envTrustRealmIssuer = "SKYCLOAK_TRUST_REALM_ISSUER"
+
+	// envAdvertiseRealmIssuer, when true with envTrustRealmIssuer, makes the metadata
+	// name the login realm instead of the broker. Unset names the broker.
+	envAdvertiseRealmIssuer = "SKYCLOAK_ADVERTISE_REALM_ISSUER"
+
+	// envTrustHubIssuer and envAdvertiseHubIssuer are the earlier names of the
+	// two settings above, still read when the current name is unset.
+	envTrustHubIssuer     = "SKYCLOAK_TRUST_HUB_ISSUER"
+	envAdvertiseHubIssuer = "SKYCLOAK_ADVERTISE_HUB_ISSUER"
+
+	// envLiveTokenCheck, when true, asks a token's issuer at most once a minute
+	// that the token is still live before a cached session is served. Unset is off.
+	envLiveTokenCheck = "SKYCLOAK_LIVE_TOKEN_CHECK"
 
 	// envConsoleURL is the address of the console itself, which the look preview
 	// links to. It is not an issuer: nothing is verified against it.
@@ -78,11 +96,7 @@ func platformAudiences(cfg httpConfig) []string {
 }
 
 func platformChallenge(cfg httpConfig, r *http.Request) string {
-	challenge := `Bearer realm="skycloak-mcp", resource_metadata="` + publicBaseURL(cfg.publicURL, r) + resourceMetadataPath + secondPath + `"`
-	if len(cfg.platformScopes) > 0 {
-		challenge += `, scope="` + strings.Join(cfg.platformScopes, " ") + `"`
-	}
-	return challenge
+	return bearerChallenge(publicBaseURL(cfg.publicURL, r)+resourceMetadataPath+secondPath, cfg.platformScopes)
 }
 
 // platformMetadataHandler names the broker tenant as the one authorization
@@ -106,17 +120,19 @@ func platformMetadataHandler(cfg httpConfig) http.Handler {
 var errKeyOnSignInPath = errors.New("this address takes a sign-in, not an API key: send keys to /mcp")
 
 // newPlatformSignInHandler serves the signed-in path: verify the token offline,
-// swap it at the exchange for a session key, and serve the tools with that key.
+// ask its issuer that it is still live when that check is on, swap it at the
+// exchange for a session key, and serve the tools with that key.
 func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 	endpoint := cfg.platformConfig("").Endpoint
 	verifier := oauth.NewVerifier(cfg.platformIssuer, nil)
+	live := newLiveChecker(cfg, verifier)
 	exchanger := platform.NewExchanger(endpoint, nil)
 	exchanger.SetLogger(cfg.logf)
-	signInTools := cfg.platformSurface(platform.WithSignIn())
+	projectTools := cfg.projectSurface()
 	// The renewal is added once, when the grant's server is built: the grant
 	// carries the subject and the workspace the request named.
-	servers := newSurfaceCache(func(grant) mcp.ServerOptions { return mcp.ServerOptions{} }, func(server *mcp.Server, g grant) {
-		signInTools(server, g)
+	servers := newSurfaceCache(projectServerOptions, func(server *mcp.Server, g grant) {
+		projectTools(server, g)
 		server.AddReceivingMiddleware(renewOnRefusal(exchanger, g.subject, g.requestedWorkspace))
 	})
 
@@ -132,6 +148,9 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 		g := signInGrant(cfg, resolved, readonly)
 		g.subject = resolved.subject
 		g.requestedWorkspace, _ = workspaceParam(r) // validated before the handler runs
+		if resolved.workspace.Reason == tools.ReasonPickedAtSignIn {
+			g.requestedWorkspace = resolved.workspace.ID
+		}
 		return servers.get(g)
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
 
@@ -161,6 +180,16 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageVerify, workspace: workspace, err: err})
 			return
 		}
+		if refused := stillLive(r.Context(), live, raw, workspace, claims.Subject, exchanger.Forget); refused != nil {
+			writePlatformSignInError(w, r, cfg, refused)
+			return
+		}
+		if _, err := pickedSides(claims, workspace, oauth.SidePlatform); err != nil {
+			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspace, err: err})
+			return
+		}
+		pick := claims.Workspaces[oauth.SidePlatform]
+		workspace = cmp.Or(pick, workspace)
 		session, err := exchanger.Session(r.Context(), raw, claims.Subject, workspace)
 		if err != nil {
 			writePlatformSignInError(w, r, cfg, &oauthFailure{stage: stageExchange, subject: claims.Subject, workspace: workspace, err: err})
@@ -170,7 +199,7 @@ func newPlatformSignInHandler(cfg httpConfig) http.Handler {
 			apiKey:    session.APIKey,
 			subject:   claims.Subject,
 			readOnly:  session.ReadOnly,
-			workspace: tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason},
+			workspace: pickedAs(tools.Workspace{ID: session.WorkspaceID, Name: session.WorkspaceName, Reason: session.PickReason}, pick),
 		}
 		handler.ServeHTTP(w, r.WithContext(withResolvedCredential(r.Context(), resolved)))
 	})
@@ -188,8 +217,14 @@ func writePlatformSignInError(w http.ResponseWriter, r *http.Request, cfg httpCo
 	status, body := http.StatusBadGateway, "could not obtain a session key; try again shortly"
 	var exchangeErr *platform.ExchangeError
 	switch {
+	case errors.Is(f, errNoPick), errors.Is(f, errOtherWorkspace):
+		status, body = http.StatusForbidden, f.Error()
 	case errors.Is(f, oauth.ErrInvalidToken):
 		status, body = http.StatusUnauthorized, "the access token was not accepted; sign in again"
+	case errors.Is(f, oauth.ErrLiveUnknown):
+		status, body = liveUnknown(w)
+	case errors.Is(f, oauth.ErrNeedsOpenID):
+		status, body = needsOpenID(w, r, publicBaseURL(cfg.publicURL, r)+resourceMetadataPath+secondPath, cfg.platformScopes)
 	case errors.As(f, &exchangeErr):
 		switch exchangeErr.Status {
 		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:

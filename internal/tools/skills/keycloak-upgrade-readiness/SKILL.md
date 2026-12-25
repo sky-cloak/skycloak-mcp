@@ -21,7 +21,8 @@ upgrade. Plan accordingly, and never treat this as "bump the version field".
 3. For each cluster that is behind, call skycloak_get_cluster_upgrade_path.
    The path is the authority on sequencing: follow its steps in order and do
    not invent shortcuts across majors, even when the API would accept the
-   target version directly. Keycloak ships roughly three majors a year and
+   target version directly. For a target several versions away,
+   skycloak_preview_cluster_upgrade_path lists every step and blocker. Keycloak ships roughly three majors a year and
    only the newest line receives fixes, so "furthest behind" is also "most
    exposed".
 4. Call skycloak_list_cluster_upgrades for recent history. A previously
@@ -60,10 +61,11 @@ For each environment, in order:
    and, if the user wants the upgrade inside a specific window, set it with
    skycloak_set_cluster_maintenance_window. Confirm the window with the user
    before relying on it.
-3. **Trigger one step.** Call skycloak_update_cluster with the next version
-   from the upgrade path, never the final target in one jump when the path
-   has intermediate steps. The upgrade is asynchronous: poll
-   skycloak_get_cluster until status returns to `available`.
+3. **Trigger one step.** When the path has a single step, call
+   skycloak_update_cluster with that version. The upgrade is asynchronous:
+   poll skycloak_get_cluster until status returns to `available`. When the
+   target is more than one version away, use the upgrade path tools below
+   instead of stepping by hand.
 4. **Verify before the next step.** Pull skycloak_get_logs for startup errors,
    then skycloak_query_events to confirm real logins are succeeding on the
    new version. If any realm carries a custom theme, have a human eyeball the
@@ -72,6 +74,36 @@ For each environment, in order:
 5. **Soak.** Let staging run for a period the user is comfortable with before
    touching production. A migration problem that takes two days to surface is
    only cheap in staging.
+
+### Multi-version upgrades: preview, start, follow
+
+When the target is more than one version away, let Skycloak run the steps in
+order as one upgrade path. Take the export (step 1) first, then:
+
+1. **Preview.** Call skycloak_preview_cluster_upgrade_path with the
+   cluster_id and target_version. It starts nothing. Read every step and every
+   blocker, and tell the user which steps are major changes or carry breaking
+   changes. A blocker says whether force would accept it; an incompatible
+   extension or an inactive version is never accepted, so fix those first
+   (Phase 2) and preview again.
+2. **Start.** After the user agrees to the exact steps, call
+   skycloak_start_cluster_upgrade_path with cluster_id, target_version and
+   timing: `now` runs each step once the previous one is confirmed complete,
+   `maintenance_window` runs one step per maintenance window. Do not set
+   force. If the API refuses, the answer lists each blocker; report them and
+   stop. Only if the user has read a blocker that force accepts and asks to
+   bypass it, call again with force=true and confirm=true, and say the path
+   was forced. Never set either on your own.
+3. **Follow.** Keep the path id from the start answer and call
+   skycloak_get_cluster_upgrade_path_status with the cluster_id and path_id
+   until the path is `completed`, `failed` or `cancelled`. Each step reports
+   pending, running, done, failed or skipped. As each step finishes, check the
+   logs and login events (step 4 above), and cancel the path if they look
+   wrong.
+4. **Cancel if needed.** skycloak_cancel_cluster_upgrade_path with
+   confirm=true skips steps that have not started; a step already running
+   finishes first. A cancelled path can leave the cluster on an intermediate
+   version, so read the status afterwards and treat the export as the way back.
 
 If an upgrade is queued but has not started and the plan changes, call
 skycloak_cancel_cluster_upgrade. Once a cluster has come up on the new
@@ -83,7 +115,8 @@ version, cancel is no longer the tool; restore from the export is.
   because "staging mostly worked".
 - Confirm with the user before every skycloak_update_cluster call: name the
   cluster, the current version, and the exact version you are about to move
-  it to.
+  it to. Do the same before skycloak_start_cluster_upgrade_path: name the
+  cluster, the current version, every step and the timing.
 - This workflow never deletes anything. If asked to also clean up old
   clusters or exports as part of an upgrade, treat that as a separate task
   with its own confirmation.

@@ -21,7 +21,7 @@ func registerClusterMtlsReadTools(s *mcp.Server, api API) {
 func registerClusterMtlsWriteTools(s *mcp.Server, api API) {
 	addTool(s, &mcp.Tool{
 		Name:        "skycloak_update_cluster_mtls",
-		Description: "Choose the domain one cluster serves mTLS on and return the updated settings. mtls_host is a verified custom domain of the cluster, or an empty string to use the default domain; the value is trimmed and lowercased. Create and verify the domain first with skycloak_create_domain and skycloak_verify_domain. The API refuses with 422 when mtls_host is not a verified custom domain of this cluster, changing nothing, and with 404 when the cluster does not exist or is not a TideCloak cluster on version 0.14.46 or later. If the cluster's status cannot be read right after the change, the choice is still saved and the result has no hostnames: read it again with skycloak_get_cluster_mtls. Certificates are not issued by this call.",
+		Description: "Choose the domain one cluster serves mTLS on and return the updated settings. mtls_host is a verified custom domain of the cluster, or an empty string to use the default domain; the value is trimmed and lowercased. Create and verify the domain first with skycloak_create_domain and skycloak_verify_domain. If the API refuses mtls_host, it returns 422 and nothing changes. It returns 404 when the cluster does not exist or is not a TideCloak cluster on version 0.14.46 or later. If the cluster's status cannot be read right after the change, the choice is still saved and the result has no hostnames: read it again with skycloak_get_cluster_mtls. Certificates are not issued by this call.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), IdempotentHint: true, Title: "Update cluster mTLS"},
 	}, updateClusterMtlsHandler(api))
 }
@@ -59,13 +59,14 @@ func updateClusterMtlsHandler(api API) mcp.ToolHandlerFor[UpdateClusterMtlsInput
 		if err != nil {
 			return mtlsToolError(err), skycloak.Mtls{}, nil
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Updated mTLS settings. " + mtlsText(m)}}}, *m, nil
+		text := "Updated mTLS settings. " + mtlsText(m)
+		if m.Host == "" {
+			text += " Read the status again with skycloak_get_cluster_mtls."
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, *m, nil
 	}
 }
 
-// mtlsToolError adds to toolError what the two refusals of the mTLS endpoints
-// mean, so the model can tell a domain that is not verified from a cluster
-// that cannot do mTLS.
 func mtlsToolError(err error) *mcp.CallToolResult {
 	res := toolError(err)
 	apiErr, ok := skycloak.AsAPIError(err)
@@ -77,7 +78,7 @@ func mtlsToolError(err error) *mcp.CallToolResult {
 	case 404:
 		hint = "Not found, the cluster does not exist or does not support mTLS (only TideCloak clusters on version 0.14.46 or later do). Check cluster_id with skycloak_list_clusters."
 	case 422:
-		hint = "Refused, mtls_host is not a verified custom domain of this cluster. Nothing was changed. Verify the domain with skycloak_verify_domain, or pass an empty string for the default domain."
+		hint = "The API refused mtls_host. Nothing was changed."
 	default:
 		return res
 	}
@@ -101,6 +102,10 @@ func mtlsText(m *skycloak.Mtls) string {
 		fmt.Fprintf(&b, " In use: %s.", m.Host)
 	}
 	for _, r := range m.Realms {
+		if len(r.Hostnames) == 0 {
+			fmt.Fprintf(&b, " Realm %s has no mTLS hostnames.", r.Name)
+			continue
+		}
 		fmt.Fprintf(&b, " Realm %s: %s.", r.Name, strings.Join(r.Hostnames, ", "))
 	}
 	if rec := m.CustomDomainRecord; rec != nil {

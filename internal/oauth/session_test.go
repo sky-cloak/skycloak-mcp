@@ -117,8 +117,8 @@ func TestSessionPassesTheRequestedWorkspace(t *testing.T) {
 	}
 }
 
-// The key lasts an hour; minting one per MCP request would rotate the caller's
-// key on every tool call.
+// The key lasts an hour; exchanging on every MCP request would create a key per
+// tool call.
 func TestSessionIsCachedPerSubjectAndWorkspace(t *testing.T) {
 	dash := newFakeDashboard(t)
 	ex := NewExchanger(dash.srv.URL, dash.srv.Client())
@@ -308,9 +308,8 @@ func assertNoSecret(t *testing.T, err error, secrets ...string) {
 }
 
 // Naming your only workspace explicitly is the same session as not naming it.
-// The dashboard rotates one key per (user, workspace) in place, so treating the
-// two spellings as separate sessions would have each mint invalidate the
-// other's key, and both would keep serving a dead one.
+// Treating the two spellings as separate sessions would exchange twice and hold
+// two keys for one session.
 func TestNamingTheResolvedWorkspaceHitsTheSameSession(t *testing.T) {
 	dash := newFakeDashboard(t)
 	dash.keyFor = func(n int) map[string]any {
@@ -340,9 +339,8 @@ func TestNamingTheResolvedWorkspaceHitsTheSameSession(t *testing.T) {
 	}
 }
 
-// An MCP client opens with several requests at once. The dashboard keeps one
-// live key per (user, workspace) and rotates it in place, so two concurrent
-// mints would leave one of the two requests holding a replaced key.
+// An MCP client opens with several requests at once, which must create one key
+// and not one each.
 func TestConcurrentFirstRequestsMintOneKey(t *testing.T) {
 	dash := newFakeDashboard(t)
 	dash.keyFor = func(n int) map[string]any {

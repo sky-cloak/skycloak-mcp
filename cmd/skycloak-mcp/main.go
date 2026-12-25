@@ -39,6 +39,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/term"
 
+	"github.com/sky-cloak/skycloak-mcp/internal/apiclient"
 	"github.com/sky-cloak/skycloak-mcp/internal/auth"
 	"github.com/sky-cloak/skycloak-mcp/internal/platform"
 	"github.com/sky-cloak/skycloak-mcp/internal/skycloak"
@@ -125,7 +126,7 @@ func runServer(ctx context.Context, args []string) {
 	}
 
 	endpoint := getenv("SKYCLOAK_ENDPOINT", "https://api.skycloak.io")
-	apiVersion := getenv("SKYCLOAK_API_VERSION", "2026-06-01.beta")
+	apiVersion := defaultAPIVersion()
 	userAgent := "skycloak-mcp/" + version
 
 	switch *transport {
@@ -178,24 +179,38 @@ func runServer(ctx context.Context, args []string) {
 		if err != nil {
 			log.Fatalf("http config: %v", err)
 		}
+		liveTokenCheck, err := boolFromEnv(os.Getenv, envLiveTokenCheck)
+		if err != nil {
+			log.Fatalf("http config: %v", err)
+		}
+		trustRealm, err := renamedBoolFromEnv(os.Getenv, envTrustRealmIssuer, envTrustHubIssuer)
+		if err != nil {
+			log.Fatalf("http config: %v", err)
+		}
+		advertiseRealm, err := renamedBoolFromEnv(os.Getenv, envAdvertiseRealmIssuer, envAdvertiseHubIssuer)
+		if err != nil {
+			log.Fatalf("http config: %v", err)
+		}
 		cfg := httpConfig{
-			endpoint:         endpoint,
-			apiVersion:       apiVersion,
-			userAgent:        userAgent,
-			allowWrites:      *allowWrites,
-			platformEndpoint: getenv(platform.EnvEndpoint, platform.DefaultEndpoint),
-			issuer:           authCfg.Issuer,
-			dashboardURL:     authCfg.DashboardURL,
-			publicURL:        os.Getenv("SKYCLOAK_PUBLIC_URL"),
-			brokerURL:        os.Getenv("SKYCLOAK_BROKER_URL"),
-			brokerMode:       brokerMode,
-			consoleIssuer:    strings.TrimSpace(os.Getenv(envConsoleIssuer)),
-			consoleURL:       consoleAddr,
-			platformIssuer:   strings.TrimSpace(os.Getenv(envPlatformIssuer)),
-			platformAudience: strings.TrimSpace(os.Getenv(envPlatformAudience)),
-			platformScopes:   strings.Fields(os.Getenv(envPlatformScopes)),
-
-			openAIChallenge: os.Getenv("OPENAI_APPS_CHALLENGE_TOKEN"),
+			endpoint:             endpoint,
+			apiVersion:           apiVersion,
+			userAgent:            userAgent,
+			allowWrites:          *allowWrites,
+			platformEndpoint:     getenv(platform.EnvEndpoint, platform.DefaultEndpoint),
+			issuer:               authCfg.Issuer,
+			dashboardURL:         authCfg.DashboardURL,
+			publicURL:            os.Getenv("SKYCLOAK_PUBLIC_URL"),
+			brokerURL:            os.Getenv("SKYCLOAK_BROKER_URL"),
+			brokerMode:           brokerMode,
+			trustRealmIssuer:     trustRealm,
+			liveTokenCheck:       liveTokenCheck,
+			advertiseRealmIssuer: advertiseRealm,
+			consoleIssuer:        strings.TrimSpace(os.Getenv(envConsoleIssuer)),
+			consoleURL:           consoleAddr,
+			platformIssuer:       strings.TrimSpace(os.Getenv(envPlatformIssuer)),
+			platformAudience:     strings.TrimSpace(os.Getenv(envPlatformAudience)),
+			platformScopes:       strings.Fields(os.Getenv(envPlatformScopes)),
+			openAIChallenge:      os.Getenv("OPENAI_APPS_CHALLENGE_TOKEN"),
 		}
 		if err := cfg.validate(); err != nil {
 			log.Fatalf("http config: %v", err)
@@ -223,7 +238,7 @@ func runServer(ctx context.Context, args []string) {
 // connect instructions and behind skycloak_get_workspace.
 func newMCPServer(api tools.API, allowWrites bool, scopes tools.Scopes, ws tools.Workspace) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "skycloak-mcp", Version: version}, managedServerOptions(ws))
-	registerManagedTools(server, api, allowWrites, scopes, ws)
+	registerManagedTools(server, api, allowWrites, scopes, ws, tools.PlatformWorkspace{})
 	return server
 }
 
@@ -238,9 +253,9 @@ func managedServerOptions(ws tools.Workspace) *mcp.ServerOptions {
 }
 
 // registerManagedTools registers what a Managed Keycloak credential may use.
-func registerManagedTools(server *mcp.Server, api tools.API, allowWrites bool, scopes tools.Scopes, ws tools.Workspace) {
+func registerManagedTools(server *mcp.Server, api tools.API, allowWrites bool, scopes tools.Scopes, ws tools.Workspace, project tools.PlatformWorkspace) {
 	tools.Register(server, api, allowWrites, scopes)
-	tools.RegisterWorkspace(server, ws)
+	tools.RegisterWorkspaces(server, ws, project)
 }
 
 // httpConfig holds what the HTTP transport needs to build a per-caller client.
@@ -276,6 +291,13 @@ type httpConfig struct {
 	// brokerMode, with brokerURL set, makes /mcp ask for the sides scope and serve
 	// each side of a broker token on its own. Off keeps the sign-in as it is.
 	brokerMode bool
+	// trustRealmIssuer, with brokerURL set, also accepts tokens of the login
+	// realm (issuer), served Managed Keycloak only. Tokens of any other issuer
+	// are still refused with 401.
+	trustRealmIssuer bool
+	// advertiseRealmIssuer, with trustRealmIssuer, makes the metadata name the login
+	// realm instead of the broker, while tokens of both are accepted.
+	advertiseRealmIssuer bool
 	// consoleIssuer, when set, replaces both of the above: it is the one
 	// authorization server the metadata names, and tokens must be signed by its
 	// key set and issued for this server's address. Tokens from any other
@@ -291,6 +313,12 @@ type httpConfig struct {
 	// resolveBudget overrides the budget for token verification and the exchange
 	// together; zero keeps the default. Tests use it.
 	resolveBudget time.Duration
+	// liveTokenCheck asks a token's issuer, at most once a minute, that the
+	// token is still live before a cached session is served. Off trusts a token
+	// until it expires.
+	liveTokenCheck bool
+	// clock drives the live token check; nil is the real one. Tests set it.
+	clock func() time.Time
 	// publicURL is the externally reachable base URL of this server, used as the
 	// `resource` identifier in RFC 9728 metadata. Empty means derive it from each
 	// request, which is what a single-host deployment behind a proxy wants.
@@ -354,6 +382,14 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 			}
 			g.subject = resolved.subject
 			g.requestedWorkspace, _ = workspaceParam(r) // validated before the handler runs
+			switch {
+			case resolved.projectKey != "":
+				// The workspace the session was told it acts on: the one named may be
+				// the other side's, and the default can change.
+				g.requestedWorkspace = resolved.platformWorkspace.Current.ID
+			case resolved.workspace.Reason == tools.ReasonPickedAtSignIn:
+				g.requestedWorkspace = resolved.workspace.ID
+			}
 		}
 		return servers.get(g)
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
@@ -541,17 +577,28 @@ func (c httpConfig) platformSurface(opts ...platform.Option) surface {
 	}
 }
 
+// projectSurface is what a signed-in session holding only the project product
+// gets: its tools, and the workspace they act on.
+func (c httpConfig) projectSurface() surface {
+	signInTools := c.platformSurface(platform.WithSignIn())
+	return func(server *mcp.Server, g grant) {
+		signInTools(server, g)
+		tools.RegisterWorkspaces(server, tools.Workspace{}, tools.PlatformWorkspace{Current: g.workspace, ManagedUnreachable: g.platformWorkspace.ManagedUnreachable})
+	}
+}
+
 // keySurface registers the tools for a credential sent to /mcp. The key's own
 // prefix picks the surface, so a Platform caller never reaches the Managed
 // Keycloak client or the other way round.
 func (c httpConfig) keySurface() surface {
 	platformTools := c.platformSurface()
 	signInTools := c.platformSurface(platform.WithSignIn())
+	projectTools := c.projectSurface()
 	return func(server *mcp.Server, g grant) {
 		if g.projectKey != "" {
 			// Both sides of a broker sign-in on one server. Each side's tools are
 			// built on that side's own key, so a call can only reach its own side.
-			registerManagedTools(server, skycloak.New(c.endpoint, g.apiKey, c.apiVersion, skycloak.WithUserAgent(c.userAgent)), g.allowWrites, g.scopes, g.workspace)
+			registerManagedTools(server, skycloak.New(c.endpoint, g.apiKey, c.apiVersion, skycloak.WithUserAgent(c.userAgent)), g.allowWrites, g.scopes, g.workspace, g.platformWorkspace)
 			projectGrant := g
 			projectGrant.apiKey = g.projectKey
 			projectGrant.allowWrites = g.allowWrites && !g.projectReadOnly
@@ -561,7 +608,7 @@ func (c httpConfig) keySurface() surface {
 		if g.project {
 			// The project side of a broker sign-in: the same tools as the signed-in
 			// path, and never the Managed Keycloak client.
-			signInTools(server, g)
+			projectTools(server, g)
 			return
 		}
 		if strings.HasPrefix(g.apiKey, platform.KeyPrefix) {
@@ -569,17 +616,34 @@ func (c httpConfig) keySurface() surface {
 			return
 		}
 		api := skycloak.New(c.endpoint, g.apiKey, c.apiVersion, skycloak.WithUserAgent(c.userAgent))
-		registerManagedTools(server, api, g.allowWrites, g.scopes, g.workspace)
+		registerManagedTools(server, api, g.allowWrites, g.scopes, g.workspace, g.platformWorkspace)
+		tools.RegisterPlatformWorkspaces(server, g.platformWorkspace)
 	}
 }
 
 // keyServerOptions are what a grant's server starts with: a Platform key
 // gets none of the Managed Keycloak instructions or skills.
 func keyServerOptions(g grant) mcp.ServerOptions {
-	if g.project || strings.HasPrefix(g.apiKey, platform.KeyPrefix) {
+	if g.project {
+		return projectServerOptions(g)
+	}
+	if strings.HasPrefix(g.apiKey, platform.KeyPrefix) {
 		return mcp.ServerOptions{}
 	}
-	return *managedServerOptions(g.workspace)
+	opts := *managedServerOptions(g.workspace)
+	opts.Instructions = g.platformWorkspace.Beside(g.workspace)
+	return opts
+}
+
+// projectServerOptions are what a signed-in project grant starts with: its
+// workspace is named only when it was picked at sign-in, and a Managed Keycloak
+// side that did not answer is said.
+func projectServerOptions(g grant) mcp.ServerOptions {
+	p := tools.PlatformWorkspace{ManagedUnreachable: g.platformWorkspace.ManagedUnreachable}
+	if g.workspace.Reason == tools.ReasonPickedAtSignIn {
+		p.Current = g.workspace
+	}
+	return mcp.ServerOptions{Instructions: p.Instructions()}
 }
 
 // credentialFromRequest extracts the caller's Skycloak API key.
@@ -660,13 +724,28 @@ func platformFromEnv(getenv func(string) string, userAgent string) (tools.Platfo
 // brokerModeFromEnv reads the broker mode setting. Unset is off; a value that
 // is not a boolean is an error, so a typo cannot quietly leave the mode off.
 func brokerModeFromEnv(get func(string) string) (bool, error) {
-	v := strings.TrimSpace(get(envBrokerMode))
+	return boolFromEnv(get, envBrokerMode)
+}
+
+// renamedBoolFromEnv is boolFromEnv for a setting that has an earlier name,
+// which is read only when the current one is unset.
+func renamedBoolFromEnv(get func(string) string, name, earlier string) (bool, error) {
+	if strings.TrimSpace(get(name)) == "" && strings.TrimSpace(get(earlier)) != "" {
+		name = earlier
+	}
+	return boolFromEnv(get, name)
+}
+
+// boolFromEnv reads an on or off setting. Unset is off; a value that is not a
+// boolean is an error.
+func boolFromEnv(get func(string) string, name string) (bool, error) {
+	v := strings.TrimSpace(get(name))
 	if v == "" {
 		return false, nil
 	}
 	on, err := strconv.ParseBool(v)
 	if err != nil {
-		return false, fmt.Errorf("%s=%q is not true or false", envBrokerMode, v)
+		return false, fmt.Errorf("%s=%q is not true or false", name, v)
 	}
 	return on, nil
 }
@@ -676,4 +755,13 @@ func getenv(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// envAPIVersion overrides the API version the server asks for.
+const envAPIVersion = "SKYCLOAK_API_VERSION"
+
+// defaultAPIVersion is the version both transports send: the environment
+// override when set, otherwise the version the committed spec declares.
+func defaultAPIVersion() string {
+	return getenv(envAPIVersion, apiclient.DefaultAPIVersion)
 }

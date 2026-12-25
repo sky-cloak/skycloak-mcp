@@ -43,12 +43,15 @@ type grant struct {
 	projectKey string
 	// projectReadOnly is true when the project side's role only reads.
 	projectReadOnly bool
+	// platformWorkspace is what a two-sided session is told about the project
+	// side's workspace.
+	platformWorkspace tools.PlatformWorkspace
 }
 
 func grantOf(c resolvedCredential, allowWrites bool) grant {
 	return grant{
 		apiKey: c.apiKey, allowWrites: allowWrites, scopes: c.scopes, workspace: c.workspace, project: c.project,
-		projectKey: c.projectKey, projectReadOnly: c.projectReadOnly,
+		projectKey: c.projectKey, projectReadOnly: c.projectReadOnly, platformWorkspace: c.platformWorkspace,
 	}
 }
 
@@ -56,8 +59,9 @@ func grantOf(c resolvedCredential, allowWrites bool) grant {
 func (g grant) fingerprint() string {
 	who := sha256.Sum256([]byte(g.subject + "\x00" + g.requestedWorkspace))
 	projectKey := sha256.Sum256([]byte(g.projectKey))
+	platformWorkspace := sha256.Sum256([]byte(g.platformWorkspace.Instructions() + "\x00" + g.platformWorkspace.Current.Reason))
 	return grantDigest(g.apiKey, g.allowWrites, g.scopes, g.workspace) + "|" + strconv.FormatBool(g.project) +
-		"|" + hex.EncodeToString(projectKey[:8]) + "|" + strconv.FormatBool(g.projectReadOnly) + "|" + hex.EncodeToString(who[:8])
+		"|" + hex.EncodeToString(projectKey[:8]) + "|" + strconv.FormatBool(g.projectReadOnly) + "|" + hex.EncodeToString(who[:8]) + "|" + hex.EncodeToString(platformWorkspace[:8])
 }
 
 // surface registers the tools a grant is allowed on a server. One that cannot

@@ -28,10 +28,20 @@ type Look struct {
 	Font            string     `json:"font,omitempty" jsonschema:"the typeface: system, inter, lato, merriweather, montserrat or roboto"`
 	Layout          string     `json:"layout,omitempty" jsonschema:"the page's shape: card, split or full"`
 	Corners         string     `json:"corners,omitempty" jsonschema:"the corner style: rounded, square or pill"`
+	LogoPosition    string     `json:"logo_position,omitempty" jsonschema:"inside (default) or outside the card, above it"`
 	ProductName     string     `json:"product_name,omitempty" jsonschema:"the product name shown on the page and in the emails"`
 	Links           []LookLink `json:"links" jsonschema:"the links at the foot of the page and the emails"`
 	LogoURL         string     `json:"logo_url,omitempty" jsonschema:"where the live logo is served; the draft cannot change it"`
-	UpdatedAt       string     `json:"updated_at,omitempty" jsonschema:"when the look last changed"`
+	LogoDarkURL     string     `json:"logo_dark_url,omitempty" jsonschema:"where the live logo for dark mode is served; empty when not set"`
+
+	// DarkPageLogoContrast is nil when there is no logo or its colors cannot be worked out.
+	DarkPageLogoContrast *LookContrast `json:"dark_page_logo_contrast,omitempty" jsonschema:"how well the logo the dark sign-in page shows (the dark logo when set, otherwise the logo) reads on the dark page color; left out when there is no logo or its colors cannot be worked out"`
+
+	LogoIconURL     string `json:"logo_icon_url,omitempty" jsonschema:"where the live logo icon for light mode is served; empty when not set"`
+	LogoIconDarkURL string `json:"logo_icon_dark_url,omitempty" jsonschema:"where the live logo icon for dark mode is served; empty when not set"`
+	FaviconURL      string `json:"favicon_url,omitempty" jsonschema:"where the live favicon for light mode is served; empty when not set"`
+	FaviconDarkURL  string `json:"favicon_dark_url,omitempty" jsonschema:"where the live favicon for dark mode is served; empty when not set"`
+	UpdatedAt       string `json:"updated_at,omitempty" jsonschema:"when the look last changed"`
 }
 
 // LookColors are the colors one mode of a draft gives the sign-in page.
@@ -84,17 +94,19 @@ type LookChanges struct {
 
 // LookPreset is a named look a draft can start from.
 type LookPreset struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	PrimaryColor    string `json:"primary_color"`
-	AccentColor     string `json:"accent_color"`
-	BackgroundColor string `json:"background_color"`
-	TextColor       string `json:"text_color"`
-	Font            string `json:"font"`
+	ID              string     `json:"id"`
+	Name            string     `json:"name"`
+	PrimaryColor    string     `json:"primary_color"`
+	AccentColor     string     `json:"accent_color"`
+	BackgroundColor string     `json:"background_color"`
+	TextColor       string     `json:"text_color"`
+	Font            string     `json:"font"`
+	Light           LookColors `json:"light" jsonschema:"the colors a sign-in page shows in light mode with the preset applied"`
+	Dark            LookColors `json:"dark" jsonschema:"the colors a sign-in page shows in dark mode with the preset applied"`
 }
 
 // LookFields are the fields a draft can differ in, as revert takes them.
-var LookFields = []string{"primaryColor", "accentColor", "backgroundColor", "textColor", "font", "layout", "corners", "productName", "links"}
+var LookFields = []string{"primaryColor", "accentColor", "backgroundColor", "textColor", "font", "layout", "corners", "logoPosition", "productName", "links"}
 
 // LookPresetIDs are the presets a draft can start from.
 var LookPresetIDs = []string{"classic", "ink", "paper", "lagoon", "bloom"}
@@ -111,12 +123,22 @@ func lookFromAPI(b *platformclient.Branding) Look {
 		Font:            string(b.Font),
 		Layout:          string(b.Layout),
 		Corners:         string(b.Corners),
+		LogoPosition:    deref((*string)(b.LogoPosition)),
 		ProductName:     deref(b.ProductName),
 		LogoURL:         deref(b.LogoUrl),
+		LogoDarkURL:     nullableString(b.LogoDarkUrl),
+		LogoIconURL:     nullableString(b.LogoIconUrl),
+		LogoIconDarkURL: nullableString(b.LogoIconDarkUrl),
+		FaviconURL:      nullableString(b.FaviconUrl),
+		FaviconDarkURL:  nullableString(b.FaviconDarkUrl),
 		Links:           []LookLink{},
 	}
 	for _, l := range b.Links {
 		out.Links = append(out.Links, LookLink{Label: l.Label, URL: l.Url})
+	}
+	if c, err := b.DarkPageLogoContrast.Get(); err == nil {
+		lc := contrastFromAPI(c)
+		out.DarkPageLogoContrast = &lc
 	}
 	if b.UpdatedAt != nil {
 		out.UpdatedAt = b.UpdatedAt.UTC().Format(time.RFC3339)
@@ -149,6 +171,7 @@ func lookToAPI(l Look) platformclient.Branding {
 		Font:            platformclient.Font(l.Font),
 		Layout:          platformclient.BrandingLayout(l.Layout),
 		Corners:         platformclient.BrandingCorners(l.Corners),
+		LogoPosition:    (*platformclient.BrandingLogoPosition)(optional(l.LogoPosition)),
 		ProductName:     optional(l.ProductName),
 		Links:           linksToAPI(l.Links),
 	}
@@ -164,6 +187,7 @@ func lookToDraftInput(l Look) platformclient.BrandingDraftInput {
 		BackgroundColor: optional(l.BackgroundColor),
 		TextColor:       optional(l.TextColor),
 		Font:            platformclient.Font(l.Font),
+		LogoPosition:    (*platformclient.BrandingLogoPosition)(optional(l.LogoPosition)),
 		ProductName:     optional(l.ProductName),
 		Links:           linksToAPI(l.Links),
 	}
@@ -182,6 +206,13 @@ func colorsFromAPI(c platformclient.BrandingPaletteColors) LookColors {
 	return LookColors{Page: c.Page, Card: c.Card, Text: c.Text, Link: c.Link, Focus: c.Focus, Button: c.Button, Hover: c.Hover}
 }
 
+func contrastFromAPI(c platformclient.BrandingContrast) LookContrast {
+	return LookContrast{
+		Mode: string(c.Mode), Foreground: c.Foreground, Background: c.Background,
+		Ratio: c.Ratio, Minimum: c.Minimum, Passes: c.Passes,
+	}
+}
+
 func draftFromAPI(d *platformclient.BrandingDraft) LookDraft {
 	out := LookDraft{
 		Look:        lookFromAPI(&d.Branding),
@@ -190,10 +221,7 @@ func draftFromAPI(d *platformclient.BrandingDraft) LookDraft {
 		Contrast:    []LookContrast{},
 	}
 	for _, c := range d.Contrast {
-		out.Contrast = append(out.Contrast, LookContrast{
-			Mode: string(c.Mode), Foreground: c.Foreground, Background: c.Background,
-			Ratio: c.Ratio, Minimum: c.Minimum, Passes: c.Passes,
-		})
+		out.Contrast = append(out.Contrast, contrastFromAPI(c))
 	}
 	return out
 }
@@ -333,6 +361,7 @@ func (c *Client) ListLookPresets(ctx context.Context, projectID string) ([]LookP
 		out = append(out, LookPreset{
 			ID: string(p.Id), Name: p.Name, PrimaryColor: p.PrimaryColor, AccentColor: p.AccentColor,
 			BackgroundColor: p.BackgroundColor, TextColor: p.TextColor, Font: string(p.Font),
+			Light: colorsFromAPI(p.Light), Dark: colorsFromAPI(p.Dark),
 		})
 	}
 	return out, nil
@@ -374,6 +403,31 @@ func (c *Client) PreviewLook(ctx context.Context, projectID string, look Look, t
 		return "", c.statusError(resp.HTTPResponse, resp.Body)
 	}
 	return string(resp.Body), nil
+}
+
+// LookPreviewLink is a link that shows a draft look on one screen in a browser.
+type LookPreviewLink struct {
+	URL       string `json:"url"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+// CreateLookPreviewLink makes a link that shows look on one screen, which is one
+// of LookPreviewTargets, and saves nothing. The link needs no sign-in and stops
+// working when ExpiresAt passes.
+func (c *Client) CreateLookPreviewLink(ctx context.Context, projectID string, look Look, screen string) (LookPreviewLink, error) {
+	ws, pid, err := c.project(ctx, projectID)
+	if err != nil {
+		return LookPreviewLink{}, err
+	}
+	body := platformclient.BrandingPreviewLinkRequest{Branding: lookToAPI(look), Screen: platformclient.PreviewLinkScreen(screen)}
+	resp, err := c.gen.ProjectBrandingCreatePreviewLinkWithResponse(ctx, ws, pid, body)
+	if err != nil {
+		return LookPreviewLink{}, err
+	}
+	if resp.JSON200 == nil {
+		return LookPreviewLink{}, c.statusError(resp.HTTPResponse, resp.Body)
+	}
+	return LookPreviewLink{URL: resp.JSON200.Url, ExpiresAt: resp.JSON200.ExpiresAt.UTC().Format(time.RFC3339)}, nil
 }
 
 // PublishLook makes the draft the live look and keeps the one it replaces for a restore.
@@ -429,6 +483,9 @@ func (c *Client) RemoveLogo(ctx context.Context, projectID string) (Look, error)
 func (l Look) String() string {
 	s := fmt.Sprintf("brand color %s, accent %s, background %s, text %s, font %s, layout %s, corners %s",
 		l.PrimaryColor, l.AccentColor, l.BackgroundColor, l.TextColor, l.Font, l.Layout, l.Corners)
+	if l.LogoPosition != "" {
+		s += ", logo position " + l.LogoPosition
+	}
 	if l.ProductName != "" {
 		s += ", product name " + l.ProductName
 	}
@@ -437,6 +494,24 @@ func (l Look) String() string {
 	}
 	if l.LogoURL != "" {
 		s += ", logo " + l.LogoURL
+	}
+	if l.LogoDarkURL != "" {
+		s += ", dark logo " + l.LogoDarkURL
+	}
+	if c := l.DarkPageLogoContrast; c != nil {
+		shown, result := "logo", "fails"
+		if l.LogoDarkURL != "" {
+			shown = "dark logo"
+		}
+		if c.Passes {
+			result = "passes"
+		}
+		s += fmt.Sprintf(", %s contrast on the dark page %.2f (needs %.1f, %s)", shown, c.Ratio, c.Minimum, result)
+	}
+	for _, img := range []struct{ name, url string }{{"logo icon", l.LogoIconURL}, {"dark logo icon", l.LogoIconDarkURL}, {"favicon", l.FaviconURL}, {"dark favicon", l.FaviconDarkURL}} {
+		if img.url != "" {
+			s += ", " + img.name + " " + img.url
+		}
 	}
 	return s
 }

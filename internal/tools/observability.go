@@ -15,6 +15,9 @@ const defaultLogLimit = 50
 // maxEventLimit mirrors PageLimit's maximum in openapi.yaml.
 const maxEventLimit = 100
 
+// maxSecurityLogLimit mirrors LogPageLimit's maximum in openapi.yaml.
+const maxSecurityLogLimit = 1000
+
 func registerObservabilityReadTools(s *mcp.Server, api API) {
 	addTool(s, &mcp.Tool{
 		Name: "skycloak_get_logs",
@@ -25,7 +28,9 @@ func registerObservabilityReadTools(s *mcp.Server, api API) {
 
 	addTool(s, &mcp.Tool{
 		Name: "skycloak_get_security_logs",
-		Description: "Read one cluster's recent WAF and edge-security log entries: the action taken, attack type, source IP, HTTP method and message for requests the edge inspected or blocked (limit defaults to 50). " +
+		Description: "Read one cluster's recent WAF and edge-security log entries: the action taken, attack type, source IP, HTTP method and message for requests the edge inspected or blocked (limit defaults to 50, max 1000). Without start_time the API covers only the last hour. Use start_time and end_time (RFC 3339) to go back up to 90 days. Each entry lists matched_rules with each rule_id and matched_variable when recorded. " +
+			"The result says has_more and next_offset: to read a full range, page with offset until has_more is false. " +
+			"Entries also carry the request context when recorded: client_id, user_agent, referer (no query), origin, forwarded_for, a has_* flag for each of four session cookies (values are never stored), keycloak_status (absent when the edge blocked the request), and asn with asn_org. " +
 			"Not Keycloak's own server logs; use skycloak_get_logs. Not login or admin events; use skycloak_query_events. For the rules producing these entries, see skycloak_get_cluster_security.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: true, Title: "Get security logs"},
 	}, getSecurityLogsHandler(api))
@@ -79,13 +84,20 @@ func getLogsHandler(api API) mcp.ToolHandlerFor[GetLogsInput, LogsOutput] {
 type GetSecurityLogsInput struct {
 	ClusterID string `json:"cluster_id" jsonschema:"the cluster ID"`
 	Search    string `json:"search,omitempty" jsonschema:"free-text search"`
-	Limit     int    `json:"limit,omitempty" jsonschema:"max entries to return (default 50)"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"max entries to return (default 50, max 1000)"`
+	Offset    int    `json:"offset,omitempty" jsonschema:"number of entries to skip, for paging; use next_offset from the previous result"`
+	StartTime string `json:"start_time,omitempty" jsonschema:"inclusive start time, RFC3339. Without it the API only covers the last hour"`
+	EndTime   string `json:"end_time,omitempty" jsonschema:"inclusive end time, RFC3339"`
 }
 
 // SecurityLogsOutput is the structured result.
 type SecurityLogsOutput struct {
 	Logs  []skycloak.SecurityLogEntry `json:"logs"`
 	Count int                         `json:"count"`
+	// HasMore is true when entries remain past this page; NextOffset is the
+	// offset that reads them and is set only then.
+	HasMore    bool `json:"has_more"`
+	NextOffset int  `json:"next_offset,omitempty"`
 }
 
 func getSecurityLogsHandler(api API) mcp.ToolHandlerFor[GetSecurityLogsInput, SecurityLogsOutput] {
@@ -97,18 +109,51 @@ func getSecurityLogsHandler(api API) mcp.ToolHandlerFor[GetSecurityLogsInput, Se
 		if limit <= 0 {
 			limit = defaultLogLimit
 		}
-		logs, err := api.GetSecurityLogs(ctx, in.ClusterID, skycloak.SecurityLogQuery{Limit: limit, Search: in.Search})
+		if limit > maxSecurityLogLimit {
+			return errResult(fmt.Sprintf("limit is capped at %d; page with offset for more", maxSecurityLogLimit)), SecurityLogsOutput{}, nil
+		}
+		// One extra entry is requested so the result can say whether more remain.
+		fetch := min(limit+1, maxSecurityLogLimit)
+		logs, err := api.GetSecurityLogs(ctx, in.ClusterID, skycloak.SecurityLogQuery{
+			Limit: fetch, Offset: in.Offset, Search: in.Search, StartTime: in.StartTime, EndTime: in.EndTime,
+		})
 		if err != nil {
 			return toolError(err), SecurityLogsOutput{}, nil
 		}
+		// A full page at the API maximum cannot be told apart from a last page
+		// that is exactly full, so it counts as more.
+		hasMore := len(logs) > limit || (limit == maxSecurityLogLimit && len(logs) == limit)
+		if len(logs) > limit {
+			logs = logs[:limit]
+		}
 		var b strings.Builder
-		for _, l := range logs {
-			fmt.Fprintf(&b, "%s %s %s %s %s — %s\n", l.Timestamp, l.Action, l.Type, l.SourceIP, l.Method, l.Message)
+		for i, l := range logs {
+			if l.MatchedRules == nil {
+				logs[i].MatchedRules = []skycloak.MatchedSecurityRule{}
+			}
+			fmt.Fprintf(&b, "%s %s %s %s %s - %s", l.Timestamp, l.Action, l.Type, l.SourceIP, l.Method, l.Message)
+			for j, rule := range l.MatchedRules {
+				if j == 0 {
+					b.WriteString(" rules: ")
+				} else {
+					b.WriteString(", ")
+				}
+				b.WriteString(rule.RuleID)
+				if rule.MatchedVariable != "" {
+					fmt.Fprintf(&b, " (%s)", rule.MatchedVariable)
+				}
+			}
+			b.WriteByte('\n')
 		}
 		if len(logs) == 0 {
 			b.WriteString("No security log entries matched.")
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: b.String()}}}, SecurityLogsOutput{Logs: logs, Count: len(logs)}, nil
+		out := SecurityLogsOutput{Logs: logs, Count: len(logs), HasMore: hasMore}
+		if hasMore {
+			out.NextOffset = in.Offset + len(logs)
+			fmt.Fprintf(&b, "More entries remain: call again with offset=%d.", out.NextOffset)
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: b.String()}}}, out, nil
 	}
 }
 

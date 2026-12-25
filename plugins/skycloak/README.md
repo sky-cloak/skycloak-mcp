@@ -1,8 +1,6 @@
 # Skycloak
 
-Skycloak is an identity-as-a-service provider. Its main managed option today is managed Keycloak: you get
-production Keycloak clusters, realms, applications and enterprise single sign-on without running the
-infrastructure yourself.
+Manage Skycloak from any MCP client: Keycloak clusters, realms, apps, SSO, users, domains, audit events.
 
 This plugin connects your agent to the hosted Skycloak MCP server at `https://mcp.skycloak.io`, so you can run
 your Skycloak workspace from a conversation. The same folder is the plugin bundle for Antigravity
@@ -70,7 +68,8 @@ signs in, but has no workspace to act on.
 
 The server URL accepts two optional query parameters. Append `?readonly=true` to force a read-only tool surface,
 and `?workspace=<workspace-id>` to pin the session to one workspace when your account can reach several. The
-default URL in this plugin uses neither.
+default URL in this plugin uses neither. If you picked a workspace when signing in, `?workspace=` cannot switch
+away from it: sign in again to switch.
 
 ## What data it sends
 
