@@ -16,8 +16,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 - `skycloak_set_look_image` and `skycloak_remove_look_image`, given `logo_dark` without `confirm=true`, no longer say that emails would change: the dark logo shows on the hosted sign-in pages only, and emails keep the logo.
-- In broker mode, `/mcp` now returns `403` before either exchange when a token names both sides. Request exactly one side to use its tools. Broker mode remains off by default.
 - The plugin bundle names its icon only in the Claude manifest, as the Claude plugin directory requires. The Antigravity manifest no longer sets a logo.
+
+### Fixed
+- In broker mode, `/mcp` serves a sign-in that names both sides again, with the tools of both. 0.40.0 refused it with `403`.
 
 ## [0.40.0] - 2026-12-23
 

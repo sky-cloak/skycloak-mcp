@@ -19,7 +19,7 @@ func TestReasonsReadTheSameForBothProducts(t *testing.T) {
 
 func TestProjectWorkspaceSchemaListsItsOwnReasons(t *testing.T) {
 	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
-	RegisterProjectWorkspace(s, Workspace{ID: "ws-2"})
+	RegisterWorkspaces(s, Workspace{ID: "ws-1"}, PlatformWorkspace{Current: Workspace{ID: "ws-2"}})
 	ct, st := mcp.NewInMemoryTransports()
 	if _, err := s.Connect(t.Context(), st, nil); err != nil {
 		t.Fatal(err)

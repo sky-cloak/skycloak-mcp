@@ -242,10 +242,13 @@ func TestServerCacheSeparatesPlatformWorkspaces(t *testing.T) {
 	var calls int
 	c := newServerCache(64, time.Minute, countingBuilder(&calls))
 	one, two := tools.Workspace{ID: "w1", Name: "One"}, tools.Workspace{ID: "w2", Name: "Two"}
-	for _, w := range []tools.Workspace{{}, one, two, one} {
-		c.get(grant{apiKey: "k", project: true, workspace: w})
+	for _, p := range []tools.PlatformWorkspace{
+		{}, {Current: one}, {Current: two}, {Choices: []tools.Workspace{one}}, {Choices: []tools.Workspace{one, two}},
+		{Choices: []tools.Workspace{one}, ReplacesNamed: true}, {Current: one},
+	} {
+		c.get(grant{apiKey: "k", platformWorkspace: p})
 	}
-	if calls != 3 {
-		t.Fatalf("builds = %d, want 3", calls)
+	if calls != 6 {
+		t.Fatalf("builds = %d, want one for each of the 6 different ones", calls)
 	}
 }
