@@ -2,94 +2,57 @@ package tools
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
 	"github.com/sky-cloak/skycloak-mcp/internal/platform"
 )
 
-// stubKeys answers the API key tools and records what they sent.
+// stubKeys answers the API key tool and records what it sent.
 type stubKeys struct {
-	templates []platform.KeyTemplate
-	key       platform.CreatedKey
-	err       error
+	key platform.CreatedKey
+	err error
 
-	gotName, gotTemplate string
-	gotScopes            []string
-	createCalls          int
+	got         platform.NewAPIKey
+	createCalls int
 }
 
-func (s *stubKeys) ListKeyTemplates(context.Context) ([]platform.KeyTemplate, error) {
-	return s.templates, s.err
-}
-
-func (s *stubKeys) CreateAPIKey(_ context.Context, name, template string, scopes []string) (platform.CreatedKey, error) {
+func (s *stubKeys) CreateAPIKey(_ context.Context, in platform.NewAPIKey) (platform.CreatedKey, error) {
 	s.createCalls++
-	s.gotName, s.gotTemplate, s.gotScopes = name, template, scopes
+	s.got = in
 	return s.key, s.err
 }
 
-func TestListKeyTemplatesHandler(t *testing.T) {
-	s := &stubKeys{templates: []platform.KeyTemplate{{ID: "read_only", Name: "Read only", Description: "Reads everything.", Scopes: []string{"apps:read", "users:read"}}}}
-	res, out, err := listKeyTemplatesHandler(s)(t.Context(), nil, NoInput{})
+func TestCreateAPIKeyHandler(t *testing.T) {
+	s := &stubKeys{key: platform.CreatedKey{ID: "k1", Name: "CI", Prefix: "sk_plt_ab", Scopes: []string{"apps:read"}, ProjectID: "p1", ExpiresAt: "2027-01-31T00:00:00Z", Secret: "sk_plt_secret"}}
+	res, out, err := createAPIKeyHandler(s)(t.Context(), nil, CreateAPIKeyInput{Name: " CI ", Scopes: []string{" apps:read ", ""}, ProjectID: " p1 ", ExpiresAt: " 2027-01-31T00:00:00Z "})
 	if err != nil || res.IsError {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
-	if len(out.Templates) != 1 || out.Templates[0].ID != "read_only" {
+	if s.got.Name != "CI" || s.got.ProjectID != "p1" || len(s.got.Scopes) != 1 || s.got.Scopes[0] != "apps:read" {
+		t.Fatalf("sent %+v", s.got)
+	}
+	if s.got.ExpiresAt == nil || s.got.ExpiresAt.Format("2006-01-02") != "2027-01-31" {
+		t.Fatalf("expires = %v", s.got.ExpiresAt)
+	}
+	if out.Secret != "sk_plt_secret" || out.Note == "" {
 		t.Fatalf("out = %+v", out)
 	}
 	txt := resultText(res)
-	for _, want := range []string{"1 template(s)", "read_only (Read only)", "apps:read, users:read"} {
+	for _, want := range []string{"secret: sk_plt_secret", "not shown again", "project_id: p1", "expires_at: 2027-01-31T00:00:00Z"} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("text %q lacks %q", txt, want)
 		}
 	}
 }
 
-func TestListKeyTemplatesHandlerKeepsTheRefusal(t *testing.T) {
-	s := &stubKeys{err: &platform.APIError{StatusCode: 403, Code: "forbidden", Message: "Only an Owner."}}
-	res, _, _ := listKeyTemplatesHandler(s)(t.Context(), nil, NoInput{})
-	if !res.IsError || !strings.Contains(resultText(res), "403") {
-		t.Fatalf("res = %q", resultText(res))
-	}
-}
-
-func TestCreateAPIKeyHandlerFromTemplate(t *testing.T) {
-	s := &stubKeys{key: platform.CreatedKey{ID: "k1", Name: "CI", Prefix: "sk_plt_ab", Scopes: []string{"apps:read"}, Secret: "sk_plt_secret"}}
-	res, out, err := createAPIKeyHandler(s)(t.Context(), nil, CreateAPIKeyInput{Name: " CI ", Template: " read_only "})
-	if err != nil || res.IsError {
-		t.Fatalf("res=%+v err=%v", res, err)
-	}
-	if s.gotName != "CI" || s.gotTemplate != "read_only" || len(s.gotScopes) != 0 {
-		t.Fatalf("sent name=%q template=%q scopes=%v", s.gotName, s.gotTemplate, s.gotScopes)
-	}
-	if out.Secret != "sk_plt_secret" || out.Note == "" {
-		t.Fatalf("out = %+v", out)
-	}
-	txt := resultText(res)
-	if !strings.Contains(txt, "secret: sk_plt_secret") || !strings.Contains(txt, "not shown again") {
-		t.Fatalf("text = %q", txt)
-	}
-}
-
-func TestCreateAPIKeyHandlerFromScopes(t *testing.T) {
-	s := &stubKeys{key: platform.CreatedKey{Name: "CI", Scopes: []string{"apps:read"}, Secret: "x"}}
-	res, _, _ := createAPIKeyHandler(s)(t.Context(), nil, CreateAPIKeyInput{Name: "CI", Scopes: []string{" apps:read ", ""}})
-	if res.IsError {
-		t.Fatalf("res = %q", resultText(res))
-	}
-	if s.gotTemplate != "" || len(s.gotScopes) != 1 || s.gotScopes[0] != "apps:read" {
-		t.Fatalf("sent template=%q scopes=%v", s.gotTemplate, s.gotScopes)
-	}
-}
-
 func TestCreateAPIKeyHandlerChecksItsInput(t *testing.T) {
+	scopes := []string{"apps:read"}
 	for name, in := range map[string]CreateAPIKeyInput{
-		"no name":            {Template: "read_only"},
-		"neither":            {Name: "CI"},
-		"blank scopes only":  {Name: "CI", Scopes: []string{" "}},
-		"template and scope": {Name: "CI", Template: "read_only", Scopes: []string{"apps:read"}},
+		"no name":           {Scopes: scopes},
+		"no scopes":         {Name: "CI"},
+		"blank scopes only": {Name: "CI", Scopes: []string{" "}},
+		"bad expiry":        {Name: "CI", Scopes: scopes, ExpiresAt: "tomorrow"},
 	} {
 		s := &stubKeys{}
 		res, _, _ := createAPIKeyHandler(s)(t.Context(), nil, in)
@@ -100,9 +63,18 @@ func TestCreateAPIKeyHandlerChecksItsInput(t *testing.T) {
 }
 
 func TestCreateAPIKeyHandlerKeepsTheRefusal(t *testing.T) {
-	s := &stubKeys{err: errors.Join(&platform.APIError{StatusCode: 403, Code: "forbidden", Message: "Only an Owner grants api_keys:write."})}
-	res, out, _ := createAPIKeyHandler(s)(t.Context(), nil, CreateAPIKeyInput{Name: "CI", Scopes: []string{"api_keys:write"}})
-	if !res.IsError || !strings.Contains(resultText(res), "Only an Owner") || out.Secret != "" {
-		t.Fatalf("res = %q out = %+v", resultText(res), out)
+	for _, tc := range []struct {
+		signIn        bool
+		want, without string
+	}{
+		{true, "only an Owner can create an API key", "Admin"},
+		{false, "the Platform API key may not do this", "only an Owner can create"},
+	} {
+		s := &stubKeys{err: &platform.APIError{StatusCode: 403, Code: "forbidden", Message: "Refused by the API.", SignIn: tc.signIn}}
+		res, out, _ := createAPIKeyHandler(s)(t.Context(), nil, CreateAPIKeyInput{Name: "CI", Scopes: []string{"api_keys:write"}})
+		txt := resultText(res)
+		if !res.IsError || out.Secret != "" || !strings.Contains(txt, tc.want) || !strings.Contains(txt, "Refused by the API.") || strings.Contains(txt, tc.without) {
+			t.Errorf("sign-in %v: res = %q out = %+v", tc.signIn, txt, out)
+		}
 	}
 }
