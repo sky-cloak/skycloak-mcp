@@ -10,7 +10,6 @@
 package oauth
 
 import (
-	"cmp"
 	"context"
 	"crypto/rsa"
 	"encoding/base64"
@@ -394,7 +393,8 @@ func (v *Verifier) refetch(ctx context.Context) error {
 			}
 			uri = found
 			v.mu.Lock()
-			v.userinfo, v.metadataRead = cmp.Or(userinfo, v.userinfo), v.clock()
+			v.nameUserinfo(userinfo)
+			v.metadataRead = v.clock()
 			v.mu.Unlock()
 		}
 
@@ -438,9 +438,6 @@ func discoveryURLs(issuer string) []string {
 // endpoint is silent, it is read again, once per LiveCheckInterval and for at most
 // timeout: the document that names one may just have failed to load, or the issuer
 // may have put it right. Calls that come during such a read go on without it.
-//
-// Only another endpoint replaces the one that is known. An issuer in trouble may
-// serve a document that names none, and that must not turn the check off.
 func (v *Verifier) userinfoEndpoint(ctx context.Context, now time.Time, timeout time.Duration, silent bool) (string, error) {
 	v.mu.Lock()
 	address, err := userinfoAddress(v.issuer, v.userinfo)
@@ -455,13 +452,28 @@ func (v *Verifier) userinfoEndpoint(ctx context.Context, now time.Time, timeout 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	_, found, readErr := v.discover(ctx)
-	if readErr != nil || found == "" {
+	if readErr != nil {
 		return address, err
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	v.nameUserinfo(found)
+	return userinfoAddress(v.issuer, v.userinfo)
+}
+
+// nameUserinfo takes the userinfo endpoint a document names. An issuer in trouble
+// may serve one that names none, or one a token must not be sent to: neither
+// replaces an endpoint that is good. v.mu is held.
+func (v *Verifier) nameUserinfo(found string) {
+	if found == "" {
+		return
+	}
+	if _, err := userinfoAddress(v.issuer, found); err != nil {
+		if known, _ := userinfoAddress(v.issuer, v.userinfo); known != "" {
+			return
+		}
+	}
 	v.userinfo = found
-	return userinfoAddress(v.issuer, found)
 }
 
 // discover reads the issuer's metadata from the first location that answers
