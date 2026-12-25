@@ -169,12 +169,18 @@ func (c httpConfig) advertisedScopes() []string {
 // bare-origin document sees a resource that is not the URL it asked for, and a
 // strict client treats that mismatch as a reason to stop (RFC 9728 §3.3).
 func challengeHeader(cfg httpConfig, r *http.Request) string {
-	challenge := `Bearer realm="skycloak-mcp"`
-	if cfg.oauthEnabled() {
-		challenge += `, resource_metadata="` + publicBaseURL(cfg.publicURL, r) + resourceMetadataPath + metadataSuffixFor(r) + `"`
-		if scopes := cfg.advertisedScopes(); len(scopes) > 0 {
-			challenge += `, scope="` + strings.Join(scopes, " ") + `"`
-		}
+	if !cfg.oauthEnabled() {
+		return `Bearer realm="skycloak-mcp"`
+	}
+	return bearerChallenge(publicBaseURL(cfg.publicURL, r)+resourceMetadataPath+metadataSuffixFor(r), cfg.advertisedScopes())
+}
+
+// bearerChallenge names the metadata document of the address that was called and
+// the scopes to sign in with, if any.
+func bearerChallenge(metadata string, scopes []string) string {
+	challenge := `Bearer realm="skycloak-mcp", resource_metadata="` + metadata + `"`
+	if len(scopes) > 0 {
+		challenge += `, scope="` + strings.Join(scopes, " ") + `"`
 	}
 	return challenge
 }
@@ -353,6 +359,9 @@ type oauthBridge struct {
 	budget time.Duration
 	// platformExchanger swaps a token that covers the project side for a key.
 	platformExchanger *platform.Exchanger
+	// live and realmLive ask the issuers of verifier and realmVerifier whether a
+	// verified token is still live. Nil when the live token check is off.
+	live, realmLive *oauth.LiveChecker
 }
 
 func newExchanger(cfg httpConfig) *oauth.Exchanger {
@@ -361,6 +370,20 @@ func newExchanger(cfg httpConfig) *oauth.Exchanger {
 		ex.SetTimeout(cfg.exchangeTimeout)
 	}
 	return ex
+}
+
+// newLiveChecker returns the live check of the tokens v verifies, nil when it is
+// off.
+func newLiveChecker(cfg httpConfig, v *oauth.Verifier) *oauth.LiveChecker {
+	if !cfg.liveTokenCheck {
+		return nil
+	}
+	c := oauth.NewLiveChecker(v, nil)
+	c.SetLogger(cfg.logf)
+	if cfg.clock != nil {
+		c.SetClock(cfg.clock)
+	}
+	return c
 }
 
 func newOAuthBridge(cfg httpConfig) *oauthBridge {
@@ -378,12 +401,14 @@ func newOAuthBridge(cfg httpConfig) *oauthBridge {
 	if cfg.resolveBudget > 0 {
 		b.budget = cfg.resolveBudget
 	}
+	b.live = newLiveChecker(cfg, b.verifier)
 	if cfg.realmIssuerTrusted() {
 		b.realmVerifier = oauth.NewVerifier(cfg.issuer, nil)
 		// Routing ignores a trailing slash on the issuer, so verification must too.
 		b.realmVerifier.IgnoreTrailingSlash()
 		b.realmIssuer = strings.TrimRight(cfg.issuer, "/")
 		b.realmExchanger = newExchanger(cfg)
+		b.realmLive = newLiveChecker(cfg, b.realmVerifier)
 	}
 	if b.mode {
 		b.platformExchanger = platform.NewExchanger(cfg.platformConfig("").Endpoint, nil)
@@ -400,13 +425,22 @@ const resolveBudget = 4 * time.Second
 // exchange did not complete: it hung, was reset, or the dashboard failed.
 const exchangeUnavailableMessage = "Skycloak couldn't start your session, try again"
 
-// oauthStage names the step a request was refused at. The three fail for
+// liveUnknownMessage is what a client is told when a token's issuer has not
+// said for a while whether the token is still live.
+const liveUnknownMessage = "Skycloak could not confirm that your sign-in is still active, try again in a minute"
+
+// needsOpenIDMessage is what a person is told when their sign-in lacks the scope
+// its issuer needs to confirm it.
+const needsOpenIDMessage = "Skycloak could not confirm that your sign-in is still active, because it does not include the openid scope: sign in again and allow it"
+
+// oauthStage names the step a request was refused at. They fail for
 // entirely different reasons and are answered with statuses that overlap, so
 // the stage travels with the error rather than being guessed from it later.
 type oauthStage string
 
 const (
 	stageVerify   oauthStage = "verify"
+	stageLive     oauthStage = "live"
 	stageExchange oauthStage = "exchange"
 	stageScopes   oauthStage = "scopes"
 )
@@ -448,6 +482,9 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 		if err != nil {
 			return resolvedCredential{}, &oauthFailure{stage: stageVerify, workspace: workspaceID, err: err}
 		}
+		if refused := stillLive(ctx, b.realmLive, token, workspaceID, claims.Subject, b.realmExchanger.Forget); refused != nil {
+			return resolvedCredential{}, refused
+		}
 		return b.managedCredential(ctx, b.realmExchanger, token, workspaceID, claims)
 	}
 	switch {
@@ -460,6 +497,16 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 	}
 	if err != nil {
 		return resolvedCredential{}, &oauthFailure{stage: stageVerify, workspace: workspaceID, err: err}
+	}
+	forget := b.exchanger.Forget
+	if b.mode {
+		forget = func(token, subject string) {
+			b.exchanger.Forget(token, subject)
+			b.platformExchanger.Forget(token, subject)
+		}
+	}
+	if refused := stillLive(ctx, b.live, token, workspaceID, claims.Subject, forget); refused != nil {
+		return resolvedCredential{}, refused
 	}
 	if b.mode {
 		return b.resolveSide(ctx, token, workspaceID, claims)
@@ -480,6 +527,48 @@ func (b *oauthBridge) resolve(ctx context.Context, token, workspaceID string, au
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoOrganization}
 	}
 	return b.managedCredential(ctx, b.exchanger, token, workspaceID, claims)
+}
+
+// stillLive refuses a verified token that its issuer says has ended, after
+// forgetting the keys held for it, or that the issuer says nothing about. It
+// runs before any cached key is used.
+func stillLive(ctx context.Context, checker *oauth.LiveChecker, token, workspaceID, subject string, forget func(token, subject string)) *oauthFailure {
+	if err := checker.Check(ctx, token, subject, func() { forget(token, subject) }); err != nil {
+		return &oauthFailure{stage: stageLive, subject: subject, workspace: workspaceID, err: err}
+	}
+	return nil
+}
+
+// liveUnknown answers for an issuer that has not said whether a token is live.
+// It is a 503, never a 401: signing in again would not help.
+func liveUnknown(w http.ResponseWriter) (status int, body string) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(oauth.LiveCheckInterval.Seconds())))
+	return http.StatusServiceUnavailable, liveUnknownMessage
+}
+
+// needsOpenID answers for a token its issuer will not confirm for want of the
+// openid scope. It is the 403 that RFC 6750 and the MCP step-up flow name, not a
+// 401. A person is sent to sign in once: the live check answers ErrLiveUnknown
+// when the next token is refused as well. The challenge asks for openid, the
+// scopes the address asks for and those the request's token has, which a new
+// token would otherwise lose.
+func needsOpenID(w http.ResponseWriter, r *http.Request, metadata string, advertised []string) (status int, body string) {
+	token, _ := classifyCredential(r)
+	scopes := []string{"openid"}
+	for _, scope := range slices.Concat(advertised, oauth.GrantedScopes(token)) {
+		if !slices.Contains(scopes, scope) && fitsChallenge(scope) {
+			scopes = append(scopes, scope)
+		}
+	}
+	w.Header().Set("WWW-Authenticate", bearerChallenge(metadata, scopes)+
+		`, error="insufficient_scope", error_description="the openid scope is needed to confirm that the sign-in is still active"`)
+	return http.StatusForbidden, needsOpenIDMessage
+}
+
+// fitsChallenge reports whether scope is made of what RFC 6749 section 3.3 allows,
+// which is also what a quoted challenge parameter can hold as it is.
+func fitsChallenge(scope string) bool {
+	return !strings.ContainsFunc(scope, func(r rune) bool { return r <= ' ' || r > '~' || r == '"' || r == '\\' })
 }
 
 // unverifiedIssuer reads the issuer a token names, without trusting it. It only
@@ -530,6 +619,10 @@ func writeOAuthError(w http.ResponseWriter, r *http.Request, cfg httpConfig, err
 		// how it learns to start the flow again.
 		w.Header().Set("WWW-Authenticate", challengeHeader(cfg, r))
 		status, body = http.StatusUnauthorized, "the access token was not accepted; sign in again"
+	case errors.Is(err, oauth.ErrLiveUnknown):
+		status, body = liveUnknown(w)
+	case errors.Is(err, oauth.ErrNeedsOpenID):
+		status, body = needsOpenID(w, r, publicBaseURL(cfg.publicURL, r)+resourceMetadataPath+metadataSuffixFor(r), cfg.advertisedScopes())
 	case errors.As(err, &ambiguous):
 		status, body = http.StatusBadRequest, ambiguous.Error()
 	case errors.Is(err, oauth.ErrBadRequest):
@@ -641,8 +734,8 @@ func logStartupConfig(cfg httpConfig) {
 	if publicURL == "" {
 		publicURL = "(derived per request)"
 	}
-	cfg.logf("http config: oauth=%t issuer=%s broker=%s broker_mode=%t trust_realm_issuer=%t advertise_realm_issuer=%t console_issuer=%s dashboard=%s public_url=%s endpoint=%s platform_endpoint=%s platform_issuer=%s platform_audience=%s allow_writes=%t",
-		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), cfg.brokerModeOn(), cfg.realmIssuerTrusted(), cfg.realmAdvertised(), orNone(cfg.consoleIssuer), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.platformConfig("").Endpoint,
+	cfg.logf("http config: oauth=%t issuer=%s broker=%s broker_mode=%t trust_realm_issuer=%t advertise_realm_issuer=%t live_token_check=%t console_issuer=%s dashboard=%s public_url=%s endpoint=%s platform_endpoint=%s platform_issuer=%s platform_audience=%s allow_writes=%t",
+		cfg.oauthEnabled(), orNone(cfg.issuer), orNone(cfg.brokerURL), cfg.brokerModeOn(), cfg.realmIssuerTrusted(), cfg.realmAdvertised(), cfg.liveTokenCheck, orNone(cfg.consoleIssuer), orNone(cfg.dashboardURL), publicURL, cfg.endpoint, cfg.platformConfig("").Endpoint,
 		orNone(cfg.platformIssuer), orNone(strings.Join(platformAudiences(cfg), ",")), cfg.allowWrites)
 }
 
