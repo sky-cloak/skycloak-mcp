@@ -51,16 +51,18 @@ type RateLimiting struct {
 	EndpointLimits []EndpointLimit `json:"endpoint_limits,omitempty"`
 	// TrustedIPsOrCIDRs is part of Advanced Rate Limiting. Left out, the stored list is kept.
 	TrustedIPsOrCIDRs *[]string `json:"trusted_ips_or_cidrs,omitempty" jsonschema:"IPv4 and IPv6 addresses and CIDRs whose requests skip every rate limit, including the global ceiling, at most 20; IPv4 CIDRs must be /16 or narrower and IPv6 CIDRs /32 or narrower, a bare address is one host and no entry may repeat; a given list replaces the stored list in full, an empty list clears it, and left out the stored list is kept. Needs the rate limiting plan feature. IP access control and geo-blocking still apply to them"`
-	// LoginProtection is part of Advanced Rate Limiting. Left out, the stored setting is kept.
-	LoginProtection *LoginProtection `json:"login_protection,omitempty" jsonschema:"per-client-IP limits on the sign-in, sign-up and reset forms and on the authorization endpoint, off until enabled and enforced only while rate_limiting.enabled is true. Needs the rate limiting plan feature. Left out, the stored setting is kept"`
+	// LoginProtection is part of Advanced Rate Limiting. Left out, the stored setting
+	// is kept; so is each field left out of a given block, except enabled.
+	LoginProtection *LoginProtection `json:"login_protection,omitempty" jsonschema:"per-client-IP limits on the sign-in, sign-up and reset forms and on the authorization endpoint, off until enabled and enforced only while rate_limiting.enabled is true. Needs the rate limiting plan feature. Left out, the stored setting is kept, and so is form_rpm, authorization_rpm or excluded_realms left out of a given block"`
 }
 
 // LoginProtection limits form posts and authorization requests per client IP.
+// On input a limit or realm list left out keeps its stored value.
 type LoginProtection struct {
 	Enabled          bool      `json:"enabled"`
-	FormRPM          int64     `json:"form_rpm,omitempty" jsonschema:"requests per minute per client IP for each of the sign-in, sign-up and reset forms, at least 1; each form counts on its own and the count is shared by all protected realms (default 20)"`
-	AuthorizationRPM int64     `json:"authorization_rpm,omitempty" jsonschema:"requests per minute per client IP for the authorization endpoint, at least 1 (default 120)"`
-	ExcludedRealms   *[]string `json:"excluded_realms,omitempty" jsonschema:"names of realms Login protection does not count; an empty list clears it"`
+	FormRPM          *int64    `json:"form_rpm,omitempty" jsonschema:"requests per minute per client IP for each of the sign-in, sign-up and reset forms, at least 1; each form counts on its own and the count is shared by all protected realms. Left out, the stored value is kept (default 20 when none is stored)"`
+	AuthorizationRPM *int64    `json:"authorization_rpm,omitempty" jsonschema:"requests per minute per client IP for the authorization endpoint, at least 1. Left out, the stored value is kept (default 120 when none is stored)"`
+	ExcludedRealms   *[]string `json:"excluded_realms,omitempty" jsonschema:"names of realms Login protection does not count; a given list replaces the stored one in full, an empty list clears it, and left out the stored list is kept"`
 }
 
 // WAFCategories toggles OWASP CRS rule categories.
@@ -136,6 +138,22 @@ func derefIntStar(p *int) int64 {
 		return 0
 	}
 	return int64(*p)
+}
+
+func int64FromAPI(p *int) *int64 {
+	if p == nil {
+		return nil
+	}
+	v := int64(*p)
+	return &v
+}
+
+func intToAPI(p *int64) *int {
+	if p == nil {
+		return nil
+	}
+	v := int(*p)
+	return &v
 }
 
 func derefSlice(p *[]string) []string {
@@ -247,6 +265,25 @@ func keepStoredWAFExclusions(sent *apiclient.WAFConfig, stored *apiclient.WAFCon
 	}
 }
 
+// keepStoredLoginProtection fills what a given login_protection left out from
+// the stored one. The API replaces the whole block, so without this a call that
+// only switches it on would reset the limits and the excluded realms.
+func keepStoredLoginProtection(sent *apiclient.RateLimitingConfig, stored *apiclient.RateLimitingConfig) {
+	if sent.LoginProtection == nil || stored == nil || stored.LoginProtection == nil {
+		return
+	}
+	lp, old := sent.LoginProtection, stored.LoginProtection
+	if lp.FormRpm == nil {
+		lp.FormRpm = old.FormRpm
+	}
+	if lp.AuthorizationRpm == nil {
+		lp.AuthorizationRpm = old.AuthorizationRpm
+	}
+	if lp.ExcludedRealms == nil {
+		lp.ExcludedRealms = old.ExcludedRealms
+	}
+}
+
 func securityFromAPI(c *apiclient.ClusterSecurityConfig) *ClusterSecurity {
 	out := &ClusterSecurity{}
 	if c.IpAccessControl != nil {
@@ -278,7 +315,7 @@ func securityFromAPI(c *apiclient.ClusterSecurityConfig) *ClusterSecurity {
 			rl.TrustedIPsOrCIDRs = &trusted
 		}
 		if lp := c.RateLimiting.LoginProtection; lp != nil {
-			prot := &LoginProtection{Enabled: lp.Enabled, FormRPM: derefIntStar(lp.FormRpm), AuthorizationRPM: derefIntStar(lp.AuthorizationRpm)}
+			prot := &LoginProtection{Enabled: lp.Enabled, FormRPM: int64FromAPI(lp.FormRpm), AuthorizationRPM: int64FromAPI(lp.AuthorizationRpm)}
 			realms := append([]string{}, derefSlice(lp.ExcludedRealms)...)
 			prot.ExcludedRealms = &realms
 			rl.LoginProtection = prot
@@ -382,14 +419,7 @@ func (s *ClusterSecurity) applyToAPI(c *apiclient.ClusterSecurityConfig, stored 
 		}
 		if lp := s.RateLimiting.LoginProtection; lp != nil {
 			cfg := &apiclient.LoginProtectionConfig{Enabled: lp.Enabled}
-			if lp.FormRPM > 0 {
-				f := int(lp.FormRPM)
-				cfg.FormRpm = &f
-			}
-			if lp.AuthorizationRPM > 0 {
-				a := int(lp.AuthorizationRPM)
-				cfg.AuthorizationRpm = &a
-			}
+			cfg.FormRpm, cfg.AuthorizationRpm = intToAPI(lp.FormRPM), intToAPI(lp.AuthorizationRPM)
 			if lp.ExcludedRealms != nil {
 				realms := append([]string{}, *lp.ExcludedRealms...)
 				cfg.ExcludedRealms = &realms
@@ -446,9 +476,12 @@ func (c *Client) UpdateClusterSecurity(ctx context.Context, clusterID string, se
 		return nil, statusError(cur.HTTPResponse, cur.Body)
 	}
 	body := *cur.JSON200
-	stored, storedWAF := body.IpAccessControl, body.Waf
+	stored, storedRateLimiting, storedWAF := body.IpAccessControl, body.RateLimiting, body.Waf
 	body.IpAccessControl, body.RateLimiting, body.Waf, body.GeoBlocking, body.BotManagement = nil, nil, nil, nil, nil
 	sec.applyToAPI(&body, stored)
+	if body.RateLimiting != nil {
+		keepStoredLoginProtection(body.RateLimiting, storedRateLimiting)
+	}
 	if body.Waf != nil {
 		keepStoredWAFExclusions(body.Waf, storedWAF)
 	}
