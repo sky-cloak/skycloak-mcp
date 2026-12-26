@@ -106,7 +106,9 @@ jobs:
           ./mcp-publisher validate server.json
 
   # Called from here, not started by this workflow finishing, so both run the
-  # code of the run that was just tested.
+  # code of the run that was just tested. A failed auto-release therefore fails
+  # the whole test run on main: a tagging or token error shows up there too, so
+  # check which job failed.
   auto-release:
     needs: [release-scripts, test, docker-stdio, lint, generate, server-json]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
