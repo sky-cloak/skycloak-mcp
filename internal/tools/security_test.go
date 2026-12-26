@@ -128,7 +128,8 @@ func TestSecurityTextStatesRateLimiting(t *testing.T) {
 
 func TestUpdateClusterSecurityHandlerPassesLoginProtection(t *testing.T) {
 	api := &captureSecurityAPI{}
-	lp := &skycloak.LoginProtection{Enabled: true, FormRPM: 10}
+	formRPM := int64(10)
+	lp := &skycloak.LoginProtection{Enabled: true, FormRPM: &formRPM}
 	res, _, err := updateClusterSecurityHandler(api)(context.Background(), nil, UpdateClusterSecurityInput{
 		ClusterID: "c1", RateLimiting: &skycloak.RateLimiting{Enabled: true, LoginProtection: lp},
 	})

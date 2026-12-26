@@ -18,6 +18,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The plugin bundle names its icon only in the Claude manifest, as the Claude plugin directory requires. The Antigravity manifest no longer sets a logo.
 
 ### Fixed
+- `skycloak_update_cluster_security` keeps the stored `form_rpm`, `authorization_rpm` and `excluded_realms` when a `login_protection` leaves them out, and sends a limit of 0 or below to the API, which refuses it, instead of dropping it.
 - In broker mode, `/mcp` serves a sign-in that names both sides again, with the tools of both. 0.40.0 refused it with `403`.
 
 ## [0.40.0] - 2026-12-23
