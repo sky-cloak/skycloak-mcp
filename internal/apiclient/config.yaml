@@ -6,3 +6,5 @@ generate:
 output: apiclient.gen.go
 output-options:
   nullable-type: true
+  skip-enum-validate: true
+  skip-client-response-content-type: true
