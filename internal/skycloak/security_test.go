@@ -225,7 +225,7 @@ func TestUpdateClusterSecuritySendsOffAndNoRulesWhenNothingStored(t *testing.T) 
 func TestLoginProtectionRoundTrip(t *testing.T) {
 	realms := []string{"staging"}
 	in := &ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true, LoginProtection: &LoginProtection{
-		Enabled: true, FormRPM: 30, AuthorizationRPM: 200, ExcludedRealms: &realms,
+		Enabled: true, FormRPM: int64Ptr(30), AuthorizationRPM: int64Ptr(200), ExcludedRealms: &realms,
 	}}}
 	var body apiclient.ClusterSecurityConfig
 	in.applyToAPI(&body, nil)
@@ -247,7 +247,7 @@ func TestLoginProtectionRoundTrip(t *testing.T) {
 	}
 
 	got := securityFromAPI(&body).RateLimiting.LoginProtection
-	if got == nil || !got.Enabled || got.FormRPM != 30 || got.AuthorizationRPM != 200 || len(*got.ExcludedRealms) != 1 {
+	if got == nil || !got.Enabled || *got.FormRPM != 30 || *got.AuthorizationRPM != 200 || len(*got.ExcludedRealms) != 1 {
 		t.Fatalf("login_protection did not round-trip: %+v", got)
 	}
 }
@@ -268,6 +268,84 @@ func TestLoginProtectionLeftOutOrDefaultsAreNotSent(t *testing.T) {
 	}
 	if lp.ExcludedRealms == nil || len(*lp.ExcludedRealms) != 0 {
 		t.Fatalf("an empty excluded_realms must be sent to clear the list: %v", lp.ExcludedRealms)
+	}
+}
+
+func int64Ptr(v int64) *int64 { return &v }
+
+// rateLimitUpdateServer serves a stored rate limiting config and records the
+// body of the update.
+func rateLimitUpdateServer(t *testing.T, stored string) (*httptest.Server, *map[string]any) {
+	t.Helper()
+	sent := map[string]any{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+				t.Error(err)
+			}
+		}
+		writeJSON(w, http.StatusOK, `{"rate_limiting":`+stored+`}`)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &sent
+}
+
+const storedLoginProtection = `{"enabled":true,"login_protection":{"enabled":true,"form_rpm":7,"authorization_rpm":40,"excluded_realms":["staging"]}}`
+
+func TestUpdateClusterSecurityLoginProtectionBody(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stored string
+		given  *LoginProtection
+		want   string // the login_protection sent, "" for none
+	}{
+		{"block left out", storedLoginProtection, nil, ""},
+		{"only enabled keeps the rest", storedLoginProtection, &LoginProtection{Enabled: false},
+			`{"authorization_rpm":40,"enabled":false,"excluded_realms":["staging"],"form_rpm":7}`},
+		{"given fields replace", storedLoginProtection, &LoginProtection{Enabled: true, FormRPM: int64Ptr(30), AuthorizationRPM: int64Ptr(200), ExcludedRealms: &[]string{"dev"}},
+			`{"authorization_rpm":200,"enabled":true,"excluded_realms":["dev"],"form_rpm":30}`},
+		{"empty list clears", storedLoginProtection, &LoginProtection{Enabled: true, ExcludedRealms: &[]string{}},
+			`{"authorization_rpm":40,"enabled":true,"excluded_realms":[],"form_rpm":7}`},
+		{"zero and negative are sent", storedLoginProtection, &LoginProtection{Enabled: true, FormRPM: int64Ptr(0), AuthorizationRPM: int64Ptr(-1)},
+			`{"authorization_rpm":-1,"enabled":true,"excluded_realms":["staging"],"form_rpm":0}`},
+		{"nothing stored", `{"enabled":true}`, &LoginProtection{Enabled: true}, `{"enabled":true}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, sent := rateLimitUpdateServer(t, tc.stored)
+			_, err := newTestClient(srv.URL).UpdateClusterSecurity(t.Context(), cuid, &ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true, LoginProtection: tc.given}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			lp, ok := (*sent)["rate_limiting"].(map[string]any)["login_protection"]
+			if tc.want == "" {
+				if ok {
+					t.Fatalf("login_protection sent as %v although left out", lp)
+				}
+				return
+			}
+			got, err := json.Marshal(lp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tc.want {
+				t.Fatalf("login_protection sent as %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestUpdateClusterSecurityNamesBadLoginLimitFrom422(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSON(w, http.StatusOK, `{"rate_limiting":`+storedLoginProtection+`}`)
+			return
+		}
+		writeJSON(w, http.StatusUnprocessableEntity, `{"title":"Validation failed","status":422,"errors":[{"field":"rate_limiting.login_protection.form_rpm","value":0,"detail":"must be at least 1"}]}`)
+	}))
+	defer srv.Close()
+	_, err := newTestClient(srv.URL).UpdateClusterSecurity(t.Context(), cuid, &ClusterSecurity{RateLimiting: &RateLimiting{Enabled: true, LoginProtection: &LoginProtection{Enabled: true, FormRPM: int64Ptr(0)}}})
+	if err == nil || !strings.Contains(err.Error(), "login_protection.form_rpm") {
+		t.Fatalf("error = %v, want it to name the field", err)
 	}
 }
 
