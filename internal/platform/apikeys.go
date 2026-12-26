@@ -31,6 +31,34 @@ type CreatedKey struct {
 	Secret    string   `json:"secret" jsonschema:"the key's secret, shown only now"`
 }
 
+// KeyTemplate is a named set of scopes the API offers for a new key.
+type KeyTemplate struct {
+	ID          string   `json:"id" jsonschema:"the template's ID"`
+	Name        string   `json:"name" jsonschema:"the template's name"`
+	Description string   `json:"description" jsonschema:"what a key made from it is for"`
+	Scopes      []string `json:"scopes" jsonschema:"the scopes the template gives a key"`
+}
+
+// KeyTemplates returns the API's key templates, in the order it offers them.
+func (c *Client) KeyTemplates(ctx context.Context) ([]KeyTemplate, error) {
+	ws, err := c.workspace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.gen.ApiKeyScopesListWithResponse(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+	if resp.JSON200 == nil {
+		return nil, c.statusError(resp.HTTPResponse, resp.Body)
+	}
+	out := make([]KeyTemplate, 0, len(resp.JSON200.Templates))
+	for _, t := range resp.JSON200.Templates {
+		out = append(out, KeyTemplate{ID: t.Id, Name: t.Name, Description: t.Description, Scopes: scopeStrings(t.Scopes)})
+	}
+	return out, nil
+}
+
 // KeyScopes returns every scope an API key can be given, as the API's
 // description names them. A test holds the list to that description.
 func KeyScopes() []string {
@@ -46,6 +74,8 @@ func KeyScopes() []string {
 		platformclient.ScopeRulesRead, platformclient.ScopeRulesWrite,
 		platformclient.ScopeDecisionsRead, platformclient.ScopeDecisionsWrite,
 		platformclient.ScopeSdkKeysRead, platformclient.ScopeSdkKeysWrite,
+		platformclient.ScopeMembersRead, platformclient.ScopeMembersWrite, platformclient.ScopeMembersManageOwners,
+		platformclient.ScopeRolesRead, platformclient.ScopeRolesWrite,
 	})
 }
 

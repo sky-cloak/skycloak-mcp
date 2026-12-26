@@ -117,3 +117,38 @@ func TestKeyScopesMatchTheAPIDescription(t *testing.T) {
 		t.Fatalf("KeyScopes() = %v, want %v", KeyScopes(), want)
 	}
 }
+
+func TestKeyTemplatesAreReadFromTheAPI(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/workspaces":
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+		case "/v1/workspaces/" + wsID + "/api-key-scopes":
+			writeJSON(w, 200, `{"items":[],"templates":[{"id":"read_only","name":"Read only","description":"Change nothing.","scopes":["apps:read","roles:read"]}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	got, err := c.KeyTemplates(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []KeyTemplate{{ID: "read_only", Name: "Read only", Description: "Change nothing.", Scopes: []string{"apps:read", "roles:read"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("templates = %+v", got)
+	}
+}
+
+func TestKeyTemplatesKeepTheAPIRefusal(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		writeProblem(w, 403, `{"code":"forbidden","message":"The API key's scopes do not allow this."}`)
+	})
+	_, err := c.KeyTemplates(context.Background())
+	if apiErr, ok := AsAPIError(err); !ok || apiErr.StatusCode != 403 {
+		t.Fatalf("err = %v", err)
+	}
+}

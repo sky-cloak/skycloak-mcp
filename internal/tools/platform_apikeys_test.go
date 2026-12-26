@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,8 +14,15 @@ type stubKeys struct {
 	key platform.CreatedKey
 	err error
 
+	templates    []platform.KeyTemplate
+	templatesErr error
+
 	got         platform.NewAPIKey
 	createCalls int
+}
+
+func (s *stubKeys) KeyTemplates(context.Context) ([]platform.KeyTemplate, error) {
+	return s.templates, s.templatesErr
 }
 
 func (s *stubKeys) CreateAPIKey(_ context.Context, in platform.NewAPIKey) (platform.CreatedKey, error) {
@@ -76,5 +84,51 @@ func TestCreateAPIKeyHandlerKeepsTheRefusal(t *testing.T) {
 		if !res.IsError || out.Secret != "" || !strings.Contains(txt, tc.want) || !strings.Contains(txt, "Refused by the API.") || strings.Contains(txt, tc.without) {
 			t.Errorf("sign-in %v: res = %q out = %+v", tc.signIn, txt, out)
 		}
+	}
+}
+
+var readOnlyTemplate = platform.KeyTemplate{ID: "read_only", Name: "Read only", Description: "Change nothing.", Scopes: []string{"apps:read", "users:read"}}
+
+func TestCreateAPIKeyHandlerFillsScopesFromATemplate(t *testing.T) {
+	for _, template := range []string{"read_only", " Read Only "} {
+		s := &stubKeys{templates: []platform.KeyTemplate{readOnlyTemplate}}
+		res, _, _ := createAPIKeyHandler(s)(t.Context(), nil, CreateAPIKeyInput{Name: "CI", Template: template})
+		if res.IsError || !slices.Equal(s.got.Scopes, readOnlyTemplate.Scopes) {
+			t.Errorf("%q: res = %q sent %+v", template, resultText(res), s.got)
+		}
+	}
+}
+
+func TestCreateAPIKeyHandlerRefusesATemplate(t *testing.T) {
+	for name, tc := range map[string]struct {
+		in   CreateAPIKeyInput
+		err  error
+		want string
+	}{
+		"with scopes": {CreateAPIKeyInput{Name: "CI", Template: "read_only", Scopes: []string{"apps:write"}}, nil, "not both"},
+		"unknown":     {CreateAPIKeyInput{Name: "CI", Template: "nope"}, nil, "read_only"},
+		"unreadable":  {CreateAPIKeyInput{Name: "CI", Template: "read_only"}, &platform.APIError{StatusCode: 403, Code: "forbidden"}, "from a list of scopes"},
+	} {
+		s := &stubKeys{templates: []platform.KeyTemplate{readOnlyTemplate}, templatesErr: tc.err}
+		res, _, _ := createAPIKeyHandler(s)(t.Context(), nil, tc.in)
+		if !res.IsError || s.createCalls != 0 || !strings.Contains(resultText(res), tc.want) {
+			t.Errorf("%s: res = %q calls = %d", name, resultText(res), s.createCalls)
+		}
+	}
+}
+
+func TestListAPIKeyTemplatesHandler(t *testing.T) {
+	s := &stubKeys{templates: []platform.KeyTemplate{readOnlyTemplate}}
+	res, out, err := listAPIKeyTemplatesHandler(s)(t.Context(), nil, struct{}{})
+	if err != nil || res.IsError || len(out.Templates) != 1 {
+		t.Fatalf("res = %+v out = %+v err = %v", res, out, err)
+	}
+	if txt := resultText(res); !strings.Contains(txt, "read_only (Read only)") || !strings.Contains(txt, "apps:read, users:read") {
+		t.Errorf("text = %q", txt)
+	}
+	s.templatesErr = &platform.APIError{StatusCode: 403, Code: "forbidden"}
+	res, out, _ = listAPIKeyTemplatesHandler(s)(t.Context(), nil, struct{}{})
+	if !res.IsError || out.Templates == nil || !strings.Contains(resultText(res), "refused to list") {
+		t.Errorf("res = %q out = %+v", resultText(res), out)
 	}
 }
