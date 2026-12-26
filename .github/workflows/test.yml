@@ -11,10 +11,10 @@ jobs:
   release-scripts:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
       - name: Install oasdiff and yq
@@ -35,8 +35,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
           cache: true
@@ -59,7 +59,7 @@ jobs:
     name: container speaks stdio uncredentialed
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build the image
         run: docker build -t skycloak-mcp:ci .
       # Server directories (Glama and the ones that follow it) build this image
@@ -71,8 +71,8 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
       - name: golangci-lint
@@ -81,8 +81,8 @@ jobs:
   generate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
       - name: Check the generated API clients are in sync with their openapi.yaml
@@ -94,7 +94,7 @@ jobs:
     name: server.json
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # The registry rejects an over-long description at publish time, which means
       # a tag that builds a release and an image and then fails after both. Catch
       # it on the pull request instead.
@@ -104,3 +104,32 @@ jobs:
             "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/').tar.gz"
           tar xzf mcp-publisher.tar.gz mcp-publisher
           ./mcp-publisher validate server.json
+
+  # Called from here, not started by this workflow finishing, so both run the
+  # code of the run that was just tested. A failed auto-release therefore fails
+  # the whole test run on main: a tagging or token error shows up there too, so
+  # check which job failed.
+  auto-release:
+    needs: [release-scripts, test, docker-stdio, lint, generate, server-json]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/auto-release.yml
+    secrets:
+      RELEASER_APP_ID: ${{ secrets.RELEASER_APP_ID }}
+      RELEASER_PRIVATE_KEY: ${{ secrets.RELEASER_PRIVATE_KEY }}
+
+  sync-watch:
+    needs: [release-scripts, test, docker-stdio, lint, generate, server-json]
+    # Bot branches of this repo only: a fork PR can name its branch like one.
+    if: >-
+      failure() &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.head_ref == 'chore/openapi-sync' || github.head_ref == 'chore/plugin-manifests')
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      # Assigning and commenting on a pull request goes through the issues API, but
+      # some paths are refused without pull-requests: write as well.
+      pull-requests: write
+    uses: ./.github/workflows/sync-watch.yml
