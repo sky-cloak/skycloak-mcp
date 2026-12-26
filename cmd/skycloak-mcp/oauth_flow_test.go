@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
@@ -27,6 +28,24 @@ type fakeRealm struct {
 	kid string
 	// otherKey is a second RSA key, published under otherKID next to key.
 	otherKey *rsa.PrivateKey
+
+	mu sync.Mutex
+	// userinfo, when set, is served and named in the discovery document.
+	userinfo      http.HandlerFunc
+	userinfoCalls int
+}
+
+// answerUserinfo sets what the userinfo endpoint answers from now on.
+func (f *fakeRealm) answerUserinfo(answer http.HandlerFunc) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.userinfo = answer
+}
+
+func (f *fakeRealm) checks() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.userinfoCalls
 }
 
 const otherKID = "other-rsa-kid"
@@ -52,10 +71,24 @@ func newFakeRealmWithKID(t *testing.T, kid string) *fakeRealm {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"issuer":   f.srv.URL,
-			"jwks_uri": f.srv.URL + "/certs",
-		})
+		doc := map[string]any{"issuer": f.srv.URL, "jwks_uri": f.srv.URL + "/certs"}
+		f.mu.Lock()
+		if f.userinfo != nil {
+			doc["userinfo_endpoint"] = f.srv.URL + "/userinfo"
+		}
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(doc)
+	})
+	mux.HandleFunc("/userinfo", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.userinfoCalls++
+		answer := f.userinfo
+		f.mu.Unlock()
+		if answer == nil {
+			http.NotFound(w, r)
+			return
+		}
+		answer(w, r)
 	})
 	mux.HandleFunc("/certs", func(w http.ResponseWriter, _ *http.Request) {
 		jwk := func(kid string, k *rsa.PrivateKey) map[string]string {
@@ -109,10 +142,19 @@ type fakeSessionKeyAPI struct {
 	// dashboard it refuses a bearer signed in by anyone else with 401. It reads
 	// the claim without verifying the signature, which the real exchange does.
 	issuer string
+	// keyByIssuer, when set, is the key handed to a bearer of each issuer, in
+	// place of the numbered one.
+	keyByIssuer map[string]string
 
 	scopes []string
 	status int
 	body   any
+	// member, when set, is the only workspace a caller may name; any other is
+	// answered with foreign, or 403.
+	member  string
+	foreign int
+	// answers, when set, is the workspace every exchange answers for.
+	answers string
 }
 
 func newFakeSessionKeyAPI(t *testing.T, scopes []string) *fakeSessionKeyAPI {
@@ -141,6 +183,10 @@ func newFakeSessionKeyAPI(t *testing.T, scopes []string) *fakeSessionKeyAPI {
 		d.authz = append(d.authz, r.Header.Get("Authorization"))
 		d.orgs = append(d.orgs, req["mk_org"])
 		status, body, scopes := d.status, d.body, d.scopes
+		if ws := req["workspace_id"]; d.member != "" && ws != "" && ws != d.member {
+			status, body = cmp.Or(d.foreign, http.StatusForbidden), map[string]string{"error": "not a member of this workspace"}
+		}
+		answers := d.answers
 		d.mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
@@ -150,8 +196,8 @@ func newFakeSessionKeyAPI(t *testing.T, scopes []string) *fakeSessionKeyAPI {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"api_key":        "sk_sc_session_" + string(rune('0'+n)),
-			"workspace_id":   "ws-1",
+			"api_key":        cmp.Or(d.keyByIssuer[bearerIssuer(r.Header.Get("Authorization"))], "sk_sc_session_"+string(rune('0'+n))),
+			"workspace_id":   cmp.Or(answers, req["workspace_id"], "ws-1"),
 			"workspace_name": "Acme",
 			"pick_reason":    "oldest_membership",
 			"expires_at":     time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
@@ -475,8 +521,7 @@ func TestDashboardRefusalsKeepTheirStatus(t *testing.T) {
 	}
 }
 
-// The session key is minted once and reused; a mint per MCP request would
-// rotate the caller's key on every tool call.
+// The session key is minted once and reused, not once per MCP request.
 func TestSessionKeyIsMintedOncePerCaller(t *testing.T) {
 	st := newOAuthStack(t, writeSessionScopes)
 	token := st.realm.token(t, "user-1")

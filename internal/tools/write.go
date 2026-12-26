@@ -68,6 +68,13 @@ func registerIdentityProviderWriteTools(s *mcp.Server, api API) {
 
 func registerRealmWriteTools(s *mcp.Server, api API) {
 	addTool(s, &mcp.Tool{
+		Name: "skycloak_revert_recipe",
+		Description: "Revert the Passkeys or MFA recipe on one realm. This changes sign-in. Ask for confirmation and call with confirm=true and force omitted. " +
+			"If refused, show the person all proposed changes and any use of defaults. Only retry with force=true after they explicitly approve those changes.",
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), Title: "Revert recipe", DestructiveHint: ptr(true)},
+	}, revertRecipeHandler(api))
+
+	addTool(s, &mcp.Tool{
 		Name: "skycloak_create_realm",
 		Description: "Create a Keycloak realm on one cluster, enabled, with an optional display name, and return its summary including whether default branding was applied. " +
 			"The name must be unique within the cluster and no tool renames a realm afterwards. Users, clients and roles are separate calls.",

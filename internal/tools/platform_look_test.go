@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +19,8 @@ type stubLook struct {
 	changes platform.LookChanges
 	presets []platform.LookPreset
 	err     error
+	linkErr error
+	linked  platform.Look
 
 	calls    []string
 	saved    platform.Look
@@ -36,6 +39,15 @@ func (s *stubLook) GetLookDraft(_ context.Context, p string) (platform.LookDraft
 	return s.draft, s.err
 }
 
+func (s *stubLook) CreateLookPreviewLink(_ context.Context, p string, l platform.Look, screen string) (platform.LookPreviewLink, error) {
+	s.calls = append(s.calls, "preview-link "+p+" "+screen)
+	s.linked = l
+	if s.linkErr != nil {
+		return platform.LookPreviewLink{}, s.linkErr
+	}
+	return platform.LookPreviewLink{URL: "https://api.example.test/preview-link/" + screen + "/signed", ExpiresAt: "2026-12-16T10:15:00Z"}, nil
+}
+
 func (s *stubLook) SaveLookDraft(_ context.Context, p string, l platform.Look) (platform.LookDraft, error) {
 	s.calls = append(s.calls, "save "+p)
 	s.saved = l
@@ -52,6 +64,19 @@ func (s *stubLook) RemoveLogo(_ context.Context, p string) (platform.Look, error
 	l := s.look
 	l.LogoURL = ""
 	return l, s.err
+}
+
+func (s *stubLook) SetLookImage(_ context.Context, p, kind, ct string, data []byte) (platform.Look, error) {
+	s.calls = append(s.calls, "set-image "+p+" "+kind)
+	s.sentType, s.sentData = ct, data
+	l := s.look
+	l.LogoIconDarkURL = "https://id.example.test/icon-dark"
+	return l, s.err
+}
+
+func (s *stubLook) RemoveLookImage(_ context.Context, p, kind string) (platform.Look, error) {
+	s.calls = append(s.calls, "remove-image "+p+" "+kind)
+	return s.look, s.err
 }
 
 func (s *stubLook) UploadBackgroundImage(_ context.Context, p, ct string, data []byte) (platform.BackgroundImage, error) {
@@ -106,13 +131,13 @@ func newStubLook() *stubLook {
 		look:    l,
 		draft:   platform.LookDraft{Look: l, ChangeCount: 2},
 		changes: platform.LookChanges{ChangeCount: 1, Changes: []platform.LookChange{{Field: "productName", Live: nil, Draft: "Acme"}}},
-		presets: []platform.LookPreset{{ID: "ink", Name: "Ink", PrimaryColor: "#111111", Font: "inter"}},
+		presets: []platform.LookPreset{{ID: "ink", Name: "Ink", PrimaryColor: "#111111", Font: "inter", Light: platform.LookColors{Page: "#ffffff", Card: "#fafafa", Text: "#111111", Link: "#2255cc", Focus: "#3377ee", Button: "#111111", Hover: "#333333"}, Dark: platform.LookColors{Page: "#050505", Hover: "#cccccc"}}},
 	}
 }
 
 var lookReadTools = []string{"skycloak_get_look", "skycloak_get_look_background_image", "skycloak_get_look_draft", "skycloak_list_look_changes", "skycloak_list_look_presets"}
 
-var lookWriteTools = []string{"skycloak_apply_look_preset", "skycloak_delete_look_background_image", "skycloak_discard_look_draft", "skycloak_preview_look", "skycloak_publish_look", "skycloak_restore_previous_look", "skycloak_revert_look_field", "skycloak_save_look_draft", "skycloak_upload_look_background_image"}
+var lookWriteTools = []string{"skycloak_apply_look_preset", "skycloak_delete_look_background_image", "skycloak_discard_look_draft", "skycloak_preview_look", "skycloak_publish_look", "skycloak_remove_look_image", "skycloak_restore_previous_look", "skycloak_revert_look_field", "skycloak_save_look_draft", "skycloak_set_look_image", "skycloak_upload_look_background_image"}
 
 // Read-only, the look write tools are not offered at all; with writes, every look tool is.
 func TestLookToolsGatedOnWrites(t *testing.T) {
@@ -157,6 +182,8 @@ func TestLookToolsPassAPIErrorsThrough(t *testing.T) {
 		"skycloak_preview_look":                 {},
 		"skycloak_publish_look":                 {"confirm": true},
 		"skycloak_restore_previous_look":        {"confirm": true},
+		"skycloak_set_look_image":               {"image": "logo_icon", "image_base64": pngBase64, "confirm": true},
+		"skycloak_remove_look_image":            {"image": "favicon_dark", "confirm": true},
 	}
 	for name, a := range args {
 		a["project_id"] = "p1"
@@ -226,7 +253,7 @@ func TestListLookChanges(t *testing.T) {
 func TestListLookPresets(t *testing.T) {
 	l := newStubLook()
 	res, out, _ := listLookPresetsHandler(l)(t.Context(), nil, ProjectInput{ProjectID: "p1"})
-	if res.IsError || len(out.Presets) != 1 || !strings.Contains(resultText(res), "Ink (ink)") {
+	if res.IsError || len(out.Presets) != 1 || !strings.Contains(resultText(res), "Ink (ink)") || !strings.Contains(resultText(res), "dark: page #050505") || !strings.Contains(resultText(res), "light: page #ffffff, card #fafafa, text #111111, link #2255cc, focus #3377ee, button #111111, hover #333333") || !strings.Contains(resultText(res), "hover #cccccc") {
 		t.Fatalf("res=%q out=%+v", resultText(res), out)
 	}
 }
@@ -234,6 +261,7 @@ func TestListLookPresets(t *testing.T) {
 // A save changes only the fields given: the rest come from the draft as it is.
 func TestSaveLookDraftKeepsFieldsNotGiven(t *testing.T) {
 	l := newStubLook()
+	l.draft.Look.LogoPosition = "outside"
 	color, accent, links := "#000000", "", []platform.LookLink{}
 	res, _, err := saveLookDraftHandler(l)(t.Context(), nil, SaveLookDraftInput{ProjectID: "p1", PrimaryColor: &color, AccentColor: &accent, Links: &links})
 	if err != nil || res.IsError {
@@ -243,7 +271,7 @@ func TestSaveLookDraftKeepsFieldsNotGiven(t *testing.T) {
 		t.Fatalf("calls = %v", l.calls)
 	}
 	s := l.saved
-	if s.PrimaryColor != "#000000" || s.AccentColor != "" || len(s.Links) != 0 || s.Font != "inter" || s.ProductName != "Acme" || s.TextColor != "#18181b" {
+	if s.LogoPosition != "outside" || s.PrimaryColor != "#000000" || s.AccentColor != "" || len(s.Links) != 0 || s.Font != "inter" || s.ProductName != "Acme" || s.TextColor != "#18181b" {
 		t.Fatalf("saved = %+v", s)
 	}
 	if !strings.Contains(resultText(res), "Nothing is live until") {
@@ -353,7 +381,7 @@ func TestPreviewLookReadsTheDraftOnly(t *testing.T) {
 	if err != nil || res.IsError {
 		t.Fatalf("res=%q err=%v", resultText(res), err)
 	}
-	if !slices.Equal(l.calls, []string{"draft p1"}) {
+	if !slices.Equal(l.calls, []string{"draft p1", "preview-link p1 page"}) {
 		t.Fatalf("calls = %v", l.calls)
 	}
 	if out.Target != "page" || out.Scheme != "dark" || !strings.Contains(resultText(res), "Nothing is live") {
@@ -445,5 +473,89 @@ func TestLiveLookToolsRefuseWithoutConfirm(t *testing.T) {
 	}
 	if len(l.calls) != 0 {
 		t.Fatalf("the API was called without confirm: %v", l.calls)
+	}
+}
+
+func TestSaveLookDraftSetsBadge(t *testing.T) {
+	l := newStubLook()
+	l.look.ShowBadge, l.draft.Look.ShowBadge = true, true
+	off := false
+	res, out, err := saveLookDraftHandler(l)(t.Context(), nil, SaveLookDraftInput{ProjectID: "p1", ShowBadge: &off})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%q err=%v", resultText(res), err)
+	}
+	if l.saved.ShowBadge || out.Look.ShowBadge || strings.Contains(resultText(res), "kept") {
+		t.Fatalf("saved=%+v text=%q", l.saved, resultText(res))
+	}
+	// Left out, the draft's value is sent back unchanged.
+	color := "#000000"
+	if _, _, err := saveLookDraftHandler(l)(t.Context(), nil, SaveLookDraftInput{ProjectID: "p1", PrimaryColor: &color}); err != nil || !l.saved.ShowBadge {
+		t.Fatalf("saved=%+v err=%v", l.saved, err)
+	}
+}
+
+// keepsBadge answers a save as a server does that keeps the badge on.
+type keepsBadge struct{ *stubLook }
+
+func (k *keepsBadge) SaveLookDraft(ctx context.Context, p string, l platform.Look) (platform.LookDraft, error) {
+	l.ShowBadge = true
+	return k.stubLook.SaveLookDraft(ctx, p, l)
+}
+
+func TestSaveLookDraftReportsKeptBadge(t *testing.T) {
+	l := &keepsBadge{newStubLook()}
+	off := false
+	res, out, _ := saveLookDraftHandler(l)(t.Context(), nil, SaveLookDraftInput{ProjectID: "p1", ShowBadge: &off})
+	if res.IsError || !out.Look.ShowBadge || !strings.Contains(resultText(res), "The server kept show_badge at true.") {
+		t.Fatalf("res=%q out=%+v", resultText(res), out.Look)
+	}
+}
+
+func TestGetLookReturnsBadge(t *testing.T) {
+	l := newStubLook()
+	l.look.ShowBadge, l.look.MayRemoveBadge = true, false
+	_, out, _ := getLookHandler(l)(t.Context(), nil, ProjectInput{ProjectID: "p1"})
+	if !out.ShowBadge || out.MayRemoveBadge {
+		t.Fatalf("look = %+v", out)
+	}
+}
+
+func TestLookLogoPosition(t *testing.T) {
+	l := newStubLook()
+	cs := lookSession(t, l)
+	for _, position := range []string{"outside", "inside"} {
+		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{
+			Name:      "skycloak_save_look_draft",
+			Arguments: map[string]any{"project_id": "p1", "logo_position": position},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.IsError || l.saved.LogoPosition != position || !strings.Contains(resultText(res), "logo position "+position) {
+			t.Fatalf("saved = %+v, text = %q", l.saved, resultText(res))
+		}
+	}
+	l.calls = nil
+	res, _, err := revertLookFieldHandler(l)(t.Context(), nil, RevertLookFieldInput{ProjectID: "p1", Field: "logoPosition"})
+	if err != nil || res.IsError || !slices.Equal(l.calls, []string{"revert p1 logoPosition"}) {
+		t.Fatalf("calls = %v, err = %v", l.calls, err)
+	}
+}
+
+func TestLookWriteToolsInREADME(t *testing.T) {
+	data, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme := string(data)
+	for _, name := range lookWriteTools {
+		_, rest, found := strings.Cut(readme, "| `"+name+"` |")
+		row, _, _ := strings.Cut(rest, "\n")
+		if !found || !strings.HasSuffix(row, "| yes |") {
+			t.Errorf("README should list %s as a write tool", name)
+		}
+		if name == "skycloak_save_look_draft" && !strings.Contains(row, "`logo_position`") {
+			t.Error("README should list logo_position for skycloak_save_look_draft")
+		}
 	}
 }

@@ -1,8 +1,8 @@
 {
   "name": "skycloak",
   "displayName": "Skycloak",
-  "version": "0.32.0",
-  "description": "Skycloak is an identity-as-a-service provider whose main managed option today is managed Keycloak. This plugin manages Skycloak clusters, realms, applications, SSO and users through the hosted Skycloak MCP server at https://mcp.skycloak.io.",
+  "version": "0.40.0",
+  "description": "Manage Skycloak from any MCP client: Keycloak clusters, realms, apps, SSO, users, domains, audit events.",
   "author": {
     "name": "Skycloak",
     "url": "https://skycloak.io"
@@ -15,7 +15,6 @@
   "keywords": [
     "skycloak",
     "identity",
-    "idaas",
     "keycloak",
     "managed-keycloak",
     "sso"

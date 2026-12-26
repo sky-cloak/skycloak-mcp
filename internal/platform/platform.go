@@ -396,7 +396,7 @@ func (c *Client) ListApps(ctx context.Context, projectID string) ([]App, error) 
 		}
 		for i := range resp.JSON200.Items {
 			a := &resp.JSON200.Items[i]
-			out = append(out, appFromAPI(a.Id, a.Name, a.OauthId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris))
+			out = append(out, appFromAPI(a.Id, a.Name, a.ClientId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris))
 		}
 		next := resp.JSON200.NextCursor
 		if next == nil || *next == "" {
@@ -439,7 +439,7 @@ func (c *Client) CreateApp(ctx context.Context, projectID, name, clientType stri
 	}
 	a := resp.JSON201
 	return CreatedApp{
-		App:          appFromAPI(a.Id, a.Name, a.OauthId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris),
+		App:          appFromAPI(a.Id, a.Name, a.ClientId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris),
 		ClientSecret: deref(a.ClientSecret),
 	}, nil
 }
@@ -475,11 +475,11 @@ func (c *Client) UpdateApp(ctx context.Context, projectID, appID string, redirec
 		return App{}, c.statusError(resp.HTTPResponse, resp.Body)
 	}
 	a := resp.JSON200
-	return appFromAPI(a.Id, a.Name, a.OauthId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris), nil
+	return appFromAPI(a.Id, a.Name, a.ClientId, string(a.ClientType), a.Protocol, a.RedirectUris, a.PostLogoutRedirectUris), nil
 }
 
-func appFromAPI(id *platformclient.Id, name string, oauthID *string, clientType string, protocol *platformclient.AppProtocol, redirectURIs []string, postLogoutURIs *[]string) App {
-	out := App{Name: name, ClientID: deref(oauthID), Type: clientType, RedirectURIs: redirectURIs}
+func appFromAPI(id *platformclient.Id, name string, clientID *string, clientType string, protocol *platformclient.AppProtocol, redirectURIs []string, postLogoutURIs *[]string) App {
+	out := App{Name: name, ClientID: deref(clientID), Type: clientType, RedirectURIs: redirectURIs}
 	if postLogoutURIs != nil {
 		out.PostLogoutRedirectURIs = *postLogoutURIs
 	}
@@ -542,4 +542,28 @@ func (c *Client) RestoreProject(ctx context.Context, projectID string) (Project,
 		return Project{}, c.statusError(resp.HTTPResponse, resp.Body)
 	}
 	return projectFromAPI(resp.JSON200), nil
+}
+
+// Region is one region a project can be created in, as the tools show it.
+type Region struct {
+	Code        string `json:"code" jsonschema:"the region code to give skycloak_create_project, and the second label of a project's sign-in address"`
+	Name        string `json:"name" jsonschema:"the region's name for people"`
+	DataCountry string `json:"data_country" jsonschema:"the country the region's data is kept in"`
+}
+
+// ListRegions returns the regions a project can be created in, in the order
+// the API offers them.
+func (c *Client) ListRegions(ctx context.Context) ([]Region, error) {
+	resp, err := c.gen.RegionsListWithResponse(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if resp.JSON200 == nil {
+		return nil, c.statusError(resp.HTTPResponse, resp.Body)
+	}
+	out := make([]Region, 0, len(resp.JSON200.Items))
+	for _, r := range resp.JSON200.Items {
+		out = append(out, Region{Code: string(r.Code), Name: r.Name, DataCountry: r.DataCountry})
+	}
+	return out, nil
 }

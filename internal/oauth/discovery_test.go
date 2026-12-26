@@ -178,7 +178,7 @@ func TestDiscoveryRefusesOpenIDMetadataOfAnotherIssuer(t *testing.T) {
 	defer srv.Close()
 	base = srv.URL
 	v := NewVerifier(base, srv.Client())
-	_, err := v.discoverJWKSURI(context.Background())
+	_, _, err := v.discover(context.Background())
 	if err == nil {
 		t.Fatal("metadata of another issuer was accepted")
 	}

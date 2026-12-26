@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/sky-cloak/skycloak-mcp/internal/platformclient"
 )
 
 const draftBody = `{"branding":{"primaryColor":"#112233","accentColor":"#1d64f2","backgroundColor":"#ffffff","textColor":"#18181b","font":"inter","layout":"card","corners":"rounded","links":[{"label":"Terms","url":"https://example.test/terms"}],"logoUrl":"https://acme.example.test/logo"},"changeCount":1,"palette":{"light":{"page":"#ffffff","card":"#ffffff","text":"#18181b","link":"#112233","focus":"#112233","button":"#112233","hover":"#0f1f2f"},"dark":{"page":"#000000","card":"#111111","text":"#eeeeee","link":"#99aabb","focus":"#99aabb","button":"#112233","hover":"#0f1f2f"}},"contrast":[{"mode":"light","foreground":"text","background":"page","ratio":17.5,"minimum":4.5,"passes":true}]}`
@@ -262,6 +264,93 @@ func TestGetBackgroundImageReadsPNGAndJPEG(t *testing.T) {
 		img, err := c.GetBackgroundImage(context.Background(), projID)
 		if err != nil || img.ContentType != tc.ct || img.Width != tc.w || img.Height != tc.h || img.Size != len(tc.body) {
 			t.Fatalf("%s: img=%+v err=%v", tc.ct, img, err)
+		}
+	}
+}
+
+func TestLookBadge(t *testing.T) {
+	var sent []string
+	body := `{"primaryColor":"#112233","font":"inter","links":[],"showBadge":false,"mayRemoveBadge":true}`
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if r.Method == "PUT" {
+			sent = append(sent, string(b))
+		}
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		writeJSON(w, 200, `{"branding":`+body+`,"changeCount":1,"palette":{"light":{},"dark":{}},"contrast":[]}`)
+	})
+	d, err := c.SaveLookDraft(context.Background(), projID, Look{PrimaryColor: "#112233", Font: "inter"})
+	if err != nil || len(sent) != 1 || !strings.Contains(sent[0], `"showBadge":false`) {
+		t.Fatalf("sent=%v err=%v", sent, err)
+	}
+	if d.Look.ShowBadge || !d.Look.MayRemoveBadge {
+		t.Fatalf("look = %+v", d.Look)
+	}
+	// An answer with no badge field is a badge that shows.
+	l := lookFromAPI(&platformclient.Branding{})
+	if !l.ShowBadge || l.MayRemoveBadge {
+		t.Fatalf("look = %+v", l)
+	}
+}
+
+func TestLookPreviewLink(t *testing.T) {
+	var sent []string
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		route := r.Method + " " + r.URL.Path
+		if route == "GET /v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		sent = append(sent, route+" "+string(b))
+		writeJSON(w, 200, `{"url":"https://api.example.test/v1/preview-link/signed","expiresAt":"2026-12-16T10:15:00Z"}`)
+	})
+	link, err := c.CreateLookPreviewLink(context.Background(), projID, Look{PrimaryColor: "#112233", Font: "inter", ProductName: "Acme"}, "sign_up")
+	if err != nil || link.URL != "https://api.example.test/v1/preview-link/signed" || link.ExpiresAt != "2026-12-16T10:15:00Z" {
+		t.Fatalf("link=%+v err=%v", link, err)
+	}
+	if len(sent) != 1 || !strings.HasPrefix(sent[0], "POST /v1/workspaces/"+wsID+"/projects/"+projID+"/branding/preview-link {") {
+		t.Fatalf("sent = %v", sent)
+	}
+	for _, want := range []string{`"screen":"sign_up"`, `"primaryColor":"#112233"`, `"productName":"Acme"`} {
+		if !strings.Contains(sent[0], want) {
+			t.Errorf("request lacks %s: %s", want, sent[0])
+		}
+	}
+}
+
+func TestLookPreviewLinkRefusal(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workspaces" {
+			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+			return
+		}
+		writeProblem(w, 400, `{"code":"invalid_request","message":"screen is not one of the screens."}`)
+	})
+	_, err := c.CreateLookPreviewLink(context.Background(), projID, Look{PrimaryColor: "#112233", Font: "system"}, "home")
+	if e, ok := AsAPIError(err); !ok || e.StatusCode != 400 {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestLookLogoPosition(t *testing.T) {
+	if lookToDraftInput(Look{}).LogoPosition != nil || lookToAPI(Look{}).LogoPosition != nil {
+		t.Fatal("unset logo position should be omitted")
+	}
+	for _, layout := range []string{"card", "split", "full"} {
+		for _, position := range []string{"inside", "outside"} {
+			l := Look{Layout: layout, LogoPosition: position}
+			b := lookToAPI(l)
+			if got := lookFromAPI(&b); got.LogoPosition != position || got.Layout != layout {
+				t.Errorf("preview for %s %s = %+v", layout, position, got)
+			}
+			in := lookToDraftInput(l)
+			if in.LogoPosition == nil || string(*in.LogoPosition) != position || in.Layout == nil || string(*in.Layout) != layout {
+				t.Errorf("draft for %s %s = %+v", layout, position, in)
+			}
 		}
 	}
 }

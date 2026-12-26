@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -43,6 +44,8 @@ type Session struct {
 	// ReadOnly is true when the member's role only reads; Note then says who can write.
 	ReadOnly bool
 	Note     string
+	// owner digests the subject and grant the key was issued for: see Forget.
+	owner string
 }
 
 // WorkspaceChoice is one workspace a person who belongs to several could mean.
@@ -56,11 +59,17 @@ type WorkspaceChoice struct {
 type ExchangeError struct {
 	Status int
 	// Detail is the exchange's own sentence, when it gave one.
-	Detail     string
+	Detail string
+	// Picked is true when the sign-in had picked the workspace, so the server
+	// address has nothing to do with a refusal of it.
+	Picked     bool
 	Workspaces []WorkspaceChoice
 }
 
 func (e *ExchangeError) Error() string {
+	if e.Picked && e.Status == http.StatusForbidden {
+		return orText(e.Detail, "access to the workspace picked at sign-in was refused")
+	}
 	switch e.Status {
 	case http.StatusBadRequest:
 		if len(e.Workspaces) > 0 {
@@ -104,8 +113,8 @@ var ErrConnectAgain = errors.New("the sign-in for this connection has ended: rec
 
 // Exchanger swaps a verified sign-in for a session key and keeps it until it
 // lapses. The cache is keyed by a digest of the token's subject, the named
-// workspace and the token's grant_id when it has one, never by the token or the
-// key: a key minted for a grant that has ended is never served to the next one.
+// workspace, its workspaces claim and its grant_id when it has them, never by
+// the token or the key: a key minted for a grant that has ended is never served to the next one.
 type Exchanger struct {
 	endpoint string
 	hc       *http.Client
@@ -113,8 +122,10 @@ type Exchanger struct {
 
 	mu       sync.Mutex
 	sessions map[string]*Session
-	clock    func() time.Time
-	mint     singleflight.Group
+	// minting is the exchanges now running: see Forget.
+	minting grant.Minting
+	clock   func() time.Time
+	mint    singleflight.Group
 }
 
 // NewExchanger returns an Exchanger against the API at endpoint, the same
@@ -127,6 +138,7 @@ func NewExchanger(endpoint string, hc *http.Client) *Exchanger {
 		endpoint: strings.TrimRight(endpoint, "/"),
 		hc:       hc,
 		sessions: map[string]*Session{},
+		minting:  grant.Minting{},
 		clock:    time.Now,
 	}
 }
@@ -165,22 +177,35 @@ func (e *Exchanger) Session(ctx context.Context, token, subject, workspaceID str
 		if s := e.cached(key); s != nil {
 			return s, nil
 		}
+		owner := sessionDigest(subject, "", grant.Key(token))
+		e.mu.Lock()
+		done := e.minting.Start(owner)
+		e.mu.Unlock()
 		// Detached: the result serves every caller waiting on this flight.
 		s, err := e.request(context.WithoutCancel(ctx), token, workspaceID)
+		pick := grant.Pick(token, grant.SidePlatform)
+		if err == nil && !grant.Answers(pick, s.WorkspaceID) {
+			err = errors.New("session key exchange: the answer is for another workspace than the one picked at sign-in")
+		}
+		e.mu.Lock()
+		// A sign-in that ended meanwhile leaves no key behind.
+		if keep := done(); keep && err == nil {
+			s.owner = owner
+			e.evictLocked(e.clock())
+			e.sessions[key] = s
+		}
+		e.mu.Unlock()
 		if err != nil {
 			status := 0
 			var refusal *ExchangeError
 			if errors.As(err, &refusal) {
 				status = refusal.Status
+				refusal.Picked = pick != ""
 			}
 			e.log("session key exchange: request=%s grant=%q workspace=%q result=refused status=%d", requestID(ctx), grant.Label(token), workspaceID, status)
 			return nil, err
 		}
 		e.log("session key exchange: request=%s grant=%q workspace=%q result=ok key=%s expires=%s", requestID(ctx), grant.Label(token), s.WorkspaceID, keyID(s.APIKey), s.ExpiresAt.UTC().Format(time.RFC3339))
-		e.mu.Lock()
-		e.evictLocked(e.clock())
-		e.sessions[key] = s
-		e.mu.Unlock()
 		return s, nil
 	})
 	if err != nil {
@@ -191,25 +216,52 @@ func (e *Exchanger) Session(ctx context.Context, token, subject, workspaceID str
 
 // Renew is Session after the API refused stale, a key this sign-in was
 // served: every cached entry holding it is dropped and, unless another call
-// already replaced it, the token is exchanged again. A refusal of that exchange
-// is ErrConnectAgain.
+// already replaced it, the token is exchanged again. The new session takes the
+// place of the dropped ones of its workspace, so a request that named none does
+// not exchange again and land in another default. A refusal of that exchange is
+// ErrConnectAgain.
 func (e *Exchanger) Renew(ctx context.Context, token, subject, workspaceID, stale string) (*Session, error) {
-	dropped := 0
+	dropped := map[string]string{} // cache key to the workspace it served
 	e.mu.Lock()
 	for k, s := range e.sessions {
 		if s.APIKey == stale {
 			delete(e.sessions, k)
-			dropped++
+			dropped[k] = s.WorkspaceID
 		}
 	}
 	e.mu.Unlock()
-	e.log("session key evicted after an API 401: request=%s grant=%q key=%s entries=%d", requestID(ctx), grant.Label(token), keyID(stale), dropped)
+	e.log("session key evicted after an API 401: request=%s grant=%q key=%s entries=%d", requestID(ctx), grant.Label(token), keyID(stale), len(dropped))
 	s, err := e.Session(ctx, token, subject, workspaceID)
 	var refusal *ExchangeError
 	if errors.As(err, &refusal) && (refusal.Status == http.StatusUnauthorized || refusal.Status == http.StatusForbidden) {
 		return nil, fmt.Errorf("%w (%s)", ErrConnectAgain, refusal.Error())
 	}
-	return s, err
+	if err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.sessions[sessionDigest(subject, workspaceID, grant.Key(token))] != s {
+		return s, nil // the sign-in ended meanwhile, so no entry may hold it
+	}
+	for k, workspace := range dropped {
+		if _, taken := e.sessions[k]; !taken && workspace == s.WorkspaceID {
+			e.evictLocked(e.clock())
+			e.sessions[k] = s
+		}
+	}
+	return s, nil
+}
+
+// Forget drops every key held for subject under token's grant, whatever
+// workspace it is for, and those an exchange is still fetching. Call it when the
+// token has ended.
+func (e *Exchanger) Forget(token, subject string) {
+	owner := sessionDigest(subject, "", grant.Key(token))
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.minting.Forget(owner)
+	maps.DeleteFunc(e.sessions, func(_ string, s *Session) bool { return s.owner == owner })
 }
 
 func (e *Exchanger) cached(key string) *Session {

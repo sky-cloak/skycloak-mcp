@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -93,22 +94,24 @@ type Session struct {
 	PickReason    string
 	ExpiresAt     time.Time
 	Scopes        []string
+	// owner digests the subject and grant the key was minted for: see Forget.
+	owner string
 }
 
 // Exchanger swaps a verified Keycloak access token for a short-lived Skycloak
 // API key, and remembers the result until it is nearly spent.
 //
 // The cache is keyed by a digest of the token's subject, the requested
-// workspace and the token's grant_id when it has one, never by the token or the
-// key: two tokens of one grant are the same session, a reconnect (a new grant)
+// workspace, its workspaces claim and its grant_id when it has them, never by
+// the token or the key: two tokens of one grant are the same session, a reconnect (a new grant)
 // never reuses the key of the grant it replaced, and nothing secret is used as a
 // map key. Tokens with no grant_id share one session per (user, workspace).
 //
 // A cached session also freezes the caller's scopes, so a role changed mid-key
-// is only picked up at the next refresh. Re-minting sooner to catch that would
-// cost more than it buys: the dashboard rotates its one key per (user,
-// workspace) in place, so every extra mint invalidates the key another replica
-// is still serving. An empty grant is the exception, and is never cached.
+// is only picked up at the next refresh. Exchanging sooner to catch that would
+// cost more than it buys: every exchange creates another key, and the keys a
+// person can hold for a workspace are limited. An empty grant is the exception,
+// and is never cached.
 type Exchanger struct {
 	dashboardURL string
 	hc           *http.Client
@@ -117,11 +120,11 @@ type Exchanger struct {
 
 	mu       sync.Mutex
 	sessions map[string]*Session
-	clock    func() time.Time
-	// mint coalesces concurrent misses for the same session. The dashboard keeps
-	// one live key per (user, workspace) and rotates it in place, so two mints
-	// racing would leave whichever request finished first holding a key that has
-	// already been replaced.
+	// minting is the exchanges now running: see Forget.
+	minting grant.Minting
+	clock   func() time.Time
+	// mint coalesces concurrent misses for the same session, so a burst of
+	// requests creates one key rather than one each.
 	mint singleflight.Group
 }
 
@@ -136,6 +139,7 @@ func NewExchanger(dashboardURL string, hc *http.Client) *Exchanger {
 		hc:           hc,
 		timeout:      exchangeTimeout,
 		sessions:     map[string]*Session{},
+		minting:      grant.Minting{},
 		clock:        time.Now,
 	}
 }
@@ -187,11 +191,21 @@ func (e *Exchanger) SessionFor(ctx context.Context, token, subject, workspaceID,
 			detached, cancel = context.WithDeadline(detached, deadline)
 			defer cancel()
 		}
+		owner := sessionKey(subject, "", "", grantKey)
+		e.mu.Lock()
+		done := e.minting.Start(owner)
+		e.mu.Unlock()
 		minted, err := e.request(detached, token, workspaceID, organization)
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		keep := done()
 		if err != nil {
 			// Deliberately not cached: a dashboard blip must not lock the caller
 			// out for the rest of the key's lifetime.
 			return nil, err
+		}
+		if !grant.Answers(grant.Pick(token, grant.SideManagedKeycloak), minted.WorkspaceID) {
+			return nil, fmt.Errorf("%w: the answer is for another workspace than the one picked at sign-in", ErrExchangeFailed)
 		}
 		if len(minted.Scopes) == 0 {
 			// A grant of nothing is what a user gets between connecting and having
@@ -202,24 +216,37 @@ func (e *Exchanger) SessionFor(ctx context.Context, token, subject, workspaceID,
 			// server yet anyway.
 			return minted, nil
 		}
-		e.mu.Lock()
+		if !keep {
+			// The sign-in ended meanwhile. Whoever waits was let in before that.
+			return minted, nil
+		}
+		minted.owner = owner
 		e.evictLocked(e.clock())
 		e.sessions[key] = minted
 		// Also index under the workspace the dashboard actually chose. Asking for
 		// no workspace and asking for that same workspace by id are the same
-		// session, and the dashboard rotates one key per (user, workspace) in
-		// place: without this, the two spellings would mint over each other and
-		// each would go on serving a key the other had just replaced.
+		// session: without this, each spelling would exchange for a key of its
+		// own.
 		if resolved := sessionKey(subject, minted.WorkspaceID, organization, grantKey); resolved != key {
 			e.sessions[resolved] = minted
 		}
-		e.mu.Unlock()
 		return minted, nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return result.(*Session), nil
+}
+
+// Forget drops every key held for subject under token's grant, whatever
+// workspace it is for, and those an exchange is still fetching. Call it when the
+// token has ended.
+func (e *Exchanger) Forget(token, subject string) {
+	owner := sessionKey(subject, "", "", grant.Key(token))
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.minting.Forget(owner)
+	maps.DeleteFunc(e.sessions, func(_ string, s *Session) bool { return s.owner == owner })
 }
 
 // evictLocked drops lapsed entries, and if the cache is still full, the entry
@@ -276,7 +303,7 @@ func (e *Exchanger) request(ctx context.Context, token, workspaceID, organizatio
 	if err != nil {
 		// http.Client errors quote the request URL but never headers, so the
 		// token cannot ride along here.
-		return nil, fmt.Errorf("%w: %s", ErrExchangeFailed, err)
+		return nil, fmt.Errorf("%w: %w", ErrExchangeFailed, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -286,7 +313,7 @@ func (e *Exchanger) request(ctx context.Context, token, workspaceID, organizatio
 
 	var out sessionKeyResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
-		return nil, fmt.Errorf("%w: decoding the response: %s", ErrExchangeFailed, err)
+		return nil, fmt.Errorf("%w: decoding the response: %w", ErrExchangeFailed, err)
 	}
 	if out.APIKey == "" {
 		return nil, fmt.Errorf("%w: the dashboard returned no key", ErrExchangeFailed)
@@ -350,7 +377,7 @@ func message(from, fallback string) string {
 // sessionKey digests the identity of a session. The subject is not secret, but
 // hashing keeps identifiers out of any map dump or profile.
 // A token with no grant claim keeps the key it had before grants were part of
-// it, so refreshing it does not mint (and rotate) a key.
+// it, so refreshing it does not exchange for another key.
 func sessionKey(subject, workspaceID, organization, grantKey string) string {
 	id := subject + "\x00" + workspaceID + "\x00" + organization
 	if grantKey != "" {
