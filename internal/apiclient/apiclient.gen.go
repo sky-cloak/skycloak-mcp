@@ -976,6 +976,9 @@ type CAPTCHAConfig struct {
 
 	// EnabledRealms Realm IDs where CAPTCHA challenges are presented during the login flow.
 	EnabledRealms *[]string `json:"enabled_realms,omitempty"`
+
+	// Warning Set on the answer to an update that saved but could not cover every custom domain. Ignored in requests.
+	Warning *string `json:"warning,omitempty"`
 }
 
 // CAPTCHADomain A hostname registered for CAPTCHA protection.
@@ -2298,6 +2301,9 @@ type Extension struct {
 	PreviousVersions []ExtensionVersionInfo    `json:"previous_versions"`
 	QuickStartSteps  nullable.Nullable[string] `json:"quick_start_steps" validate:"omitnil,max=500"`
 	RepositoryUrl    nullable.Nullable[string] `json:"repository_url" validate:"omitnil,max=500"`
+
+	// RequiredActionIds Required action provider ids this catalog extension provides. Uninstalling it unregisters them from every realm of the cluster. Absent when none are recorded.
+	RequiredActionIds *[]string `json:"required_action_ids,omitempty"`
 
 	// ScanMessage Human-readable scan result. Present when `scan_status` is `rejected` (names the detected signature) or `failed` (says the scan could not complete).
 	ScanMessage nullable.Nullable[string] `json:"scan_message" validate:"omitnil,max=500"`
@@ -21795,6 +21801,7 @@ type UpdateClusterResponse struct {
 	JSON200                   *Cluster
 	ApplicationproblemJSON400 *ErrorBody
 	ApplicationproblemJSON401 *ErrorBody
+	ApplicationproblemJSON402 *PlanLimitErrorBody
 	ApplicationproblemJSON403 *ErrorBody
 	ApplicationproblemJSON404 *ErrorBody
 	ApplicationproblemJSON409 *ErrorBody
@@ -29696,6 +29703,13 @@ func ParseUpdateClusterResponse(rsp *http.Response) (*UpdateClusterResponse, err
 			return nil, err
 		}
 		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 402:
+		var dest PlanLimitErrorBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON402 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorBody
