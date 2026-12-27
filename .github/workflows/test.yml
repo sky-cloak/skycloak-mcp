@@ -39,7 +39,8 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
-          cache: true
+          # This job also runs the release build, which never uses a shared cache.
+          cache: false
       - name: Verify the Docker builder matches go.mod
         run: |
           version=$(awk '$1 == "go" {print $2}' go.mod)
