@@ -1202,6 +1202,10 @@ paths:
         Cancelling a major upgrade mid-flight via `POST /clusters/{cluster_id}/upgrades/cancel` is possible but risky
         if migrations have already been applied.
 
+        **Size**
+
+        A larger `size` must be included in your plan, the same as when creating a cluster (`402` otherwise).
+
         **Public access**
 
         Set `public_access` to `false` to serve the cluster only on its private link hostname. This needs the
@@ -1236,6 +1240,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ErrorBody'
+        '402':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PlanLimitErrorBody'
         '403':
           description: Access is forbidden.
           content:
@@ -2299,8 +2309,8 @@ paths:
       description: |-
         Starts a backup now, kept for `retention_days` (1 to the plan maximum). It is listed with type `manual`.
 
-        Returns `409` while another backup of the cluster is queued or running, or while the
-        cluster is still provisioning, and `402` on plans without managed backups.
+        Returns `409` while another backup or a restore of the cluster is pending or running, or
+        while the cluster is still provisioning, and `402` on plans without managed backups.
 
         Required scope: `clusters:backups:write`
       parameters:
@@ -2964,7 +2974,7 @@ paths:
     post:
       operationId: restoreBackupRealm
       summary: Restore one realm in place
-      description: "List the backup's realms first. Restoring replaces the realm on its original cluster. Sessions and later changes are lost. Returns 409 while another restore runs. Required scope: `clusters:backups:write`."
+      description: "List the backup's realms first. Restoring replaces the realm on its original cluster. Sessions, refresh tokens, offline tokens and later changes are lost. The `master` realm is refused, and a realm with more than 20,000 users or 25 MB exported ends as failed with nothing deleted. Returns 409 while another restore runs. Required scope: `clusters:backups:write`."
       parameters:
         - name: cluster_id
           in: path
@@ -24608,6 +24618,9 @@ components:
             x-oapi-codegen-extra-tags:
               validate: omitnil,max=500
           description: Realm IDs where CAPTCHA challenges are presented during the login flow.
+        warning:
+          type: string
+          description: Set on the answer to an update that saved but could not cover every custom domain. Ignored in requests.
     CAPTCHADomain:
       type: object
       required:
@@ -27010,6 +27023,13 @@ components:
             x-oapi-codegen-extra-tags:
               validate: omitnil,max=500
           description: Event listener ids this catalog extension provides. Uninstalling it removes them from `eventsListeners` in every realm of the cluster. Absent when none are recorded.
+        required_action_ids:
+          type: array
+          items:
+            type: string
+            x-oapi-codegen-extra-tags:
+              validate: omitnil,max=500
+          description: Required action provider ids this catalog extension provides. Uninstalling it unregisters them from every realm of the cluster. Absent when none are recorded.
         description:
           type: string
           x-oapi-codegen-extra-tags:
@@ -28190,7 +28210,7 @@ components:
           type: string
           maxLength: 2048
           format: uri
-          description: 'Custom icon for the login button, as an absolute http(s) URL. Providers created from a template or recipe return the bundled icon''s path instead, such as `/images/microsoft.svg`, which is accepted back unchanged.'
+          description: Custom icon for the login button, as an absolute http(s) URL. Providers created from a template or recipe return the bundled icon's path instead, such as `/images/microsoft.svg`, which is accepted back unchanged.
         button_text:
           type: string
           maxLength: 100
