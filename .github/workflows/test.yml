@@ -41,6 +41,9 @@ jobs:
           go-version-file: go.mod
           # This job also runs the release build, which never uses a shared cache.
           cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
       - name: Verify the Docker builder matches go.mod
         run: |
           version=$(awk '$1 == "go" {print $2}' go.mod)
@@ -51,7 +54,16 @@ jobs:
           git diff --exit-code go.mod go.sum
       - name: Vet
         run: go vet ./...
+      # The template tests always sign in against a stand-in. With these set
+      # they also sign in against the sign-in engine the settings name; a run
+      # without the password, such as one from a fork, uses the stand-in alone.
       - name: Test (race + coverage)
+        env:
+          SIGN_IN_TEST_ISSUER: ${{ vars.SIGN_IN_TEST_ISSUER }}
+          SIGN_IN_TEST_CLIENT_ID: ${{ vars.SIGN_IN_TEST_CLIENT_ID }}
+          SIGN_IN_TEST_REDIRECT_URI: ${{ vars.SIGN_IN_TEST_REDIRECT_URI }}
+          SIGN_IN_TEST_USERNAME: ${{ vars.SIGN_IN_TEST_USERNAME }}
+          SIGN_IN_TEST_PASSWORD: ${{ secrets.SIGN_IN_TEST_PASSWORD }}
         run: go test -v -race -coverprofile=coverage.out ./...
       - name: Build
         run: go build ./...

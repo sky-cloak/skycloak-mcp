@@ -2,7 +2,7 @@ BINARY := skycloak-mcp
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build test test-race lint run inspector tidy docker generate platform-spec
+.PHONY: build test test-race lint run inspector tidy docker generate platform-spec sign-in-check
 
 build: ## Build the server binary
 	go build -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/skycloak-mcp
@@ -18,6 +18,9 @@ lint: ## Lint (golangci-lint must be installed)
 
 run: build ## Run on stdio for local MCP Inspector / client testing
 	./bin/$(BINARY) --transport stdio
+
+sign-in-check: ## Run the sign-in check by hand: make sign-in-check API=<API address> EMAIL=<your address> [ARGS=...]
+	go run ./test/signincheck -api "$(API)" -email "$(EMAIL)" $(ARGS)
 
 inspector: build ## Launch the MCP Inspector against the local binary
 	npx @modelcontextprotocol/inspector ./bin/$(BINARY) --transport stdio

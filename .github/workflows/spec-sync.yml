@@ -67,11 +67,14 @@ jobs:
       - name: Regenerate the API client
         run: make generate
 
+      # Left out are the tests that install packages from the npm registry:
+      # this job only checks the new client, and it mints a release token
+      # later.
       - name: Build & test against the new client
         id: verify
         continue-on-error: true
         run: |
-          go build ./... && go test ./...
+          go build ./... && go test -skip '^(TestSignInTemplatesSignInWithPKCE|TestSignInCheck.*)$' ./...
 
       - name: Compute API coverage report
         id: coverage

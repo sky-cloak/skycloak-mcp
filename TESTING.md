@@ -18,12 +18,14 @@ Every PR that adds or changes behavior MUST include, in the same PR:
 |---|---|---|---|
 | Unit | Tool handlers (mocked `API`), client (httptest) | `make test` / `make test-race` | CI on every push/PR |
 | Schema | `TestRegister` — every tool's input/output schema infers cleanly | `go test ./internal/tools` | CI |
+| Templates | Each sign-in code template is scaffolded into an app, started and signed in to with PKCE, against a stand-in for the sign-in engine and, when the `SIGN_IN_TEST_*` settings name one, a real engine. Needs node, npm and the npm registry; skipped with `-short` or without node, except in CI | `go test ./internal/tools -run TestSignInTemplatesSignInWithPKCE` | CI on every push/PR |
 | Lint | govet, staticcheck, revive, errcheck, … | `make lint` | CI |
 | Tidy | `go.mod`/`go.sum` committed & tidy | `go mod tidy && git diff --exit-code` | CI |
 | Inspector | Manual protocol/annotation check | `make inspector` | pre-release |
 | Integration | Smoke vs a dev workspace (read-only by default) | `SKYCLOAK_API_KEY=… make run` + Inspector | pre-release |
+| Sign-in check | By hand against a development environment: emailed-code sign-in, create a project, add Google on dev keys, create an app, the sign-in code prompt, then a sign-in in the scaffolded app. Checks the Google button on the sign-in page, prints the elapsed time and fails over 5 minutes | `make sign-in-check API=… EMAIL=…` | pre-release |
 
-The mocked-`API` interface in `internal/tools` is the key to fast, deterministic tool tests — handlers never hit the network in unit tests.
+The mocked-`API` interface in `internal/tools` is the key to fast, deterministic tool tests: handlers never hit the network in unit tests. The template tests and the tests of the sign-in check are the exception: they install the app's packages from the npm registry.
 
 ## Running locally
 
@@ -32,6 +34,7 @@ make test-race                 # unit tests + race + coverage
 make lint                      # golangci-lint
 SKYCLOAK_API_KEY=sk_sc_... make run        # stdio, against the real API
 make inspector                 # MCP Inspector against the local binary
+make sign-in-check API=https://console.example.com/api EMAIL=you@example.com   # the sign-in check; asks for the emailed code
 ```
 
 ## Versioning
