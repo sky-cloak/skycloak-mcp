@@ -31,13 +31,19 @@ type Look struct {
 	LogoPosition    string     `json:"logo_position,omitempty" jsonschema:"inside (default) or outside the card, above it"`
 	ProductName     string     `json:"product_name,omitempty" jsonschema:"the product name shown on the page and in the emails"`
 	Links           []LookLink `json:"links" jsonschema:"the links at the foot of the page and the emails"`
+	ShowBadge       bool       `json:"show_badge" jsonschema:"whether the hosted sign-in pages show the badge; this is the value the server keeps, which may stay true when the setting cannot be turned off"`
+	MayRemoveBadge  bool       `json:"may_remove_badge" jsonschema:"whether the badge can be turned off; read-only"`
 	LogoURL         string     `json:"logo_url,omitempty" jsonschema:"where the live logo is served; the draft cannot change it"`
 	LogoDarkURL     string     `json:"logo_dark_url,omitempty" jsonschema:"where the live logo for dark mode is served; empty when not set"`
-	LogoIconURL     string     `json:"logo_icon_url,omitempty" jsonschema:"where the live logo icon for light mode is served; empty when not set"`
-	LogoIconDarkURL string     `json:"logo_icon_dark_url,omitempty" jsonschema:"where the live logo icon for dark mode is served; empty when not set"`
-	FaviconURL      string     `json:"favicon_url,omitempty" jsonschema:"where the live favicon for light mode is served; empty when not set"`
-	FaviconDarkURL  string     `json:"favicon_dark_url,omitempty" jsonschema:"where the live favicon for dark mode is served; empty when not set"`
-	UpdatedAt       string     `json:"updated_at,omitempty" jsonschema:"when the look last changed"`
+
+	// DarkPageLogoContrast is nil when there is no logo or its colors cannot be worked out.
+	DarkPageLogoContrast *LookContrast `json:"dark_page_logo_contrast,omitempty" jsonschema:"how well the logo the dark sign-in page shows (the dark logo when set, otherwise the logo) reads on the dark page color; left out when there is no logo or its colors cannot be worked out"`
+
+	LogoIconURL     string `json:"logo_icon_url,omitempty" jsonschema:"where the live logo icon for light mode is served; empty when not set"`
+	LogoIconDarkURL string `json:"logo_icon_dark_url,omitempty" jsonschema:"where the live logo icon for dark mode is served; empty when not set"`
+	FaviconURL      string `json:"favicon_url,omitempty" jsonschema:"where the live favicon for light mode is served; empty when not set"`
+	FaviconDarkURL  string `json:"favicon_dark_url,omitempty" jsonschema:"where the live favicon for dark mode is served; empty when not set"`
+	UpdatedAt       string `json:"updated_at,omitempty" jsonschema:"when the look last changed"`
 }
 
 // LookColors are the colors one mode of a draft gives the sign-in page.
@@ -102,7 +108,7 @@ type LookPreset struct {
 }
 
 // LookFields are the fields a draft can differ in, as revert takes them.
-var LookFields = []string{"primaryColor", "accentColor", "backgroundColor", "textColor", "font", "layout", "corners", "logoPosition", "productName", "links"}
+var LookFields = []string{"primaryColor", "accentColor", "backgroundColor", "textColor", "font", "layout", "corners", "logoPosition", "productName", "links", "showBadge"}
 
 // LookPresetIDs are the presets a draft can start from.
 var LookPresetIDs = []string{"classic", "ink", "paper", "lagoon", "bloom"}
@@ -128,9 +134,15 @@ func lookFromAPI(b *platformclient.Branding) Look {
 		FaviconURL:      nullableString(b.FaviconUrl),
 		FaviconDarkURL:  nullableString(b.FaviconDarkUrl),
 		Links:           []LookLink{},
+		ShowBadge:       b.ShowBadge == nil || *b.ShowBadge,
+		MayRemoveBadge:  b.MayRemoveBadge != nil && *b.MayRemoveBadge,
 	}
 	for _, l := range b.Links {
 		out.Links = append(out.Links, LookLink{Label: l.Label, URL: l.Url})
+	}
+	if c, err := b.DarkPageLogoContrast.Get(); err == nil {
+		lc := contrastFromAPI(c)
+		out.DarkPageLogoContrast = &lc
 	}
 	if b.UpdatedAt != nil {
 		out.UpdatedAt = b.UpdatedAt.UTC().Format(time.RFC3339)
@@ -166,6 +178,7 @@ func lookToAPI(l Look) platformclient.Branding {
 		LogoPosition:    (*platformclient.BrandingLogoPosition)(optional(l.LogoPosition)),
 		ProductName:     optional(l.ProductName),
 		Links:           linksToAPI(l.Links),
+		ShowBadge:       &l.ShowBadge,
 	}
 }
 
@@ -182,6 +195,7 @@ func lookToDraftInput(l Look) platformclient.BrandingDraftInput {
 		LogoPosition:    (*platformclient.BrandingLogoPosition)(optional(l.LogoPosition)),
 		ProductName:     optional(l.ProductName),
 		Links:           linksToAPI(l.Links),
+		ShowBadge:       &l.ShowBadge,
 	}
 	if l.Layout != "" {
 		v := platformclient.BrandingLayout(l.Layout)
@@ -198,6 +212,13 @@ func colorsFromAPI(c platformclient.BrandingPaletteColors) LookColors {
 	return LookColors{Page: c.Page, Card: c.Card, Text: c.Text, Link: c.Link, Focus: c.Focus, Button: c.Button, Hover: c.Hover}
 }
 
+func contrastFromAPI(c platformclient.BrandingContrast) LookContrast {
+	return LookContrast{
+		Mode: string(c.Mode), Foreground: c.Foreground, Background: c.Background,
+		Ratio: c.Ratio, Minimum: c.Minimum, Passes: c.Passes,
+	}
+}
+
 func draftFromAPI(d *platformclient.BrandingDraft) LookDraft {
 	out := LookDraft{
 		Look:        lookFromAPI(&d.Branding),
@@ -206,10 +227,7 @@ func draftFromAPI(d *platformclient.BrandingDraft) LookDraft {
 		Contrast:    []LookContrast{},
 	}
 	for _, c := range d.Contrast {
-		out.Contrast = append(out.Contrast, LookContrast{
-			Mode: string(c.Mode), Foreground: c.Foreground, Background: c.Background,
-			Ratio: c.Ratio, Minimum: c.Minimum, Passes: c.Passes,
-		})
+		out.Contrast = append(out.Contrast, contrastFromAPI(c))
 	}
 	return out
 }
@@ -480,10 +498,26 @@ func (l Look) String() string {
 	if len(l.Links) > 0 {
 		s += fmt.Sprintf(", %d link(s)", len(l.Links))
 	}
+	if !l.ShowBadge {
+		s += ", badge off"
+	}
 	if l.LogoURL != "" {
 		s += ", logo " + l.LogoURL
 	}
-	for _, img := range []struct{ name, url string }{{"dark logo", l.LogoDarkURL}, {"logo icon", l.LogoIconURL}, {"dark logo icon", l.LogoIconDarkURL}, {"favicon", l.FaviconURL}, {"dark favicon", l.FaviconDarkURL}} {
+	if l.LogoDarkURL != "" {
+		s += ", dark logo " + l.LogoDarkURL
+	}
+	if c := l.DarkPageLogoContrast; c != nil {
+		shown, result := "logo", "fails"
+		if l.LogoDarkURL != "" {
+			shown = "dark logo"
+		}
+		if c.Passes {
+			result = "passes"
+		}
+		s += fmt.Sprintf(", %s contrast on the dark page %.2f (needs %.1f, %s)", shown, c.Ratio, c.Minimum, result)
+	}
+	for _, img := range []struct{ name, url string }{{"logo icon", l.LogoIconURL}, {"dark logo icon", l.LogoIconDarkURL}, {"favicon", l.FaviconURL}, {"dark favicon", l.FaviconDarkURL}} {
 		if img.url != "" {
 			s += ", " + img.name + " " + img.url
 		}

@@ -2,45 +2,29 @@ name: sync-watch
 
 # A bot PR (the spec sync, or a release's plugin manifest bump) can fail a
 # required check and sit unseen: with auto-merge armed it waits forever, and
-# with it withdrawn nothing merges. When `test` fails on the bot's PR, assign
-# a maintainer once and say what failed.
+# with it withdrawn nothing merges. When `test` fails on the bot's PR, it
+# calls this to assign a maintainer once and say what failed.
+# The token permissions come from the calling job in test.yml.
 on:
-  workflow_run:
-    workflows: [test]
-    types: [completed]
-    branches: [chore/openapi-sync, chore/plugin-manifests]
-
-permissions:
-  contents: read
-  actions: read
-  issues: write
-  # Assigning and commenting on a pull request goes through the issues API, but
-  # some paths are refused without pull-requests: write as well.
-  pull-requests: write
+  workflow_call:
 
 concurrency:
   # One group per bot branch: a shared group keeps one pending run, so a newer
   # run for one branch could replace a queued run for the other.
-  group: sync-watch-${{ github.event.workflow_run.head_branch }}
+  group: sync-watch-${{ github.head_ref }}
   cancel-in-progress: false
 
 jobs:
   assign:
-    # Runs from this repo only: a fork PR can name its branch like a bot branch
-    # and even point at the bot PR's commit.
-    if: >-
-      github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Assign a maintainer to the stuck bot PR
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           BOT: skycloak-releaser-bot[bot]
           ASSIGNEE: gmolaire
         run: |

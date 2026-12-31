@@ -16,6 +16,14 @@ import (
 
 const lookImageKindsText = "logo, logo_dark, logo_icon, logo_icon_dark, favicon or favicon_dark"
 
+// lookImageEffect says what a change to an image reaches: emails never show the dark logo.
+func lookImageEffect(kind string) string {
+	if kind == "logo_dark" {
+		return "the live sign-in page would change at once"
+	}
+	return "the live sign-in page and emails would change at once"
+}
+
 // SetLookImageInput is the input of skycloak_set_look_image.
 type SetLookImageInput struct {
 	ProjectID   string `json:"project_id" jsonschema:"the project ID, as shown by skycloak_list_projects"`
@@ -67,7 +75,7 @@ func setLookImageHandler(api LookAPI) mcp.ToolHandlerFor[SetLookImageInput, plat
 		case !slices.Contains(platform.LookImageKinds, in.Image):
 			return errResult("image must be " + lookImageKindsText), platform.Look{}, nil
 		case !in.Confirm:
-			return errResult("Refusing to set the image: the live sign-in page and emails would change at once. Ask the person, then call again with confirm=true."), platform.Look{}, nil
+			return errResult("Refusing to set the image: " + lookImageEffect(in.Image) + ". Ask the person, then call again with confirm=true."), platform.Look{}, nil
 		}
 		raw := strings.Join(strings.Fields(in.ImageBase64), "")
 		if strings.HasPrefix(raw, "data:") {
@@ -109,7 +117,7 @@ func removeLookImageHandler(api LookAPI) mcp.ToolHandlerFor[RemoveLookImageInput
 		case !slices.Contains(platform.LookImageKinds, in.Image):
 			return errResult("image must be " + lookImageKindsText), platform.Look{}, nil
 		case !in.Confirm:
-			return errResult("Refusing to remove the image: the live sign-in page and emails would change at once. Ask the person, then call again with confirm=true."), platform.Look{}, nil
+			return errResult("Refusing to remove the image: " + lookImageEffect(in.Image) + ". Ask the person, then call again with confirm=true."), platform.Look{}, nil
 		}
 		l, err := api.RemoveLookImage(ctx, in.ProjectID, in.Image)
 		if err != nil {

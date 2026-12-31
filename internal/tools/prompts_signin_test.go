@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -146,21 +147,123 @@ func TestSignInCodeFilePaths(t *testing.T) {
 	}
 }
 
+// secretValueRE finds a client secret name (client_secret, clientSecret or
+// OIDC_CLIENT_SECRET) followed by a colon or equals sign, or by a comma when
+// the name is quoted, and the start of its value, which is a quoted string or
+// a bare word. The value is captured.
+var secretValueRE = regexp.MustCompile("(?i)(?:client_secret|clientsecret|oidc_client_secret)(?:[\"'`]?\\s*[:=]|[\"'`]\\s*,)\\s*([\"'`][^\"'`\\s]|[^\\s\"'`,;&)}\\]]+)")
+
+// secretReferenceRE matches a value read from the environment, which is how the
+// generated code is meant to get its secret, or from the config that holds it.
+var secretReferenceRE = regexp.MustCompile(`(?i)^(?:process\.env|import\.meta\.env|os\.environ|env\b|config\.clientSecret$)`)
+
+// secretFallbackRE matches a reference that falls back to a literal.
+var secretFallbackRE = regexp.MustCompile("(?i)^[\\w.]+(?:\\[[^\\]]*\\])?\\s*(?:\\?\\?|\\|\\|)\\s*[\"'`][^\"'`]")
+
+// holdsSecretLiteral reports whether text writes a literal client secret:
+// quoted with double quotes, single quotes or backticks, bare, as a form
+// parameter value, or as the fallback of a reference. A value read from the
+// environment or the config is not a literal.
+func holdsSecretLiteral(text string) bool {
+	for _, m := range secretValueRE.FindAllStringSubmatchIndex(text, -1) {
+		if !secretReferenceRE.MatchString(text[m[2]:m[3]]) || secretFallbackRE.MatchString(text[m[2]:]) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestSecretCheckFlagsEveryFormOfALiteralSecret(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		flagged    bool
+	}{
+		{"double quotes", `const client_secret = "s3cr3t"`, true},
+		{"single quotes", `client_secret: 's3cr3t'`, true},
+		{"backticks", "clientSecret = `s3cr3t`", true},
+		{"no quotes", `client_secret = s3cr3t`, true},
+		{"no quotes with a colon", `clientSecret: s3cr3t`, true},
+		{"quoted name", `{"client_secret": "s3cr3t"}`, true},
+		{"environment name quoted", `OIDC_CLIENT_SECRET="s3cr3t"`, true},
+		{"environment name bare", `OIDC_CLIENT_SECRET=s3cr3t node server.mjs`, true},
+		{"form parameter", `body = "grant_type=authorization_code&client_secret=s3cr3t&code=" + code`, true},
+		{"form parameter object", `new URLSearchParams({ clientSecret: "s3cr3t" })`, true},
+		{"form set", `form.set("client_secret", "s3cr3t")`, true},
+		{"fallback after the environment", `const clientSecret = process.env.OIDC_CLIENT_SECRET ?? "s3cr3t"`, true},
+		{"fallback after a bracket read", `clientSecret: process.env["OIDC_CLIENT_SECRET"] || 's3cr3t',`, true},
+		{"form set from the config", `form.set("client_secret", config.clientSecret)`, false},
+		{"read from the environment", `const clientSecret = process.env.OIDC_CLIENT_SECRET`, false},
+		{"property from the environment", `client_secret: process.env.OIDC_CLIENT_SECRET,`, false},
+		{"form parameter from the environment", `params.set("client_secret", process.env.OIDC_CLIENT_SECRET)`, false},
+		{"name only", `Set OIDC_CLIENT_SECRET in the environment.`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := holdsSecretLiteral(tc.text); got != tc.flagged {
+				t.Errorf("holdsSecretLiteral(%q) = %v, want %v", tc.text, got, tc.flagged)
+			}
+		})
+	}
+}
+
+// The prompt reads only platform.App and platform.Project, which carry no
+// secret, so no secret can reach the text. A field with "secret" in its Go or
+// JSON name fails here.
+func TestSignInCodeReadsATypeWithoutASecret(t *testing.T) {
+	var walk func(rt reflect.Type, path string)
+	walk = func(rt reflect.Type, path string) {
+		for rt.Kind() == reflect.Pointer || rt.Kind() == reflect.Slice {
+			rt = rt.Elem()
+		}
+		if rt.Kind() != reflect.Struct {
+			return
+		}
+		for i := range rt.NumField() {
+			f := rt.Field(i)
+			at := path + "." + f.Name
+			jsonName, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if strings.Contains(strings.ToLower(f.Name+" "+jsonName), "secret") {
+				t.Errorf("%s carries a secret", at)
+			}
+			walk(f.Type, at)
+		}
+	}
+	walk(reflect.TypeOf(platform.App{}), "App")
+	walk(reflect.TypeOf(platform.Project{}), "Project")
+}
+
+func TestSignInCodeNeverCreatesAnApp(t *testing.T) {
+	for _, appType := range []string{"public", "confidential"} {
+		app := signInApp()
+		app.Type = appType
+		api := signInStub(app)
+		api.gotApp = &appCall{}
+		for _, framework := range []string{"nextjs", "express"} {
+			if _, err := signInPrompt(t, api, map[string]string{"framework": framework, "project_id": signInProject, "app_id": "app-1"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := api.gotApp; got.projectID != "" || got.name != "" || got.clientType != "" {
+			t.Errorf("building the prompt for a %s app called CreateApp with %+v", appType, *got)
+		}
+	}
+}
+
 func TestSignInCodeConfidentialAppPointsToTheEnvironmentForItsSecret(t *testing.T) {
 	app := signInApp()
 	app.Type = "confidential"
-	const secretSentinel = "test-only-client-secret-sentinel"
-	api := signInStub(app)
-	api.createdApp = platform.CreatedApp{App: app, ClientSecret: secretSentinel}
-	text, err := signInPrompt(t, api, map[string]string{"framework": "express", "project_id": signInProject, "app_id": "app-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(text, "OIDC_CLIENT_SECRET") || !strings.Contains(text, "confidential") {
-		t.Error("a confidential app should be told where its secret goes")
-	}
-	if strings.Contains(text, secretSentinel) || regexp.MustCompile(`(?i)client_secret\s*[:=]\s*["'][^"']`).MatchString(text) {
-		t.Error("text holds a client secret value")
+	for _, framework := range []string{"nextjs", "express"} {
+		t.Run(framework, func(t *testing.T) {
+			text, err := signInPrompt(t, signInStub(app), map[string]string{"framework": framework, "project_id": signInProject, "app_id": "app-1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(text, "OIDC_CLIENT_SECRET") || !strings.Contains(text, "confidential") {
+				t.Error("a confidential app should be told where its secret goes")
+			}
+			if holdsSecretLiteral(text) {
+				t.Error("text holds a client secret value")
+			}
+		})
 	}
 }
 

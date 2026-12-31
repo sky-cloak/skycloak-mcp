@@ -28,6 +28,24 @@ type fakeRealm struct {
 	kid string
 	// otherKey is a second RSA key, published under otherKID next to key.
 	otherKey *rsa.PrivateKey
+
+	mu sync.Mutex
+	// userinfo, when set, is served and named in the discovery document.
+	userinfo      http.HandlerFunc
+	userinfoCalls int
+}
+
+// answerUserinfo sets what the userinfo endpoint answers from now on.
+func (f *fakeRealm) answerUserinfo(answer http.HandlerFunc) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.userinfo = answer
+}
+
+func (f *fakeRealm) checks() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.userinfoCalls
 }
 
 const otherKID = "other-rsa-kid"
@@ -53,10 +71,24 @@ func newFakeRealmWithKID(t *testing.T, kid string) *fakeRealm {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"issuer":   f.srv.URL,
-			"jwks_uri": f.srv.URL + "/certs",
-		})
+		doc := map[string]any{"issuer": f.srv.URL, "jwks_uri": f.srv.URL + "/certs"}
+		f.mu.Lock()
+		if f.userinfo != nil {
+			doc["userinfo_endpoint"] = f.srv.URL + "/userinfo"
+		}
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(doc)
+	})
+	mux.HandleFunc("/userinfo", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.userinfoCalls++
+		answer := f.userinfo
+		f.mu.Unlock()
+		if answer == nil {
+			http.NotFound(w, r)
+			return
+		}
+		answer(w, r)
 	})
 	mux.HandleFunc("/certs", func(w http.ResponseWriter, _ *http.Request) {
 		jwk := func(kid string, k *rsa.PrivateKey) map[string]string {

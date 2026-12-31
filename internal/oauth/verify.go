@@ -10,6 +10,7 @@
 package oauth
 
 import (
+	"cmp"
 	"context"
 	"crypto/rsa"
 	"encoding/base64"
@@ -62,6 +63,7 @@ const (
 	ReasonWrongAudience  VerifyReason = "wrong_audience"
 	ReasonNoSides        VerifyReason = "no_sides"
 	ReasonBadWorkspaces  VerifyReason = "bad_workspaces"
+	ReasonEnded          VerifyReason = "ended"
 	ReasonRejected       VerifyReason = "rejected"
 )
 
@@ -135,6 +137,9 @@ const maxKeySetAge = 10 * time.Minute
 // minRSAModulusBits is the smallest signing key accepted from the realm's JWKS.
 const minRSAModulusBits = 2048
 
+// verifyLeeway is how far the clocks of this server and the issuer may differ.
+const verifyLeeway = 30 * time.Second
+
 // discoveryTimeout bounds the calls to the realm. They sit in the request path,
 // so a hanging Keycloak must not hold the caller open.
 const discoveryTimeout = 3 * time.Second
@@ -181,7 +186,12 @@ type Verifier struct {
 
 	mu      sync.Mutex
 	jwksURI string
-	keys    map[string]*rsa.PublicKey
+	// userinfo is the userinfo endpoint the same metadata names, unchecked and
+	// empty when there is none. See userinfoAddress.
+	userinfo string
+	// metadataRead is when the metadata was last read, or began to be.
+	metadataRead time.Time
+	keys         map[string]*rsa.PublicKey
 	// lastAttempt covers failures too, so an unreachable issuer cannot be used
 	// to drive one outbound request per inbound request.
 	lastAttempt time.Time
@@ -297,7 +307,7 @@ func parserOptions(issuer string) []jwt.ParserOption {
 		jwt.WithValidMethods([]string{"RS256", "RS384", "RS512"}),
 		jwt.WithIssuer(issuer),
 		jwt.WithExpirationRequired(),
-		jwt.WithLeeway(30 * time.Second),
+		jwt.WithLeeway(verifyLeeway),
 	}
 }
 
@@ -378,11 +388,14 @@ func (v *Verifier) refetch(ctx context.Context) error {
 		defer cancel()
 
 		if uri == "" {
-			discovered, err := v.discoverJWKSURI(fetchCtx)
+			found, userinfo, err := v.discover(fetchCtx)
 			if err != nil {
 				return nil, err
 			}
-			uri = discovered
+			uri = found
+			v.mu.Lock()
+			v.userinfo, v.metadataRead = cmp.Or(userinfo, v.userinfo), v.clock()
+			v.mu.Unlock()
 		}
 
 		keys, err := fetchJWKS(fetchCtx, v.hc, uri)
@@ -419,15 +432,49 @@ func discoveryURLs(issuer string) []string {
 	return append(urls, issuer+rfc8414)
 }
 
-// discoverJWKSURI reads the issuer's metadata from the first location that
-// answers with a jwks_uri. When none does, the error names every location
-// tried and why it was refused.
-func (v *Verifier) discoverJWKSURI(ctx context.Context) (string, error) {
+// userinfoEndpoint is the userinfo endpoint the issuer's metadata names, empty
+// when it names none, and an error when a token must not be sent there. The
+// metadata was read to verify a token. While that gave no usable endpoint, or the
+// endpoint is silent, it is read again, once per LiveCheckInterval and for at most
+// timeout: the document that names one may just have failed to load, or the issuer
+// may have put it right. Calls that come during such a read go on without it.
+//
+// Only another endpoint replaces the one that is known. An issuer in trouble may
+// serve a document that names none, and that must not turn the check off.
+func (v *Verifier) userinfoEndpoint(ctx context.Context, now time.Time, timeout time.Duration, silent bool) (string, error) {
+	v.mu.Lock()
+	address, err := userinfoAddress(v.issuer, v.userinfo)
+	due := (address == "" || silent) && now.Sub(v.metadataRead) >= LiveCheckInterval
+	if due {
+		v.metadataRead = now
+	}
+	v.mu.Unlock()
+	if !due {
+		return address, err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	defer cancel()
+	_, found, readErr := v.discover(ctx)
+	if readErr != nil || found == "" {
+		return address, err
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.userinfo = found
+	return userinfoAddress(v.issuer, found)
+}
+
+// discover reads the issuer's metadata from the first location that answers
+// with a jwks_uri, and returns that and the userinfo endpoint, if any. When
+// none does, the error names every location tried and why it was refused.
+func (v *Verifier) discover(ctx context.Context) (jwksURI, userinfo string, err error) {
 	var errs []error
 	for _, u := range discoveryURLs(v.issuer) {
 		var doc struct {
 			Issuer  string `json:"issuer"`
 			JWKSURI string `json:"jwks_uri"`
+			// Any type, so a malformed value cannot fail the key lookup.
+			Userinfo any `json:"userinfo_endpoint"`
 		}
 		err := getJSON(ctx, v.hc, u, &doc)
 		if err == nil {
@@ -437,9 +484,12 @@ func (v *Verifier) discoverJWKSURI(ctx context.Context) (string, error) {
 			errs = append(errs, fmt.Errorf("%s: %w", u, err))
 			continue
 		}
-		return doc.JWKSURI, nil
+		if doc.Userinfo != nil {
+			userinfo = fmt.Sprint(doc.Userinfo)
+		}
+		return doc.JWKSURI, userinfo, nil
 	}
-	return "", fmt.Errorf("discover issuer metadata: %w", errors.Join(errs...))
+	return "", "", fmt.Errorf("discover issuer metadata: %w", errors.Join(errs...))
 }
 
 // jwk is the subset of a JSON Web Key we need. Only RSA keys are supported:

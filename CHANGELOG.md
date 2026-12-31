@@ -6,6 +6,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- The look tools read and set `show_badge`. `skycloak_get_look` and `skycloak_get_look_draft` return `show_badge` (the value the pages show) and the read-only `may_remove_badge`, and `skycloak_save_look_draft` takes `show_badge`. When the server keeps the badge on after `false` is asked, the answer carries `true` and says so. `skycloak_revert_look_field` accepts `showBadge`.
+- `SKYCLOAK_LIVE_TOKEN_CHECK` checks with the token issuer's userinfo endpoint, at most once a minute, that a token is still live before serving a cached session. It is off by default. A token the issuer refuses with a `401` and a `Bearer` or `DPoP` challenge gets the sign-in challenge and its session key is dropped; a token that only expired keeps the key for the token it is refreshed to. While the issuer does not answer, the last confirmation counts for 5 minutes, then calls get a `503`. When the issuer needs the `openid` scope to answer and the token lacks it, calls get a `403` with an `insufficient_scope` challenge that asks for it and for the scopes the token has. If the token of the next sign-in is refused for a scope too, calls get a `503` instead of another challenge for 10 minutes. Issuers that name no userinfo endpoint are not asked. While an issuer names none, or one that cannot be used or does not answer, its metadata is read again once a minute.
+- The look tools report how well a project's logo reads on the dark sign-in page. The live look and the draft carry `dark_page_logo_contrast` next to `logo_url` and `logo_dark_url`: the ratio, the minimum and whether it passes, for the dark logo when there is one and the logo otherwise. It is left out when there is no logo or its colors cannot be worked out. `skycloak_set_look_image` and `skycloak_remove_look_image` return it too, so a new `logo_dark` is checked in the same call.
+
+### Changed
+- `skycloak_set_look_image` and `skycloak_remove_look_image`, given `logo_dark` without `confirm=true`, no longer say that emails would change: the dark logo shows on the hosted sign-in pages only, and emails keep the logo.
+- The plugin bundle names its icon only in the Claude manifest, as the Claude plugin directory requires. The Antigravity manifest no longer sets a logo.
+
+### Fixed
+- `skycloak_update_cluster_security` keeps the stored `form_rpm`, `authorization_rpm` and `excluded_realms` when a `login_protection` leaves them out, and sends a limit of 0 or below to the API, which refuses it, instead of dropping it.
+- In broker mode, `/mcp` serves a sign-in that names both sides again, with the tools of both. 0.40.0 refused it with `403`.
+
 ## [0.40.0] - 2026-12-23
 
 Releases `0.22.0` to `0.39.0` were tagged on main without changelog sections of
@@ -14,6 +27,7 @@ including cluster private link, cluster public access, and realm `frontend_url`
 support.
 
 ### Added
+- `skycloak_list_regions` lists the regions a project can be created in, each with its name and data country. The `region` of `skycloak_create_project` is now checked against that list from the API, so a region the API adds works with no change here, and a region it does not offer is refused with the codes it does.
 - `skycloak_get_cluster_public_access` and `skycloak_set_cluster_public_access`,
   covering the `public_access` field of `GET`/`PATCH /clusters/{cluster_id}`.
   The read tool reports whether the cluster's public hostname is served or the
