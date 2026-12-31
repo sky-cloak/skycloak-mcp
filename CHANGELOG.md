@@ -13,14 +13,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Project tools never return a secret. `skycloak_create_app` always asks the API for a reveal link and returns the IDs, client ID, URLs and that link, in its text and its structured result; a confidential app's client secret is shown once at the link, in the console, and never in the chat, and the tool description says so. A secret passed in, such as a provider's client secret, is never echoed. A test runs every registered project tool against a fake API that plants secrets and fails if any result holds one. The API client is regenerated for the link option.
 
 ### Changed
-- **Breaking:** the `client_secret` field of the `skycloak_create_app` result is removed and replaced by `reveal_link` and `reveal_expires_at`. A confidential app's secret is shown once at the reveal link, so callers that read it from the result must open the link instead.
+- **Breaking:** the `client_secret` field of the `skycloak_create_app` result is removed and replaced by `reveal_link` and `reveal_expires_at`. A confidential app's secret is shown once at the reveal link, so callers that read it from the result must open the link instead. When the API answers that it cannot make reveal links, `skycloak_create_app` now fails and no app is created, confidential or public.
+- The Google and GitHub provider tools refuse a `client_secret` shorter than 4 characters.
 - `skycloak_set_look_image` and `skycloak_remove_look_image`, given `logo_dark` without `confirm=true`, no longer say that emails would change: the dark logo shows on the hosted sign-in pages only, and emails keep the logo.
 - The plugin bundle names its icon only in the Claude manifest, as the Claude plugin directory requires. The Antigravity manifest no longer sets a logo.
 
 ### Fixed
 - `skycloak_update_cluster_security` keeps the stored `form_rpm`, `authorization_rpm` and `excluded_realms` when a `login_protection` leaves them out, and sends a limit of 0 or below to the API, which refuses it, instead of dropping it.
 - In broker mode, `/mcp` serves a sign-in that names both sides again, with the tools of both. 0.40.0 refused it with `403`.
-- Provider errors keep the status, code and message while redacting the supplied client secret. The Google and GitHub provider tools now refuse a `client_secret` shorter than 4 characters.
+- Provider errors keep the status, code and message while redacting the supplied client secret.
 
 ## [0.40.0] - 2026-12-23
 

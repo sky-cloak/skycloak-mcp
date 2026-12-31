@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -44,7 +45,8 @@ const (
 
 // fakePlatformAPI answers every route with one object that carries each field
 // any answer might hold, secrets included, as a server that leaks would.
-func fakePlatformAPI(t *testing.T, refuse bool) *platform.Client {
+// calling holds the name of the tool that makes the requests.
+func fakePlatformAPI(t *testing.T, refuse bool, calling *atomic.Value) *platform.Client {
 	t.Helper()
 	item := map[string]any{
 		"id": fakeAppID, "projectId": fakeProjectID, "name": "acme", "displayName": "Acme", "region": "eu",
@@ -64,9 +66,11 @@ func fakePlatformAPI(t *testing.T, refuse bool) *platform.Client {
 	}
 	routes := specSuccessRoutes(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Let provider creation read its project before refusing the request
-		// that carries the caller's secret.
-		preflight := r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/projects/"+fakeProjectID)
+		// Let provider creation read its project, and project creation the
+		// regions, before refusing the request that carries the caller's values.
+		// skycloak_list_regions makes the same read and is refused.
+		preflight := r.Method == http.MethodGet && (strings.HasSuffix(r.URL.Path, "/projects/"+fakeProjectID) ||
+			r.URL.Path == "/v1/regions" && calling.Load() == "skycloak_create_project")
 		if refuse && r.URL.Path != "/v1/workspaces" && !preflight {
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -81,6 +85,8 @@ func fakePlatformAPI(t *testing.T, refuse bool) *platform.Client {
 				problem["code"] = "not_available_yet"
 				problem["detail"] = "Reveal links are unavailable."
 				problem["message"] = problem["detail"]
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/projects"):
+				problem["detail"] = "The project was not created."
 			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/broker/providers"):
 				problem["detail"] = "Invalid client secret: " + plantedInput
 			}
@@ -182,8 +188,9 @@ func TestNoPlatformToolResultHoldsASecret(t *testing.T) {
 }
 
 func checkPlatformResults(t *testing.T, refuse bool) {
+	var calling atomic.Value
 	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
-	RegisterPlatform(s, fakePlatformAPI(t, refuse), true)
+	RegisterPlatform(s, fakePlatformAPI(t, refuse, &calling), true)
 	want := len(platformWriteTools)
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := s.Connect(t.Context(), st, nil)
@@ -212,6 +219,7 @@ func checkPlatformResults(t *testing.T, refuse bool) {
 		}
 		args := sampleArgs(schema)
 		maps.Copy(args, toolArgs[tool.Name])
+		calling.Store(tool.Name)
 		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: tool.Name, Arguments: args})
 		if err != nil {
 			// A refused call carries no result, only the protocol error: it is
@@ -233,6 +241,9 @@ func checkPlatformResults(t *testing.T, refuse bool) {
 		}
 		if refuse && tool.Name == "skycloak_create_app" && !strings.Contains(resultText(res), "503 (not_available_yet): Reveal links are unavailable.") {
 			t.Error("create_app did not report the reveal link refusal")
+		}
+		if refuse && tool.Name == "skycloak_create_project" && !strings.Contains(resultText(res), "The project was not created.") {
+			t.Error("create_project did not report the refusal of its own request")
 		}
 		structured, err := json.Marshal(res.StructuredContent)
 		if err != nil {
@@ -259,7 +270,7 @@ func checkPlatformResults(t *testing.T, refuse bool) {
 // Creating an app answers the reveal link and none of the secret the API planted.
 func TestCreateAppAnswersTheRevealLinkOnly(t *testing.T) {
 	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
-	RegisterPlatform(s, fakePlatformAPI(t, false), true)
+	RegisterPlatform(s, fakePlatformAPI(t, false, new(atomic.Value)), true)
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := s.Connect(t.Context(), st, nil)
 	if err != nil {
