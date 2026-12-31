@@ -165,7 +165,8 @@ func trim(src []byte, keep map[string]bool) ([]byte, error) {
 // into a named component and points the response at it. The client generator
 // types an inline union as an anonymous struct, which callers cannot name.
 // The name is the operation id in camel case plus the status code, for
-// example ProjectBrandingBackgroundImageUpload503Error. When one response has
+// example ProjectBrandingBackgroundImageUpload503Error for an error status
+// and AppsCreate201Response for a success status. When one response has
 // a union under more than one media type, the media type is added to each
 // name so they stay apart. A name that is already a schema is an error, so a
 // hoisted union never replaces or shadows another schema.
@@ -197,7 +198,11 @@ func hoistUnions(op *yaml.Node, id string, components *yaml.Node) error {
 			if unions > 1 {
 				name += camel(content.Content[j].Value)
 			}
-			name += "Error"
+			if strings.HasPrefix(code, "2") {
+				name += "Response"
+			} else {
+				name += "Error"
+			}
 			if get(schemas, name) != nil {
 				return fmt.Errorf("operation %s: the union name %s is already a schema", id, name)
 			}
