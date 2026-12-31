@@ -389,21 +389,61 @@ func TestCreateAppLeavesOutPostLogoutURIsWhenNoneGiven(t *testing.T) {
 	}
 }
 
-func TestCreateAppReportsAServerThatCannotMakeLinks(t *testing.T) {
+func TestCreateAppWithoutRevealLinks(t *testing.T) {
+	const created = `{"name":"Web","clientId":"client-1","clientType":"confidential","redirectUris":["https://a.example.test/cb"],"clientSecret":"s3cret-value"}`
+	for name, tc := range map[string]struct {
+		refuseLink bool
+		want       string
+	}{
+		"the link is refused": {refuseLink: true, want: `["link" ""]`},
+		"the link is ignored": {want: `["link"]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked []string
+			c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/workspaces" {
+					writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
+					return
+				}
+				delivery := r.URL.Query().Get("secretDelivery")
+				asked = append(asked, delivery)
+				if tc.refuseLink && delivery == "link" {
+					writeProblem(w, 503, `{"code":"not_available_yet","message":"Reveal links are unavailable.","status":503}`)
+					return
+				}
+				writeJSON(w, 201, created)
+			})
+			got, err := c.CreateApp(context.Background(), projID, "Web", "confidential", []string{"https://a.example.test/cb"}, nil)
+			if err != nil {
+				t.Fatalf("CreateApp: %v", err)
+			}
+			if s := fmt.Sprintf("%q", asked); s != tc.want {
+				t.Errorf("secretDelivery of each request = %s, want %s", s, tc.want)
+			}
+			if got.ClientID != "client-1" || got.RevealLink != "" || strings.Contains(fmt.Sprintf("%+v", got), "s3cret-value") {
+				t.Errorf("got %+v", got)
+			}
+		})
+	}
+}
+
+func TestCreateAppDoesNotResendAfterAnotherRefusal(t *testing.T) {
+	var creates int
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/workspaces" {
 			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
 			return
 		}
-		writeProblem(w, 503, `{"code":"not_available_yet","message":"Reveal links are unavailable.","status":503}`)
+		creates++
+		writeProblem(w, 503, `{"code":"unavailable","message":"Try again later.","status":503}`)
 	})
-	got, err := c.CreateApp(context.Background(), projID, "Web", "confidential", []string{"https://a.example.test/cb"}, nil)
+	_, err := c.CreateApp(context.Background(), projID, "Web", "confidential", []string{"https://a.example.test/cb"}, nil)
 	apiErr, ok := AsAPIError(err)
-	if !ok || apiErr.StatusCode != 503 || apiErr.Code != "not_available_yet" || apiErr.Message != "Reveal links are unavailable." {
+	if !ok || apiErr.StatusCode != 503 || apiErr.Code != "unavailable" {
 		t.Fatalf("err = %v", err)
 	}
-	if got.RevealLink != "" || got.ClientID != "" {
-		t.Fatalf("got %+v", got)
+	if creates != 1 {
+		t.Errorf("creates = %d, want 1", creates)
 	}
 }
 

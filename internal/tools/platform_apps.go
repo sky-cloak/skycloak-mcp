@@ -25,7 +25,7 @@ func registerPlatformApps(s *mcp.Server, api PlatformAPI, allowWrites bool) {
 	if allowWrites {
 		addTool(s, &mcp.Tool{
 			Name:        "skycloak_create_app",
-			Description: "Create an app in a project: a name, a type (confidential for a server that can keep a secret, public for a browser or mobile app) the redirect URIs users are sent back to after sign-in, and optionally post-logout redirect URIs, the addresses users are sent back to after sign-out. A post-logout address must match exactly what the app sends at sign-out, with no slash added or removed. A confidential app's client secret is never returned here and never appears in the chat: the result holds a reveal link instead, a console address that shows the secret once to a signed-in member of the workspace, so open it and store the secret then. See reveal_expires_at for the time the link expires. The result also includes a connection template with the issuer, client ID and redirect URIs.",
+			Description: "Create an app in a project: a name, a type (confidential for a server that can keep a secret, public for a browser or mobile app) the redirect URIs users are sent back to after sign-in, and optionally post-logout redirect URIs, the addresses users are sent back to after sign-out. A post-logout address must match exactly what the app sends at sign-out, with no slash added or removed. A confidential app's client secret is never returned here and never appears in the chat: the result holds a reveal link instead, a console address that shows the secret once to a signed-in member of the workspace, so open it and store the secret then. See reveal_expires_at for the time the link expires. If no link can be made, the app is still created and the result says how to get a new secret.The result also includes a connection template with the issuer, client ID and redirect URIs.",
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), Title: "Create app"},
 		}, createAppHandler(api))
 		addTool(s, &mcp.Tool{
@@ -205,7 +205,7 @@ func createAppHandler(api PlatformAPI) mcp.ToolHandlerFor[CreateAppInput, Create
 		}
 		switch {
 		case app.RevealLink != "":
-			out.Note = "The client secret is shown only once, at the reveal link, to a signed-in member of the workspace. It is not shown in the chat. Open the link and store the secret before you go on."
+			out.Note = "The client secret is shown only once, at the reveal link, to a signed-in member of the workspace. It is not shown in the chat. Open the link and store the secret before you go on. If the link does not open, open the project, select this app and generate a new client secret."
 			fmt.Fprintf(&b, "\n- reveal link: %s", app.RevealLink)
 			if app.RevealExpiresAt != "" {
 				fmt.Fprintf(&b, " (opens until %s)", app.RevealExpiresAt)

@@ -280,7 +280,7 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_list_regions` | lists the regions a project can be created in, each with its name and the country its data is kept in | no |
 | `skycloak_create_project` | creates a project from a name and a region code from `skycloak_list_regions` (which cannot change later) | yes |
 | `skycloak_list_project_apps` | lists a project's apps | no |
-| `skycloak_create_app` | adds an app from a name, a type (`confidential` or `public`) and redirect URIs (and optionally post-logout redirect URIs), and prints a connection template with the issuer, client ID and redirect URIs; a confidential app's client secret is never returned, the result holds a link that shows it once | yes |
+| `skycloak_create_app` | adds an app from a name, a type (`confidential` or `public`) and redirect URIs (and optionally post-logout redirect URIs), and prints a connection template with the issuer, client ID and redirect URIs; a confidential app's client secret is never returned, the result holds a link that shows it once, or, when no link can be made, says how to get a new secret | yes |
 | `skycloak_update_app` | changes an app's redirect URIs, post-logout redirect URIs or both; a list left out stays as it is | yes |
 | `skycloak_list_providers` | lists a project's sign-in providers; client secrets are never shown | no |
 | `skycloak_add_google_provider` | adds Google sign-in with Skycloak dev keys by default (no client ID or secret, no Google console step, development projects only); give both `client_id` and `client_secret` made at Google to use your own keys instead, which returns the callback address to register there | yes |
@@ -319,7 +319,7 @@ Setting or removing a logo, logo icon or favicon takes effect at once and leaves
 
 Setup for Claude Code and Cursor, and the order to use these tools in, is in [docs/sign-in-setup.md](docs/sign-in-setup.md).
 
-These tools never return a secret, in their text or their structured result. A tool that creates or rotates a secret returns the IDs, client ID, URLs and a link instead; the secret is shown once at that link, in the console, to a signed-in member of the workspace, and never in the chat. A secret you pass in, such as a provider's client secret, is accepted and never echoed back.
+These tools never return a secret, in their text or their structured result. A tool that creates or rotates a secret returns the IDs, client ID, URLs and a link instead; the secret is shown once at that link, in the console, to a signed-in member of the workspace, and never in the chat. When no link can be made, the app is still created, and you generate a new client secret on the app's page in the console. A secret you pass in, such as a provider's client secret, is accepted and never echoed back.
 
 An example flow, asking the assistant in plain words:
 

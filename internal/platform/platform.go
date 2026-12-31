@@ -412,8 +412,10 @@ func (c *Client) ListApps(ctx context.Context, projectID string) ([]App, error) 
 
 // CreateApp adds an OIDC app to a project. clientType is confidential or
 // public; a confidential app comes back with a reveal link in place of its
-// client secret, which the API never answers to this client. Each address is
-// sent as given. No post-logout addresses leaves the field out of the request.
+// client secret. A server that cannot make links still creates the app: it
+// comes back with no link, and any secret in the answer is dropped. Each
+// address is sent as given. No post-logout addresses leaves the field out of
+// the request.
 func (c *Client) CreateApp(ctx context.Context, projectID, name, clientType string, redirectURIs, postLogoutURIs []string) (CreatedApp, error) {
 	pid, err := ParseProjectID(projectID)
 	if err != nil {
@@ -438,6 +440,14 @@ func (c *Client) CreateApp(ctx context.Context, projectID, name, clientType stri
 	resp, err := c.gen.AppsCreateWithResponse(ctx, ws, pid, &platformclient.AppsCreateParams{SecretDelivery: &link}, req)
 	if err != nil {
 		return CreatedApp{}, err
+	}
+	// A refused link changes nothing, so the create can be sent again without
+	// asking for one.
+	if e := resp.ApplicationproblemJSON503; e != nil && e.Code == platformclient.RevealLinksNotAvailableErrorCodeNotAvailableYet {
+		resp, err = c.gen.AppsCreateWithResponse(ctx, ws, pid, &platformclient.AppsCreateParams{}, req)
+		if err != nil {
+			return CreatedApp{}, err
+		}
 	}
 	if resp.HTTPResponse == nil || resp.HTTPResponse.StatusCode != http.StatusCreated {
 		return CreatedApp{}, c.statusError(resp.HTTPResponse, resp.Body)
