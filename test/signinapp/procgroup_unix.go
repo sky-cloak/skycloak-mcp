@@ -1,6 +1,6 @@
 //go:build unix
 
-package tools
+package signinapp
 
 import (
 	"os/exec"
