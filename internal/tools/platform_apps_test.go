@@ -50,11 +50,23 @@ func TestListProjectAppsHandlerRefusal(t *testing.T) {
 	}
 }
 
-func TestCreateAppHandlerShowsSecretOnceAndTemplate(t *testing.T) {
+func TestCreateAppDescriptionPointsToRevealExpiry(t *testing.T) {
+	tool := advertisedTools(t)["skycloak_create_app"]
+	if tool == nil {
+		t.Fatal("skycloak_create_app is not registered")
+	}
+	if !strings.Contains(tool.Description, "reveal_expires_at") || strings.Contains(tool.Description, "10 minutes") {
+		t.Errorf("description should use the returned expiry: %q", tool.Description)
+	}
+}
+
+const testRevealLink = "https://console.example.test/reveal/r1"
+
+func TestCreateAppHandlerReturnsRevealLinkAndTemplate(t *testing.T) {
 	var call appCall
 	api := stubPlatform{
 		projects:   []platform.Project{sampleProject},
-		createdApp: platform.CreatedApp{App: sampleApp, ClientSecret: "s3cret-value"},
+		createdApp: platform.CreatedApp{App: sampleApp, RevealLink: testRevealLink},
 		gotApp:     &call,
 	}
 	res, out, err := createAppHandler(api)(t.Context(), nil, CreateAppInput{
@@ -71,8 +83,8 @@ func TestCreateAppHandlerShowsSecretOnceAndTemplate(t *testing.T) {
 	txt := resultText(res)
 	for _, want := range []string{
 		"client id: client-1",
-		"client secret: s3cret-value",
-		"not shown again",
+		"reveal link: " + testRevealLink,
+		"not shown in the chat",
 		"OIDC_ISSUER=https://acme-x1.eu.example.test",
 		"OIDC_CLIENT_ID=client-1",
 		"OIDC_REDIRECT_URI=https://app.example.test/callback\n# other redirect URIs: http://localhost:3000/callback",
@@ -81,10 +93,10 @@ func TestCreateAppHandlerShowsSecretOnceAndTemplate(t *testing.T) {
 			t.Errorf("text %q lacks %q", txt, want)
 		}
 	}
-	if strings.Count(txt, "s3cret-value") != 1 {
-		t.Errorf("the secret appears %d times in %q, want once", strings.Count(txt, "s3cret-value"), txt)
+	if strings.Contains(txt, "client secret:") {
+		t.Errorf("text shows a client secret line: %q", txt)
 	}
-	if out.ClientSecret != "s3cret-value" || out.Note == "" {
+	if out.RevealLink != testRevealLink || out.Note == "" {
 		t.Errorf("out = %+v", out)
 	}
 	if out.Connection.Issuer != sampleProject.Issuer || out.Connection.ClientID != "client-1" || len(out.Connection.RedirectURIs) != 2 {
@@ -107,11 +119,11 @@ func TestCreateAppHandlerPublicAppHasNoSecret(t *testing.T) {
 	}
 }
 
-// The app is already created and its secret cannot be read again, so a project
-// read that fails must still hand the secret over.
-func TestCreateAppHandlerKeepsSecretWhenIssuerReadFails(t *testing.T) {
+// The app is already created, so a project read that fails must still hand
+// the reveal link over.
+func TestCreateAppHandlerKeepsLinkWhenIssuerReadFails(t *testing.T) {
 	api := stubPlatform{
-		createdApp: platform.CreatedApp{App: sampleApp, ClientSecret: "s3cret-value"},
+		createdApp: platform.CreatedApp{App: sampleApp, RevealLink: testRevealLink},
 		projectErr: &platform.APIError{StatusCode: 500},
 	}
 	res, out, err := createAppHandler(api)(t.Context(), nil, CreateAppInput{
@@ -121,11 +133,24 @@ func TestCreateAppHandlerKeepsSecretWhenIssuerReadFails(t *testing.T) {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 	txt := resultText(res)
-	if !strings.Contains(txt, "s3cret-value") || !strings.Contains(txt, "issuer could not be read") || strings.Contains(txt, "OIDC_ISSUER") {
+	if !strings.Contains(txt, testRevealLink) || !strings.Contains(txt, "issuer could not be read") || strings.Contains(txt, "OIDC_ISSUER") {
 		t.Errorf("text = %q", txt)
 	}
 	if out.Connection.Issuer != "" {
 		t.Errorf("connection = %+v", out.Connection)
+	}
+}
+
+func TestCreateAppHandlerConfidentialAppReportsMissingRevealLink(t *testing.T) {
+	api := stubPlatform{projects: []platform.Project{sampleProject}, createdApp: platform.CreatedApp{App: sampleApp}}
+	res, out, err := createAppHandler(api)(t.Context(), nil, CreateAppInput{
+		ProjectID: "p1", Name: "Web", Type: "confidential", RedirectURIs: sampleApp.RedirectURIs,
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if txt := resultText(res); !strings.Contains(out.Note, "No reveal link") || strings.Contains(strings.ToLower(out.Note), "console") || !strings.Contains(out.Note, "Open the project, select this app and generate a new client secret") || !strings.Contains(txt, out.Note) {
+		t.Errorf("text = %q, note = %q", txt, out.Note)
 	}
 }
 
@@ -180,7 +205,7 @@ func TestConnectionTemplate(t *testing.T) {
 // not as a failed read.
 func TestCreateAppHandlerSaysIssuerIsMissing(t *testing.T) {
 	api := stubPlatform{
-		createdApp: platform.CreatedApp{App: sampleApp, ClientSecret: "s3cret-value"},
+		createdApp: platform.CreatedApp{App: sampleApp, RevealLink: testRevealLink},
 		projects:   []platform.Project{{ID: "p1", DisplayName: "Acme", Region: "eu"}},
 	}
 	res, _, err := createAppHandler(api)(t.Context(), nil, CreateAppInput{

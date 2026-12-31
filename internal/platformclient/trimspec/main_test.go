@@ -204,3 +204,37 @@ func TestCommittedSpecIsTrimmed(t *testing.T) {
 		t.Fatal("internal/platformclient/openapi.yaml differs from its trimmed form; regenerate it with `make platform-spec PLATFORM_SPEC=<full spec>`")
 	}
 }
+
+func TestTrimNamesASuccessUnionAsAResponse(t *testing.T) {
+	const spec = `openapi: 3.0.0
+info:
+  title: T
+  version: '1'
+paths:
+  /a:
+    post:
+      operationId: Thing_make
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/One'
+                  - $ref: '#/components/schemas/Two'
+components:
+  schemas:
+    One:
+      type: string
+    Two:
+      type: integer
+`
+	out, err := trim([]byte(spec), map[string]bool{"Thing_make": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	if !strings.Contains(s, "ThingMake201Response:") || strings.Contains(s, "ThingMake201Error") {
+		t.Errorf("a success union should be named as a response:\n%s", s)
+	}
+}
