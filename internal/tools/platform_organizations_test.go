@@ -132,7 +132,7 @@ func TestAddOrganizationTool(t *testing.T) {
 func TestAddOrganizationToolShowsTheAPINotice(t *testing.T) {
 	res := callPlatformTool(t, stubPlatform{stubOrganizations: &stubOrganizations{err: samplePrice()}}, "skycloak_add_organization",
 		map[string]any{"project_id": "p1", "name": "Globex"})
-	for _, want := range []string{"Nothing was added.", "The notice from the API.", ": 1234", "currency: usd", "enterprise_customers: 7"} {
+	for _, want := range []string{"Nothing was added.", "The notice from the API.", ": 1234", "currency: usd", "enterprise_customers: 7", "do not call it again"} {
 		if !res.IsError || !strings.Contains(resultText(res), want) {
 			t.Errorf("text %q lacks %q", resultText(res), want)
 		}

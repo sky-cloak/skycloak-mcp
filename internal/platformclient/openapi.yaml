@@ -5426,14 +5426,14 @@ components:
         amount:
           type: integer
           format: int64
-          description: What it adds a month, and on a checkout what Live costs a month, in the currency's smallest unit.
+          description: What it adds a month, in the currency's smallest unit.
         currency:
           type: string
           description: A lowercase ISO 4217 code.
         from:
           type: string
           format: date-time
-          description: When it is charged from at the earliest, in a paid trial.
+          description: When it is charged from at the earliest.
       description: What something costs a month before tax, as a refusal asks a yes to it.
     Project:
       type: object

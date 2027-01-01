@@ -34,7 +34,7 @@ func registerPlatformOrganizations(s *mcp.Server, api OrganizationAPI, allowWrit
 		addTool(s, &mcp.Tool{
 			Name:        "skycloak_send_setup_link",
 			Description: "Get an organization's setup link, where its IT admin verifies its domains and connects company sign-in, and with an email address also email the link there. If there is a price to agree to, nothing is sent and the answer shows it: tell the person, and only after they clearly agree call again with confirm=true and the enterprise_customers number from that answer.",
-			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(false), Title: "Send setup link"},
+			Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(true), ReadOnlyHint: false, DestructiveHint: ptr(false), Title: "Send setup link"},
 		}, sendSetupLinkHandler(api))
 	}
 }
@@ -111,7 +111,7 @@ func addOrganizationHandler(api OrganizationAPI) mcp.ToolHandlerFor[AddOrganizat
 		if err != nil {
 			var price *platform.PriceError
 			if errors.As(err, &price) {
-				return errResult("Nothing was added.\n" + priceNotice(price)), platform.Organization{}, nil
+				return errResult("Nothing was added.\n" + priceNotice(price) + "\nThis tool cannot send a yes to a price: show this to the person and do not call it again."), platform.Organization{}, nil
 			}
 			return platformToolError(err), platform.Organization{}, nil
 		}

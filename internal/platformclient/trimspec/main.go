@@ -146,6 +146,7 @@ func trim(src []byte, keep map[string]bool) ([]byte, error) {
 		t.Content = kept
 	}
 	scrubTiers(root)
+	scrubClauses(root)
 	if info := get(root, "info"); info != nil {
 		if d := get(info, "description"); d != nil {
 			d.Value, d.Style = description, 0
@@ -319,4 +320,21 @@ func dropTierSentences(text string) string {
 		start = e[1]
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// clauseRe matches a clause that names a commercial term inside a sentence that
+// is otherwise part of the contract, so only the clause is cut.
+var clauseRe = regexp.MustCompile(`,\s+and\s+on\s+a\s+checkout\s+what\s+\w+\s+costs\s+a\s+month|,?\s+in\s+a\s+paid\s+trial\b`)
+
+func scrubClauses(n *yaml.Node) {
+	if n.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if v := n.Content[i+1]; n.Content[i].Value == "description" && v.Kind == yaml.ScalarNode {
+				v.Value = clauseRe.ReplaceAllString(v.Value, "")
+			}
+		}
+	}
+	for _, c := range n.Content {
+		scrubClauses(c)
+	}
 }

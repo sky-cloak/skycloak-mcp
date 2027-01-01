@@ -1225,7 +1225,7 @@ type PreviewTarget string
 
 // Price What something costs a month before tax, as a refusal asks a yes to it.
 type Price struct {
-	// Amount What it adds a month, and on a checkout what Live costs a month, in the currency's smallest unit.
+	// Amount What it adds a month, in the currency's smallest unit.
 	Amount int64 `json:"amount"`
 
 	// Currency A lowercase ISO 4217 code.
@@ -1234,7 +1234,7 @@ type Price struct {
 	// EnterpriseCustomers The number of enterprise customers there are after the yes, which the yes sends back.
 	EnterpriseCustomers int32 `json:"enterpriseCustomers"`
 
-	// From When it is charged from at the earliest, in a paid trial.
+	// From When it is charged from at the earliest.
 	From *time.Time `json:"from,omitempty"`
 }
 
