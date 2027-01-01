@@ -320,7 +320,7 @@ type refusingAPI struct {
 
 var errRefused = &skycloak.APIError{StatusCode: http.StatusForbidden}
 
-func (a refusingAPI) ListClusters(ctx context.Context, p skycloak.ListClustersParams) ([]skycloak.Cluster, error) {
+func (a refusingAPI) ListClusters(context.Context, skycloak.ListClustersParams) ([]skycloak.Cluster, error) {
 	if a.clusters {
 		return nil, errRefused
 	}
