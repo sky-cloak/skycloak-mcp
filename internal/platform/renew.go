@@ -2,23 +2,14 @@ package platform
 
 import (
 	"context"
-	"io"
 	"net/http"
-	"strings"
 	"sync"
+
+	"github.com/sky-cloak/skycloak-mcp/internal/keyrenew"
 )
 
 // RenewFunc gets a key to replace stale, which the API has just refused.
-type RenewFunc func(ctx context.Context, stale string) (string, error)
-
-// renewal lets one call replace its key once: every request of the call that
-// is refused after that shares the first answer instead of asking again.
-type renewal struct {
-	fn   RenewFunc
-	once sync.Once
-	key  string
-	err  error
-}
+type RenewFunc = keyrenew.Func
 
 type renewalKey struct{}
 
@@ -26,12 +17,7 @@ type renewalKey struct{}
 // with 401, at most once, and retry each refused request once with the new
 // key.
 func WithKeyRenewal(ctx context.Context, fn RenewFunc) context.Context {
-	return context.WithValue(ctx, renewalKey{}, &renewal{fn: fn})
-}
-
-func (r *renewal) get(ctx context.Context, stale string) (string, error) {
-	r.once.Do(func() { r.key, r.err = r.fn(ctx, stale) })
-	return r.key, r.err
+	return context.WithValue(ctx, renewalKey{}, keyrenew.NewOnce(fn))
 }
 
 // keyHolder is the key a Client sends, which a renewal may replace.
@@ -60,42 +46,12 @@ type renewingTransport struct {
 }
 
 func (t *renewingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	sent := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
-	resp, err := t.base.RoundTrip(req)
-	if err != nil || resp.StatusCode != http.StatusUnauthorized {
-		return resp, err
-	}
-	r, _ := req.Context().Value(renewalKey{}).(*renewal)
-	if r == nil || (req.Body != nil && req.GetBody == nil) {
-		return resp, nil
-	}
-	current := t.keys.get()
-	if current == sent {
-		fresh, err := r.get(req.Context(), sent)
-		if err != nil {
-			drain(resp)
-			return nil, err
-		}
-		if fresh == "" || fresh == sent {
-			return resp, nil
-		}
-		t.keys.set(fresh)
-		current = fresh
-	}
-	retry := req.Clone(req.Context())
-	if req.GetBody != nil {
-		body, err := req.GetBody()
-		if err != nil {
-			return resp, nil
-		}
-		retry.Body = body
-	}
-	retry.Header.Set("Authorization", "Bearer "+current)
-	drain(resp)
-	return t.base.RoundTrip(retry)
-}
-
-func drain(resp *http.Response) {
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-	_ = resp.Body.Close()
+	return (&keyrenew.Transport{
+		Base: t.base, Header: "Authorization", Prefix: "Bearer ",
+		Key: t.keys.get, SetKey: t.keys.set,
+		From: func(ctx context.Context) *keyrenew.Once {
+			o, _ := ctx.Value(renewalKey{}).(*keyrenew.Once)
+			return o
+		},
+	}).RoundTrip(req)
 }

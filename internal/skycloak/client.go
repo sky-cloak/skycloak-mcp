@@ -72,18 +72,21 @@ func New(endpoint, apiKey, apiVersion string, opts ...Option) *Client {
 	// transport on it would leak retry behavior into their other requests.
 	hc := *cfg.httpClient
 	// Retry 429/5xx with Retry-After-aware backoff.
-	hc.Transport = &retryTransport{base: hc.Transport, maxRetries: 4, perAttempt: cfg.perAttemptTimeout, totalWaitBudget: defaultTotalWaitBudget}
+	// A refused session key is replaced outside the retries: see WithKeyRenewal.
+	keys := &keyHolder{key: apiKey}
+	hc.Transport = renewingTransport(&retryTransport{base: hc.Transport, maxRetries: 4, perAttempt: cfg.perAttemptTimeout, totalWaitBudget: defaultTotalWaitBudget}, keys)
 	cfg.httpClient = &hc
 
 	editor := func(_ context.Context, req *http.Request) error {
-		if apiKey == "" {
+		key := keys.get()
+		if key == "" {
 			// A server started with no credential still registers and lists its
 			// tools, so that introspection works; the credential is only needed to
 			// call one. Fail here rather than sending an empty API-Key header,
 			// which the API answers with a bare 401 that says nothing useful.
 			return ErrNoAPIKey
 		}
-		req.Header.Set("API-Key", apiKey)
+		req.Header.Set("API-Key", key)
 		req.Header.Set("Accept", "application/json")
 		if apiVersion != "" {
 			req.Header.Set("API-Version", apiVersion)

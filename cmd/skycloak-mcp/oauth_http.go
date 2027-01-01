@@ -221,6 +221,8 @@ type resolvedCredential struct {
 	// platformWorkspace is what to tell a two-sided session about the project
 	// side's workspace.
 	platformWorkspace tools.PlatformWorkspace
+	// managed is set when apiKey is a Managed Keycloak session key.
+	managed managedSignIn
 }
 
 // hasProject is true when a project session is held, alone or beside Managed
@@ -610,8 +612,9 @@ func (b *oauthBridge) managedCredential(ctx context.Context, exchanger *oauth.Ex
 		return resolvedCredential{}, &oauthFailure{stage: stageScopes, subject: claims.Subject, workspace: workspaceID, err: errNoScopes}
 	}
 	return resolvedCredential{
-		apiKey: session.APIKey,
-		scopes: tools.NewScopes(session.Scopes),
+		apiKey:  session.APIKey,
+		managed: managedSignIn{exchanger: exchanger, subject: claims.Subject, requested: workspaceID, organization: claims.Organization},
+		scopes:  tools.NewScopes(session.Scopes),
 		workspace: pickedAs(tools.Workspace{
 			ID:     session.WorkspaceID,
 			Name:   session.WorkspaceName,

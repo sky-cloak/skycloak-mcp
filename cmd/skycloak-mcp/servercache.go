@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,12 +47,16 @@ type grant struct {
 	// platformWorkspace is what a two-sided session is told about the project
 	// side's workspace.
 	platformWorkspace tools.PlatformWorkspace
+	// managed is set when apiKey is a Managed Keycloak session key, which the
+	// server renews when it is refused.
+	managed managedSignIn
 }
 
 func grantOf(c resolvedCredential, allowWrites bool) grant {
 	return grant{
 		apiKey: c.apiKey, allowWrites: allowWrites, scopes: c.scopes, workspace: c.workspace, project: c.project,
 		projectKey: c.projectKey, projectReadOnly: c.projectReadOnly, platformWorkspace: c.platformWorkspace,
+		managed: c.managed,
 	}
 }
 
@@ -60,8 +65,10 @@ func (g grant) fingerprint() string {
 	who := sha256.Sum256([]byte(g.subject + "\x00" + g.requestedWorkspace))
 	projectKey := sha256.Sum256([]byte(g.projectKey))
 	platformWorkspace := sha256.Sum256([]byte(g.platformWorkspace.Instructions() + "\x00" + g.platformWorkspace.Current.Reason))
+	managed := sha256.Sum256(fmt.Appendf(nil, "%p\x00%s\x00%s\x00%s", g.managed.exchanger, g.managed.subject, g.managed.requested, g.managed.organization))
 	return grantDigest(g.apiKey, g.allowWrites, g.scopes, g.workspace) + "|" + strconv.FormatBool(g.project) +
-		"|" + hex.EncodeToString(projectKey[:8]) + "|" + strconv.FormatBool(g.projectReadOnly) + "|" + hex.EncodeToString(who[:8]) + "|" + hex.EncodeToString(platformWorkspace[:8])
+		"|" + hex.EncodeToString(projectKey[:8]) + "|" + strconv.FormatBool(g.projectReadOnly) + "|" + hex.EncodeToString(who[:8]) + "|" + hex.EncodeToString(platformWorkspace[:8]) +
+		"|" + hex.EncodeToString(managed[:8])
 }
 
 // surface registers the tools a grant is allowed on a server. One that cannot

@@ -357,6 +357,9 @@ func newHTTPHandler(cfg httpConfig) http.Handler {
 	keyTools := cfg.keySurface()
 	servers := newSurfaceCache(keyServerOptions, func(server *mcp.Server, g grant) {
 		keyTools(server, g)
+		if g.managed.exchanger != nil {
+			server.AddReceivingMiddleware(renewManagedOnRefusal(g.managed, g.workspace.ID, cfg.logf))
+		}
 		if (g.project || g.projectKey != "") && bridge != nil && bridge.platformExchanger != nil {
 			server.AddReceivingMiddleware(renewOnRefusal(bridge.platformExchanger, g.subject, g.requestedWorkspace))
 		}
