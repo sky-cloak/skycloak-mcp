@@ -109,6 +109,9 @@ func realmTargets(ctx context.Context, api API, t fleetTarget, realm string) ([]
 		return []string{realm}, nil
 	}
 	realms, err := api.ListRealms(ctx, t.id)
+	if isForbidden(err) {
+		return nil, fmt.Errorf("realm was omitted, so every realm had to be listed, and that was refused: listing realms needs the realms:read scope. Pass realm to name one instead: %w", err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("realm was omitted, so every realm had to be listed, and that failed: %w", err)
 	}

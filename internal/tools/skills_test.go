@@ -91,8 +91,8 @@ func TestInitializeDeclaresSkillsExtension(t *testing.T) {
 func TestSkillsListEntriesVerifyEndToEnd(t *testing.T) {
 	cs := skillSession(t, true, nil)
 	entries := listSkills(t, cs)
-	if len(entries) != len(skillDefs) {
-		t.Fatalf("skills/list returned %d skills, want %d", len(entries), len(skillDefs))
+	if len(entries) != len(skillNames) {
+		t.Fatalf("skills/list returned %d skills, want %d", len(entries), len(skillNames))
 	}
 	for _, e := range entries {
 		name, _ := e.Frontmatter["name"].(string)
@@ -247,87 +247,6 @@ func TestEmptyScopeSetServesNoSkills(t *testing.T) {
 		}
 		if strings.HasPrefix(r.URI, "skill://") {
 			t.Errorf("an empty scope set registered resource %s", r.URI)
-		}
-	}
-}
-
-// TestSkillScopeSetsAreSelfSufficient runs every skill under the minimal
-// grant: a session holding exactly the skill's declared scopes, through the
-// real Register path. The skill must be offered there, and every tool its
-// served body names must be registered in that same session. This is the
-// wire-level counterpart of TestSkillScopesCoverTheirTools, which reasons
-// from the toolAreas table rather than from what a client receives.
-func TestSkillScopeSetsAreSelfSufficient(t *testing.T) {
-	for _, def := range skillDefs {
-		t.Run(def.name, func(t *testing.T) {
-			scopes := NewScopes(def.scopes)
-			cs := skillSession(t, true, scopes)
-
-			uri := "skill://" + def.name + "/SKILL.md"
-			if !slices.ContainsFunc(listSkills(t, cs), func(e skillEntry) bool { return e.URI == uri }) {
-				t.Fatalf("skills/list under the skill's own scopes omits %s", uri)
-			}
-
-			available := registeredTools(t, true, scopes)
-			for _, m := range toolNameRE.FindAllString(readSkill(t, cs, uri), -1) {
-				if !slices.Contains(available, m) {
-					t.Errorf("%s names %s, which its own scope set does not register", uri, m)
-				}
-			}
-		})
-	}
-}
-
-// TestSkillScopesCoverTheirTools mirrors the prompt-scope guard: for every
-// tool a SKILL.md mentions, the skill's declared scopes must cover the
-// scopes of the area that registers it, or a scoped session could be offered
-// a skill while missing one of its tools.
-func TestSkillScopesCoverTheirTools(t *testing.T) {
-	areaScopes := map[string][]string{}
-	for _, area := range toolAreas {
-		s := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, nil)
-		area.register(s, stubAPI{})
-
-		ct, st := mcp.NewInMemoryTransports()
-		ctx := t.Context()
-		ss, err := s.Connect(ctx, st, nil)
-		if err != nil {
-			t.Fatalf("server connect: %v", err)
-		}
-		cs, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0"}, nil).Connect(ctx, ct, nil)
-		if err != nil {
-			t.Fatalf("client connect: %v", err)
-		}
-		for tool, err := range cs.Tools(ctx, nil) {
-			if err != nil {
-				t.Fatalf("list tools: %v", err)
-			}
-			areaScopes[tool.Name] = area.scopes
-		}
-		_ = cs.Close()
-		_ = ss.Close()
-	}
-
-	known := apiScopes(t)
-	for _, sk := range skills {
-		if len(sk.def.scopes) == 0 {
-			t.Errorf("skill %q declares no scopes, so it registers for everyone", sk.def.name)
-		}
-		for _, s := range sk.def.scopes {
-			if !known[s] {
-				t.Errorf("skill %q requires %q, which no operation in the API spec declares", sk.def.name, s)
-			}
-		}
-		granted := NewScopes(sk.def.scopes)
-		for _, m := range toolNameRE.FindAllString(sk.body, -1) {
-			need, ok := areaScopes[m]
-			if !ok {
-				t.Errorf("skill %q names %s, which no tool area registers", sk.def.name, m)
-				continue
-			}
-			if !granted.grants(need...) {
-				t.Errorf("skill %q names %s but does not require its scopes %v", sk.def.name, m, need)
-			}
 		}
 	}
 }

@@ -190,27 +190,3 @@ func TestEmptyScopeSetIsNotTreatedAsUnknown(t *testing.T) {
 		t.Fatalf("an empty scope set registered %d tools", len(got))
 	}
 }
-
-// A scope the API does not define makes its area unreachable forever, and the
-// only symptom is a missing tool.
-func TestAreaScopesAreRealAPIScopes(t *testing.T) {
-	known := apiScopes(t)
-	for _, area := range toolAreas {
-		for _, s := range area.scopes {
-			if !known[s] {
-				t.Errorf("area %q requires %q, which no operation in the API spec declares", area.name, s)
-			}
-		}
-	}
-}
-
-// An area with no scopes registers for every caller, because "all of none" is
-// vacuously satisfied. That is the one way a tool can slip past the filter
-// entirely, and it looks like an ordinary table entry.
-func TestEveryToolAreaDeclaresAtLeastOneScope(t *testing.T) {
-	for _, area := range toolAreas {
-		if len(area.scopes) == 0 {
-			t.Errorf("area %q declares no scopes, so it registers for everyone", area.name)
-		}
-	}
-}

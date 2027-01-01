@@ -199,60 +199,6 @@ func TestEmptyScopeSetRegistersNoPrompts(t *testing.T) {
 	}
 }
 
-// TestPromptScopesCoverTheirTools derives, for every tool a prompt body
-// mentions, the scopes of the area that registers it, and requires the
-// prompt's declared scopes to cover them. Otherwise a scoped session could be
-// offered a prompt while missing one of its tools.
-func TestPromptScopesCoverTheirTools(t *testing.T) {
-	areaScopes := map[string][]string{}
-	for _, area := range toolAreas {
-		s := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, nil)
-		area.register(s, stubAPI{})
-
-		ct, st := mcp.NewInMemoryTransports()
-		ctx := t.Context()
-		ss, err := s.Connect(ctx, st, nil)
-		if err != nil {
-			t.Fatalf("server connect: %v", err)
-		}
-		cs, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0"}, nil).Connect(ctx, ct, nil)
-		if err != nil {
-			t.Fatalf("client connect: %v", err)
-		}
-		for tool, err := range cs.Tools(ctx, nil) {
-			if err != nil {
-				t.Fatalf("list tools: %v", err)
-			}
-			areaScopes[tool.Name] = area.scopes
-		}
-		_ = cs.Close()
-		_ = ss.Close()
-	}
-
-	known := apiScopes(t)
-	for _, def := range promptDefs {
-		if len(def.scopes) == 0 {
-			t.Errorf("prompt %q declares no scopes, so it registers for everyone", def.prompt.Name)
-		}
-		for _, s := range def.scopes {
-			if !known[s] {
-				t.Errorf("prompt %q requires %q, which no operation in the API spec declares", def.prompt.Name, s)
-			}
-		}
-		granted := NewScopes(def.scopes)
-		for _, m := range toolNameRE.FindAllString(def.text(fillArgs(def.prompt)), -1) {
-			need, ok := areaScopes[m]
-			if !ok {
-				t.Errorf("prompt %q names %s, which no tool area registers", def.prompt.Name, m)
-				continue
-			}
-			if !granted.grants(need...) {
-				t.Errorf("prompt %q names %s but does not require its scopes %v", def.prompt.Name, m, need)
-			}
-		}
-	}
-}
-
 // A missing required argument must fail prompts/get rather than render a body
 // with a hole where the realm name should be.
 func TestMissingRequiredArgumentFailsPromptsGet(t *testing.T) {

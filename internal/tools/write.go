@@ -11,9 +11,9 @@ import (
 
 // The mutating tools below are gated behind --allow-writes and, for a caller
 // whose scopes are known, the matching write scope. Destructive tools set
-// DestructiveHint and require a typed confirmation argument. They are grouped
-// by the scope they need rather than by file, so a caller who may write realms
-// but not clusters sees only what they can use.
+// DestructiveHint and require a typed confirmation argument. Each declares its
+// scopes in writeToolScopes, so a caller who may write realms but not clusters
+// sees only what they can use.
 
 func registerClusterWriteTools(s *mcp.Server, api API) {
 	addTool(s, &mcp.Tool{
