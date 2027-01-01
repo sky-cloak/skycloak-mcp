@@ -47,3 +47,6 @@ UserSessions_list
 UserSessions_end
 ProjectSessions_list
 Users_signOutEverywhere
+Organizations_list
+Organizations_create
+Organizations_sendSetupLink

@@ -111,6 +111,18 @@ const (
 	ClientTypePublic       ClientType = "public"
 )
 
+// Defines values for ConnectionStatus.
+const (
+	ConnectionStatusConnected ConnectionStatus = "connected"
+	ConnectionStatusNotSetUp  ConnectionStatus = "not_set_up"
+	ConnectionStatusPending   ConnectionStatus = "pending"
+)
+
+// Defines values for DomainRecordType.
+const (
+	DomainRecordTypeTXT DomainRecordType = "TXT"
+)
+
 // Defines values for Environment.
 const (
 	EnvironmentDevelopment Environment = "development"
@@ -1029,6 +1041,52 @@ type BrokerSetting struct {
 // ClientType Whether an app can keep a secret.
 type ClientType string
 
+// ConflictError The request clashes with the current state, for example a name already taken.
+type ConflictError struct {
+	// Code A stable, machine-readable reason, for example `not_found`.
+	Code string `json:"code"`
+
+	// Detail A sentence for people, which may change; the same as `message`.
+	Detail string `json:"detail"`
+
+	// Field The field of the request that was refused, as the API names it, for example `primaryColor`
+	// or `links[2].url`; absent when the error is not about one field.
+	Field *string `json:"field,omitempty"`
+
+	// Message A sentence for people, which may change.
+	Message string `json:"message"`
+
+	// Price What a refusal with code `price_not_agreed` asks a yes to.
+	Price *Price `json:"price,omitempty"`
+
+	// Status The HTTP status.
+	Status int32 `json:"status"`
+
+	// Title The HTTP status's phrase, for example `Bad Request`.
+	Title string `json:"title"`
+
+	// Type `about:blank`: `code` gives the reason and `title` is the status's own phrase.
+	Type string `json:"type"`
+}
+
+// ConnectionStatus How far an organization's company sign-in (SSO) or automatic user sync (SCIM) has come.
+type ConnectionStatus string
+
+// DomainRecord A DNS record to publish.
+type DomainRecord struct {
+	// Name The name to publish the record at.
+	Name string `json:"name"`
+
+	// Type The record type: always `TXT`.
+	Type DomainRecordType `json:"type"`
+
+	// Value The value the record must hold.
+	Value string `json:"value"`
+}
+
+// DomainRecordType The record type: always `TXT`.
+type DomainRecordType string
+
 // Environment What a project is for. A label only: limits and billing treat every environment alike, and
 // changing it never changes the project's address.
 type Environment string
@@ -1097,6 +1155,65 @@ type LogoStorageNotSetUpError struct {
 // LogoStorageNotSetUpErrorCode Sending again does not help until the region is set up.
 type LogoStorageNotSetUpErrorCode string
 
+// NewOrganization What a create sends: the project, the name and any domains to verify.
+type NewOrganization struct {
+	// Domains Domains to add, each unverified until the organization proves it holds it. Each is trimmed
+	// and lowercased, then must be a domain as `OrganizationDomain.name` takes one, or the create
+	// answers 400; a domain named twice is added once.
+	Domains *[]string `json:"domains,omitempty"`
+
+	// Name The organization's name, shown to its staff on the sign-in page.
+	Name string `json:"name"`
+
+	// ProjectId The project the organization's staff sign in to, one of the workspace's. A create without one
+	// answers 400; a project that is not one of the workspace's answers 404.
+	ProjectId Id `json:"projectId"`
+}
+
+// Organization An organization: one business customer of a project, whose staff sign in to that project's apps.
+// Its IT admin connects company sign-in (SSO) and automatic user sync (SCIM) through a setup link.
+type Organization struct {
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+
+	// Domains The organization's domains, in the order they were added.
+	Domains *[]OrganizationDomain `json:"domains,omitempty"`
+	Id      *Id                   `json:"id,omitempty"`
+
+	// Name The organization's name, shown to its staff on the sign-in page.
+	Name string `json:"name"`
+
+	// ProjectId The project the organization's staff sign in to. Fixed when the organization is created.
+	ProjectId   *Id             `json:"projectId,omitempty"`
+	Scim        *ScimConnection `json:"scim,omitempty"`
+	Sso         *SsoConnection  `json:"sso,omitempty"`
+	WorkspaceId *Id             `json:"workspaceId,omitempty"`
+}
+
+// OrganizationDomain A domain an organization's staff have email addresses at.
+type OrganizationDomain struct {
+	// DnsRecord The DNS TXT record that proves the organization holds the domain; absent once it is verified.
+	// Publish it, then verify the domain.
+	DnsRecord *DomainRecord `json:"dnsRecord,omitempty"`
+
+	// Name The domain, lowercase, for example `globex.example`.
+	Name string `json:"name"`
+
+	// Verified Whether the organization proved it holds the domain, with a DNS record its setup link asks for.
+	Verified bool `json:"verified"`
+
+	// VerifiedAt When it was verified; absent while it is not.
+	VerifiedAt *time.Time `json:"verifiedAt,omitempty"`
+}
+
+// OrganizationPage A page of a list. Pass `nextCursor` back as `cursor` to read the next page.
+type OrganizationPage struct {
+	// Items The items on this page, oldest first.
+	Items []Organization `json:"items"`
+
+	// NextCursor Set when more items follow; absent on the last page.
+	NextCursor *string `json:"nextCursor,omitempty"`
+}
+
 // PreviewLinkScreen The screens a preview link shows: the pages and the emails of a project's sign-in.
 type PreviewLinkScreen string
 
@@ -1105,6 +1222,21 @@ type PreviewScheme string
 
 // PreviewTarget What a branding preview renders.
 type PreviewTarget string
+
+// Price What something costs a month before tax, as a refusal asks a yes to it.
+type Price struct {
+	// Amount What it adds a month, and on a checkout what Live costs a month, in the currency's smallest unit.
+	Amount int64 `json:"amount"`
+
+	// Currency A lowercase ISO 4217 code.
+	Currency string `json:"currency"`
+
+	// EnterpriseCustomers The number of enterprise customers there are after the yes, which the yes sends back.
+	EnterpriseCustomers int32 `json:"enterpriseCustomers"`
+
+	// From When it is charged from at the earliest, in a paid trial.
+	From *time.Time `json:"from,omitempty"`
+}
 
 // Project A project: one isolated sign-in space with its own apps, users and settings, served at
 // `{name}.{region}.skycloakid.com`. That address is the project's token issuer and is
@@ -1303,6 +1435,15 @@ type SamlFieldAttributeMergePatchUpdateReplaceOnly struct {
 // SamlProfileField The profile fields a SAML attribute can be filled from.
 type SamlProfileField string
 
+// ScimConnection The organization's automatic user sync (SCIM) from its own directory.
+type ScimConnection struct {
+	// LastSyncAt When its directory last synced; absent until it has.
+	LastSyncAt *time.Time `json:"lastSyncAt,omitempty"`
+
+	// Status How far an organization's company sign-in (SSO) or automatic user sync (SCIM) has come.
+	Status ConnectionStatus `json:"status"`
+}
+
 // Settings How a project's users sign in and sign up, and how long their tokens and sessions live. At
 // least one way to sign in stays on. A project that never set the lifetimes gets the defaults
 // each one names. A new lifetime applies to the next token or session the project issues, never
@@ -1437,6 +1578,26 @@ type SettingsUpdate struct {
 	TwoStep TwoStep `json:"twoStep"`
 }
 
+// SetupLink A setup link: the page where the organization's IT admin verifies its domains and connects
+// company sign-in (SSO) and automatic user sync (SCIM) to their own identity provider, with no
+// console sign-in of their own.
+type SetupLink struct {
+	// ExpiresAt After this the link no longer opens: 7 days after it was made.
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// SentTo The address the link was just emailed to; absent when the request named none.
+	SentTo *openapi_types.Email `json:"sentTo,omitempty"`
+
+	// Url The setup page's address. Whoever holds it can set up the organization until it expires.
+	Url string `json:"url"`
+}
+
+// SetupLinkRequest What a setup link request sends: an address to email the link to, or nothing.
+type SetupLinkRequest struct {
+	// Email The IT admin's email address; absent to answer the link without sending it.
+	Email *openapi_types.Email `json:"email,omitempty"`
+}
+
 // SmsSettings A project's settings for SMS codes as a second factor. A code is sent only to a number in a listed country, and no country is
 // listed by default.
 type SmsSettings struct {
@@ -1466,6 +1627,15 @@ type SmsUsage struct {
 
 	// Sends Codes sent in the month. A send counts when it is made, whether or not its code is checked.
 	Sends int32 `json:"sends"`
+}
+
+// SsoConnection The organization's company sign-in (SSO) connection to its own identity provider.
+type SsoConnection struct {
+	// LastSignInAt When one of its staff last signed in through it; absent until someone has.
+	LastSignInAt *time.Time `json:"lastSignInAt,omitempty"`
+
+	// Status How far an organization's company sign-in (SSO) or automatic user sync (SCIM) has come.
+	Status ConnectionStatus `json:"status"`
 }
 
 // SuggestedColors The colors found on the site, each `#` and six hex digits in lower case.
@@ -1588,6 +1758,9 @@ type PageParametersCursor = string
 // PageParametersLimit defines model for PageParameters.limit.
 type PageParametersLimit = int32
 
+// PriceYes defines model for PriceYes.
+type PriceYes = int32
+
 // bearerAuthContextKey is the context key for BearerAuth security scheme
 type bearerAuthContextKey string
 
@@ -1598,6 +1771,27 @@ type WorkspacesListParams struct {
 
 	// Cursor The `nextCursor` of the previous page; absent for the first page.
 	Cursor *PageParametersCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// OrganizationsListParams defines parameters for OrganizationsList.
+type OrganizationsListParams struct {
+	// ProjectId Only the organizations of this project. A project that is not one of the workspace's answers
+	// 404, never an empty page.
+	ProjectId *Id `form:"projectId,omitempty" json:"projectId,omitempty"`
+
+	// Limit The most items to return.
+	Limit *PageParametersLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `nextCursor` of the previous page; absent for the first page.
+	Cursor *PageParametersCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// OrganizationsSendSetupLinkParams defines parameters for OrganizationsSendSetupLink.
+type OrganizationsSendSetupLinkParams struct {
+	// EnterpriseCustomers The number of enterprise customers the person saw with its price: `price.enterpriseCustomers`.
+	// Where a price is asked, a missing or old number answers 409 with code `price_not_agreed` and
+	// changes nothing. A 51st enterprise customer answers 409 with code `enterprise_customer_limit`.
+	EnterpriseCustomers *PriceYes `form:"enterpriseCustomers,omitempty" json:"enterpriseCustomers,omitempty"`
 }
 
 // ProjectsListParams defines parameters for ProjectsList.
@@ -1650,6 +1844,12 @@ type ProjectSessionsListParams struct {
 	// Cursor The `nextCursor` of the previous page; absent for the first page.
 	Cursor *PageParametersCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
+
+// OrganizationsCreateJSONRequestBody defines body for OrganizationsCreate for application/json ContentType.
+type OrganizationsCreateJSONRequestBody = NewOrganization
+
+// OrganizationsSendSetupLinkJSONRequestBody defines body for OrganizationsSendSetupLink for application/json ContentType.
+type OrganizationsSendSetupLinkJSONRequestBody = SetupLinkRequest
 
 // ProjectsCreateJSONRequestBody defines body for ProjectsCreate for application/json ContentType.
 type ProjectsCreateJSONRequestBody = Project
@@ -1955,6 +2155,19 @@ type ClientInterface interface {
 	// WorkspacesList request
 	WorkspacesList(ctx context.Context, params *WorkspacesListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// OrganizationsList request
+	OrganizationsList(ctx context.Context, workspaceId Id, params *OrganizationsListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// OrganizationsCreateWithBody request with any body
+	OrganizationsCreateWithBody(ctx context.Context, workspaceId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	OrganizationsCreate(ctx context.Context, workspaceId Id, body OrganizationsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// OrganizationsSendSetupLinkWithBody request with any body
+	OrganizationsSendSetupLinkWithBody(ctx context.Context, workspaceId Id, organizationId Id, params *OrganizationsSendSetupLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	OrganizationsSendSetupLink(ctx context.Context, workspaceId Id, organizationId Id, params *OrganizationsSendSetupLinkParams, body OrganizationsSendSetupLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ProjectsList request
 	ProjectsList(ctx context.Context, workspaceId Id, params *ProjectsListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -2134,6 +2347,66 @@ func (c *Client) RegionsList(ctx context.Context, reqEditors ...RequestEditorFn)
 
 func (c *Client) WorkspacesList(ctx context.Context, params *WorkspacesListParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewWorkspacesListRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) OrganizationsList(ctx context.Context, workspaceId Id, params *OrganizationsListParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewOrganizationsListRequest(c.Server, workspaceId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) OrganizationsCreateWithBody(ctx context.Context, workspaceId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewOrganizationsCreateRequestWithBody(c.Server, workspaceId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) OrganizationsCreate(ctx context.Context, workspaceId Id, body OrganizationsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewOrganizationsCreateRequest(c.Server, workspaceId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) OrganizationsSendSetupLinkWithBody(ctx context.Context, workspaceId Id, organizationId Id, params *OrganizationsSendSetupLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewOrganizationsSendSetupLinkRequestWithBody(c.Server, workspaceId, organizationId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) OrganizationsSendSetupLink(ctx context.Context, workspaceId Id, organizationId Id, params *OrganizationsSendSetupLinkParams, body OrganizationsSendSetupLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewOrganizationsSendSetupLinkRequest(c.Server, workspaceId, organizationId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2941,6 +3214,219 @@ func NewWorkspacesListRequest(server string, params *WorkspacesListParams) (*htt
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewOrganizationsListRequest generates requests for OrganizationsList
+func NewOrganizationsListRequest(server string, workspaceId Id, params *OrganizationsListParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "workspaceId", workspaceId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/organizations", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.ProjectId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "projectId", *params.ProjectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewOrganizationsCreateRequest calls the generic OrganizationsCreate builder with application/json body
+func NewOrganizationsCreateRequest(server string, workspaceId Id, body OrganizationsCreateJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewOrganizationsCreateRequestWithBody(server, workspaceId, "application/json", bodyReader)
+}
+
+// NewOrganizationsCreateRequestWithBody generates requests for OrganizationsCreate with any type of body
+func NewOrganizationsCreateRequestWithBody(server string, workspaceId Id, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "workspaceId", workspaceId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/organizations", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewOrganizationsSendSetupLinkRequest calls the generic OrganizationsSendSetupLink builder with application/json body
+func NewOrganizationsSendSetupLinkRequest(server string, workspaceId Id, organizationId Id, params *OrganizationsSendSetupLinkParams, body OrganizationsSendSetupLinkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewOrganizationsSendSetupLinkRequestWithBody(server, workspaceId, organizationId, params, "application/json", bodyReader)
+}
+
+// NewOrganizationsSendSetupLinkRequestWithBody generates requests for OrganizationsSendSetupLink with any type of body
+func NewOrganizationsSendSetupLinkRequestWithBody(server string, workspaceId Id, organizationId Id, params *OrganizationsSendSetupLinkParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "workspaceId", workspaceId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "organizationId", organizationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/organizations/%s/setup-link", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.EnterpriseCustomers != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "enterpriseCustomers", *params.EnterpriseCustomers, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -5307,6 +5793,19 @@ type ClientWithResponsesInterface interface {
 	// WorkspacesListWithResponse request
 	WorkspacesListWithResponse(ctx context.Context, params *WorkspacesListParams, reqEditors ...RequestEditorFn) (*WorkspacesListResponse, error)
 
+	// OrganizationsListWithResponse request
+	OrganizationsListWithResponse(ctx context.Context, workspaceId Id, params *OrganizationsListParams, reqEditors ...RequestEditorFn) (*OrganizationsListResponse, error)
+
+	// OrganizationsCreateWithBodyWithResponse request with any body
+	OrganizationsCreateWithBodyWithResponse(ctx context.Context, workspaceId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*OrganizationsCreateResponse, error)
+
+	OrganizationsCreateWithResponse(ctx context.Context, workspaceId Id, body OrganizationsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*OrganizationsCreateResponse, error)
+
+	// OrganizationsSendSetupLinkWithBodyWithResponse request with any body
+	OrganizationsSendSetupLinkWithBodyWithResponse(ctx context.Context, workspaceId Id, organizationId Id, params *OrganizationsSendSetupLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*OrganizationsSendSetupLinkResponse, error)
+
+	OrganizationsSendSetupLinkWithResponse(ctx context.Context, workspaceId Id, organizationId Id, params *OrganizationsSendSetupLinkParams, body OrganizationsSendSetupLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*OrganizationsSendSetupLinkResponse, error)
+
 	// ProjectsListWithResponse request
 	ProjectsListWithResponse(ctx context.Context, workspaceId Id, params *ProjectsListParams, reqEditors ...RequestEditorFn) (*ProjectsListResponse, error)
 
@@ -5520,6 +6019,89 @@ func (r WorkspacesListResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r WorkspacesListResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type OrganizationsListResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *OrganizationPage
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r OrganizationsListResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r OrganizationsListResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type OrganizationsCreateResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON201                   *Organization
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON409 *ConflictError
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r OrganizationsCreateResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r OrganizationsCreateResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type OrganizationsSendSetupLinkResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *SetupLink
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON409 *ConflictError
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r OrganizationsSendSetupLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r OrganizationsSendSetupLinkResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -6804,6 +7386,49 @@ func (c *ClientWithResponses) WorkspacesListWithResponse(ctx context.Context, pa
 	return ParseWorkspacesListResponse(rsp)
 }
 
+// OrganizationsListWithResponse request returning *OrganizationsListResponse
+func (c *ClientWithResponses) OrganizationsListWithResponse(ctx context.Context, workspaceId Id, params *OrganizationsListParams, reqEditors ...RequestEditorFn) (*OrganizationsListResponse, error) {
+	rsp, err := c.OrganizationsList(ctx, workspaceId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseOrganizationsListResponse(rsp)
+}
+
+// OrganizationsCreateWithBodyWithResponse request with arbitrary body returning *OrganizationsCreateResponse
+func (c *ClientWithResponses) OrganizationsCreateWithBodyWithResponse(ctx context.Context, workspaceId Id, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*OrganizationsCreateResponse, error) {
+	rsp, err := c.OrganizationsCreateWithBody(ctx, workspaceId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseOrganizationsCreateResponse(rsp)
+}
+
+func (c *ClientWithResponses) OrganizationsCreateWithResponse(ctx context.Context, workspaceId Id, body OrganizationsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*OrganizationsCreateResponse, error) {
+	rsp, err := c.OrganizationsCreate(ctx, workspaceId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseOrganizationsCreateResponse(rsp)
+}
+
+// OrganizationsSendSetupLinkWithBodyWithResponse request with arbitrary body returning *OrganizationsSendSetupLinkResponse
+func (c *ClientWithResponses) OrganizationsSendSetupLinkWithBodyWithResponse(ctx context.Context, workspaceId Id, organizationId Id, params *OrganizationsSendSetupLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*OrganizationsSendSetupLinkResponse, error) {
+	rsp, err := c.OrganizationsSendSetupLinkWithBody(ctx, workspaceId, organizationId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseOrganizationsSendSetupLinkResponse(rsp)
+}
+
+func (c *ClientWithResponses) OrganizationsSendSetupLinkWithResponse(ctx context.Context, workspaceId Id, organizationId Id, params *OrganizationsSendSetupLinkParams, body OrganizationsSendSetupLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*OrganizationsSendSetupLinkResponse, error) {
+	rsp, err := c.OrganizationsSendSetupLink(ctx, workspaceId, organizationId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseOrganizationsSendSetupLinkResponse(rsp)
+}
+
 // ProjectsListWithResponse request returning *ProjectsListResponse
 func (c *ClientWithResponses) ProjectsListWithResponse(ctx context.Context, workspaceId Id, params *ProjectsListParams, reqEditors ...RequestEditorFn) (*ProjectsListResponse, error) {
 	rsp, err := c.ProjectsList(ctx, workspaceId, params, reqEditors...)
@@ -7431,6 +8056,203 @@ func ParseWorkspacesListResponse(rsp *http.Response) (*WorkspacesListResponse, e
 			return nil, err
 		}
 		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseOrganizationsListResponse parses an HTTP response from a OrganizationsListWithResponse call
+func ParseOrganizationsListResponse(rsp *http.Response) (*OrganizationsListResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &OrganizationsListResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest OrganizationPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseOrganizationsCreateResponse parses an HTTP response from a OrganizationsCreateWithResponse call
+func ParseOrganizationsCreateResponse(rsp *http.Response) (*OrganizationsCreateResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &OrganizationsCreateResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Organization
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ConflictError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseOrganizationsSendSetupLinkResponse parses an HTTP response from a OrganizationsSendSetupLinkWithResponse call
+func ParseOrganizationsSendSetupLinkResponse(rsp *http.Response) (*OrganizationsSendSetupLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &OrganizationsSendSetupLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SetupLink
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ConflictError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
 		var dest Error
