@@ -23,10 +23,10 @@ fix the dashboard and the Terraform provider get.
 
 ## The call
 
-`internal/tools/branding.go` holds the tool. It sits in the `branding writes`
-area, whose only scope is `themes:write`, which is exactly what the endpoint
-requires, so a scoped session that can write themes sees it and no other session
-does.
+`internal/tools/branding.go` holds the tool. Its only declared scope is
+`themes:write` (see `internal/tools/tool_scopes.go`), which is exactly what the
+endpoint requires, so a scoped session that can write themes sees it and no other
+session does.
 
 The archive arrives base64-encoded in `content_base64`, mirroring
 `skycloak_download_theme_content`, which hands the archive back as a base64

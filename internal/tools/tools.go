@@ -193,17 +193,14 @@ func NewScopes(list []string) Scopes {
 	return sc
 }
 
-// grants reports whether every listed scope is held. Unknown scopes allow all.
-//
-// Requiring all of them rests on the dashboard issuing whole read or write
-// sets, which is what the roles behind a session key do today. Were it ever to
-// issue a partial set, this would drop tools with nothing said: a caller with
-// `realms:read` but no `clusters:read` would lose every area naming both, and
-// the tests would stay green because they assume the same whole sets. Granular
-// roles would mean gating per tool rather than per area.
+// grants reports whether every listed scope is held. Unknown scopes allow all,
+// and a known empty set allows nothing, not even what needs no scope.
 func (sc Scopes) grants(want ...string) bool {
 	if sc == nil {
 		return true
+	}
+	if len(sc) == 0 {
+		return false
 	}
 	for _, w := range want {
 		if !sc[w] {
@@ -213,111 +210,106 @@ func (sc Scopes) grants(want ...string) bool {
 	return true
 }
 
-// toolArea is one group of tools and the scopes a caller needs to be shown it.
-//
-// An area that spans several API areas lists all of their scopes, and is
-// registered only when the caller holds the lot. That errs toward hiding a tool
-// the caller could have used rather than advertising one that would 403, and it
-// costs nothing in practice: a session key's scopes come from the caller's role
-// as a whole read-only or read-write set, never a partial mix.
+// toolArea is one group of tools registered together. Which of them a caller is
+// shown is decided tool by tool, from readToolScopes and writeToolScopes.
 type toolArea struct {
-	name     string
 	write    bool
-	scopes   []string
 	register func(*mcp.Server, API)
 }
 
-// toolAreas maps every group of tools to the scopes it needs. Adding a tool to
-// an area whose scope it does not have makes that tool 403 for scoped callers,
-// so a new area belongs here with its own entry.
 var toolAreas = []toolArea{
-	{name: "clusters", scopes: []string{"clusters:read"}, register: registerClusterReadTools},
-	{name: "realms", scopes: []string{"realms:read"}, register: registerRealmReadTools},
-	{name: "applications", scopes: []string{"applications:read"}, register: registerApplicationReadTools},
-	// Spans three API areas: omitting realm lists the cluster's realms, and
-	// omitting cluster_id lists the workspace's clusters, so both reads are part
-	// of the default path rather than optional extras.
-	{name: "identity providers", scopes: []string{"identity-providers:read", "realms:read", "clusters:read"}, register: registerIdentityProviderReadTools},
-	// Security logs are a log endpoint, not a security-settings one, so this
-	// area needs no clusters:security:read.
-	{name: "observability", scopes: []string{"clusters:logs:read", "clusters:events:read"}, register: registerObservabilityReadTools},
-	{name: "domains", scopes: []string{"domains:read"}, register: registerDomainReadTools},
-	{name: "branding", scopes: []string{"themes:read", "branding:read"}, register: registerBrandingReadTools},
-	{name: "cluster feature reads", scopes: []string{"clusters:read"}, register: registerClusterFeatureReadTools},
-	{name: "extensions", scopes: []string{"extensions:read", "clusters:extensions:read"}, register: registerExtensionReadTools},
-	{name: "exports", scopes: []string{"clusters:exports:read"}, register: registerExportReadTools},
-	{name: "openfga", scopes: []string{"openfga:read"}, register: registerOpenFGAReadTools},
-	{name: "rbac", scopes: []string{"realm-roles:read", "realm-groups:read", "realm-users:read"}, register: registerRBACReadTools},
-	{name: "application roles", scopes: []string{"applications:read"}, register: registerApplicationRoleReadTools},
-	{name: "read parity", scopes: []string{"realms:read", "applications:read", "identity-providers:read", "clusters:read", "domains:read"}, register: registerReadParityTools},
-	{name: "parity reads", scopes: []string{"smtp:read", "themes:read", "domains:read", "realm-roles:read", "realm-groups:read"}, register: registerParityReadTools},
-	{name: "actions", scopes: []string{"identity-providers:read"}, register: registerActionReadTools},
-	{name: "edge security", scopes: []string{"clusters:security:read"}, register: registerSecurityReadTools},
-	{name: "private link", scopes: []string{"clusters:private-link:read"}, register: registerPrivateLinkReadTools},
-	{name: "public access", scopes: []string{"clusters:read"}, register: registerPublicAccessReadTools},
-	{name: "cluster mtls", scopes: []string{"clusters:read"}, register: registerClusterMtlsReadTools},
-	{name: "siem", scopes: []string{"siem:read"}, register: registerSIEMReadTools},
-	{name: "webhooks", scopes: []string{"webhooks:read"}, register: registerWebhookReadTools},
-	{name: "cluster detail reads", scopes: []string{"clusters:read", "clusters:insights:read", "realm-roles:read", "realm-groups:read"}, register: registerReads2Tools},
-	{name: "cluster credentials", scopes: []string{clusterCredentialsScope}, register: registerClusterCredentialsTool},
-	{name: "realm transfer reads", scopes: []string{"clusters:exports:read", "clusters:imports:read", "themes:read"}, register: registerRealmTransferReadTools},
-	{name: "upgrade path reads", scopes: []string{"clusters:read"}, register: registerUpgradePathReadTools},
+	{register: registerClusterReadTools},
+	{register: registerRealmReadTools},
+	{register: registerApplicationReadTools},
+	{register: registerIdentityProviderReadTools},
+	{register: registerObservabilityReadTools},
+	{register: registerDomainReadTools},
+	{register: registerBrandingReadTools},
+	{register: registerClusterFeatureReadTools},
+	{register: registerExtensionReadTools},
+	{register: registerExportReadTools},
+	{register: registerOpenFGAReadTools},
+	{register: registerRBACReadTools},
+	{register: registerApplicationRoleReadTools},
+	{register: registerReadParityTools},
+	{register: registerParityReadTools},
+	{register: registerActionReadTools},
+	{register: registerSecurityReadTools},
+	{register: registerPrivateLinkReadTools},
+	{register: registerPublicAccessReadTools},
+	{register: registerClusterMtlsReadTools},
+	{register: registerSIEMReadTools},
+	{register: registerWebhookReadTools},
+	{register: registerReads2Tools},
+	{register: registerClusterCredentialsTool},
+	{register: registerRealmTransferReadTools},
+	{register: registerUpgradePathReadTools},
+	{write: true, register: registerDomainWriteTools},
+	{write: true, register: registerBrandingWriteTools},
+	{write: true, register: registerExtensionWriteTools},
+	{write: true, register: registerExportWriteTools},
+	{write: true, register: registerOpenFGAWriteTools},
+	{register: registerClientRoleReadTools},
+	{write: true, register: registerClientRoleWriteTools},
+	{write: true, register: registerRBACWriteTools},
+	{write: true, register: registerApplicationRoleWriteTools},
+	{write: true, register: registerParityWriteTools},
+	{write: true, register: registerActionWriteTools},
+	{write: true, register: registerSecurityWriteTools},
+	{write: true, register: registerPrivateLinkWriteTools},
+	{write: true, register: registerPublicAccessWriteTools},
+	{write: true, register: registerClusterMtlsWriteTools},
+	{write: true, register: registerSIEMWriteTools},
+	{write: true, register: registerWebhookWriteTools},
+	{write: true, register: registerWrites2Tools},
+	{write: true, register: registerBrandingUpsertTools},
+	{write: true, register: registerRealmTransferWriteTools},
+	{write: true, register: registerClusterWriteTools},
+	{write: true, register: registerUpgradePathWriteTools},
+	{write: true, register: registerClusterFeatureWriteTools},
+	{write: true, register: registerApplicationWriteTools},
+	{write: true, register: registerIdentityProviderWriteTools},
+	{write: true, register: registerRealmWriteTools},
+}
 
-	// verify_domain triggers a DNS check and the API scopes it as a read.
-	{name: "domain writes", write: true, scopes: []string{"domains:write", "domains:read"}, register: registerDomainWriteTools},
-	{name: "branding writes", write: true, scopes: []string{"themes:write"}, register: registerBrandingWriteTools},
-	{name: "extension writes", write: true, scopes: []string{"clusters:extensions:write"}, register: registerExtensionWriteTools},
-	{name: "export writes", write: true, scopes: []string{"clusters:exports:write"}, register: registerExportWriteTools},
-	{name: "openfga writes", write: true, scopes: []string{"openfga:write"}, register: registerOpenFGAWriteTools},
-	{name: "client roles", scopes: []string{"client-roles:read"}, register: registerClientRoleReadTools},
-	{name: "client role writes", write: true, scopes: []string{"client-roles:write"}, register: registerClientRoleWriteTools},
-	{name: "rbac writes", write: true, scopes: []string{"realm-roles:write", "realm-groups:write", "realm-users:write"}, register: registerRBACWriteTools},
-	{name: "application role writes", write: true, scopes: []string{"applications:write"}, register: registerApplicationRoleWriteTools},
-	{name: "parity writes", write: true, scopes: []string{"applications:write", "realms:write", "smtp:write", "domains:write", "themes:write", "extensions:write", "clusters:exports:write"}, register: registerParityWriteTools},
-	{name: "action writes", write: true, scopes: []string{"smtp:write", "identity-providers:write", "clusters:write"}, register: registerActionWriteTools},
-	// update_cluster_security is a read-modify-write: it reads the current
-	// config so the sections it does not manage survive the update.
-	{name: "edge security writes", write: true, scopes: []string{"clusters:security:write", "clusters:security:read"}, register: registerSecurityWriteTools},
-	// update_cluster_private_link reads the current state when enabled is
-	// omitted, so the read scope is a requirement of writing too.
-	{name: "private link writes", write: true, scopes: []string{"clusters:private-link:write", "clusters:private-link:read"}, register: registerPrivateLinkWriteTools},
-	// Public access is the public_access field of the cluster, so it is read
-	// and written with the cluster scopes.
-	{name: "public access writes", write: true, scopes: []string{"clusters:write"}, register: registerPublicAccessWriteTools},
-	{name: "cluster mtls writes", write: true, scopes: []string{"clusters:write"}, register: registerClusterMtlsWriteTools},
-	{name: "siem writes", write: true, scopes: []string{"siem:write"}, register: registerSIEMWriteTools},
-	{name: "webhook writes", write: true, scopes: []string{"webhooks:write"}, register: registerWebhookWriteTools},
-	{name: "detail writes", write: true, scopes: []string{"realm-roles:write", "realm-groups:write", "realm-users:write", "domains:write", "applications:write", "identity-providers:write", "clusters:write", "extensions:write", "themes:write", "smtp:write", "branding:write", "clusters:events:read"}, register: registerWrites2Tools},
-	// The branding upserts are read-modify-write: the endpoint resets any field
-	// the body omits, so they read the current config to preserve it. That makes
-	// branding:read a requirement of writing, not only of reading.
-	{name: "branding upserts", write: true, scopes: []string{"branding:write", "branding:read"}, register: registerBrandingUpsertTools},
-	{name: "realm transfer writes", write: true, scopes: []string{"clusters:exports:write", "clusters:imports:write"}, register: registerRealmTransferWriteTools},
-	{name: "cluster writes", write: true, scopes: []string{"clusters:write"}, register: registerClusterWriteTools},
-	{name: "upgrade path writes", write: true, scopes: []string{"clusters:write"}, register: registerUpgradePathWriteTools},
-	{name: "cluster feature writes", write: true, scopes: []string{"clusters:write"}, register: registerClusterFeatureWriteTools},
-	{name: "application writes", write: true, scopes: []string{"applications:write"}, register: registerApplicationWriteTools},
-	{name: "identity provider writes", write: true, scopes: []string{"identity-providers:write"}, register: registerIdentityProviderWriteTools},
-	{name: "realm writes", write: true, scopes: []string{"realms:write"}, register: registerRealmWriteTools},
+// toolShown reports whether a session is shown the named tool. A name in neither
+// scope map is not shown.
+func toolShown(name string, allowWrites bool, scopes Scopes) bool {
+	if need, ok := readToolScopes[name]; ok {
+		return scopes.grants(need...)
+	}
+	need, ok := writeToolScopes[name]
+	return ok && allowWrites && scopes.grants(need...)
+}
+
+// withheldTools names the tools the scopes do not cover.
+func withheldTools(scopes Scopes) []string {
+	var names []string
+	for _, tools := range []map[string][]string{readToolScopes, writeToolScopes} {
+		for name, need := range tools {
+			if !scopes.grants(need...) {
+				names = append(names, name)
+			}
+		}
+	}
+	return names
 }
 
 // Register adds tools, prompts and skills to the server.
 //
-// Read-only tools are registered when the caller's scopes cover them. Mutating
-// tools additionally need allowWrites, so a server started read-only stays
+// A tool is registered when the caller's scopes cover it. Mutating tools
+// additionally need allowWrites, so a server started read-only stays
 // read-only whatever the credential could do. Pass nil scopes when the
-// credential's grant is not knowable. Prompts and skills follow the same
-// gating as the tools they name.
+// credential's grant is not knowable. A prompt or skill is registered when
+// every tool its text names is.
 func Register(s *mcp.Server, api API, allowWrites bool, scopes Scopes) {
 	for _, area := range toolAreas {
 		if area.write && !allowWrites {
 			continue
 		}
-		if !scopes.grants(area.scopes...) {
-			continue
-		}
 		area.register(s, api)
 	}
+	s.RemoveTools(withheldTools(scopes)...)
 	registerPrompts(s, allowWrites, scopes)
 	registerSkills(s, allowWrites, scopes)
 }

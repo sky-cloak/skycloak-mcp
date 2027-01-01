@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"regexp"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -12,21 +13,15 @@ import (
 // the user a starting point instead of a bare 129-tool list. The bodies are
 // instructions to the assistant, not text shown to the user.
 
-// promptDef pairs a prompt with the gating of the tools its body names.
-// scopes is the union of the scopes of every tool area the body references,
-// so a prompt is offered only when every tool it names is registered. write
-// marks a workflow built around mutating tools; like write tools, it is
-// withheld unless writes are allowed.
+// promptDef is a prompt and the body it renders. The tools the body names decide
+// who is offered it.
 type promptDef struct {
-	write  bool
-	scopes []string
 	prompt *mcp.Prompt
 	text   func(args map[string]string) string
 }
 
 var promptDefs = []promptDef{
 	{
-		scopes: []string{"clusters:read", "realms:read", "themes:read", "branding:read"},
 		prompt: &mcp.Prompt{
 			Name:        "audit_self_registration",
 			Title:       "Audit self-registration",
@@ -38,10 +33,6 @@ var promptDefs = []promptDef{
 		text: auditSelfRegistrationText,
 	},
 	{
-		scopes: []string{
-			"clusters:read", "clusters:insights:read", "realm-roles:read", "realm-groups:read",
-			"realms:read", "applications:read", "identity-providers:read", "domains:read",
-		},
 		prompt: &mcp.Prompt{
 			Name:        "review_upgrades",
 			Title:       "Review Keycloak upgrades",
@@ -53,7 +44,6 @@ var promptDefs = []promptDef{
 		text: reviewUpgradesText,
 	},
 	{
-		scopes: []string{"clusters:read", "realms:read", "clusters:logs:read", "clusters:events:read"},
 		prompt: &mcp.Prompt{
 			Name:        "triage_failed_logins",
 			Title:       "Triage failed logins",
@@ -67,7 +57,6 @@ var promptDefs = []promptDef{
 		text: triageFailedLoginsText,
 	},
 	{
-		scopes: []string{"clusters:read", "realms:read", "applications:read", "identity-providers:read", "domains:read"},
 		prompt: &mcp.Prompt{
 			Name:        "review_identity_providers",
 			Title:       "Review identity providers",
@@ -81,7 +70,6 @@ var promptDefs = []promptDef{
 		text: reviewIdentityProvidersText,
 	},
 	{
-		scopes: []string{"clusters:read", "realms:read", "clusters:logs:read", "clusters:events:read"},
 		prompt: &mcp.Prompt{
 			Name:        "review_admin_changes",
 			Title:       "Review admin changes",
@@ -95,11 +83,6 @@ var promptDefs = []promptDef{
 		text: reviewAdminChangesText,
 	},
 	{
-		write: true,
-		scopes: []string{
-			"clusters:read", "realms:read", "applications:read", "identity-providers:read", "domains:read",
-			"clusters:write", "realms:write", "identity-providers:write", "smtp:write",
-		},
 		prompt: &mcp.Prompt{
 			Name:        "provision_environment",
 			Title:       "Provision an environment",
@@ -114,12 +97,6 @@ var promptDefs = []promptDef{
 		text: provisionEnvironmentText,
 	},
 	{
-		write: true,
-		scopes: []string{
-			"clusters:read", "realms:read", "applications:read", "identity-providers:read",
-			"domains:read", "domains:write", "applications:write", "realms:write",
-			"smtp:write", "themes:write", "extensions:write", "clusters:exports:write",
-		},
 		prompt: &mcp.Prompt{
 			Name:        "set_up_custom_domain",
 			Title:       "Set up a custom domain",
@@ -133,12 +110,6 @@ var promptDefs = []promptDef{
 		text: setUpCustomDomainText,
 	},
 	{
-		write: true,
-		scopes: []string{
-			"clusters:read", "realms:read", "applications:read", "identity-providers:read",
-			"domains:read", "applications:write", "realms:write", "smtp:write",
-			"domains:write", "themes:write", "extensions:write", "clusters:exports:write",
-		},
 		prompt: &mcp.Prompt{
 			Name:        "rotate_client_secret",
 			Title:       "Rotate a client secret",
@@ -153,19 +124,37 @@ var promptDefs = []promptDef{
 	},
 }
 
-// registerPrompts adds the prompts whose gating the session satisfies, using
-// the same rules as tools: writes need allowWrites, and known scopes must
-// cover the prompt.
+// registerPrompts adds the prompts whose tools the session is all shown.
 func registerPrompts(s *mcp.Server, allowWrites bool, scopes Scopes) {
 	for _, def := range promptDefs {
-		if def.write && !allowWrites {
-			continue
-		}
-		if !scopes.grants(def.scopes...) {
+		if !allShown(promptTools(def), allowWrites, scopes) {
 			continue
 		}
 		s.AddPrompt(def.prompt, promptHandler(def))
 	}
+}
+
+var toolMentionRE = regexp.MustCompile(`skycloak_[a-z0-9_]+`)
+
+// promptTools names every tool a prompt can tell the assistant to call. The body
+// changes with the arguments, so it is read both without and with them.
+func promptTools(def promptDef) []string {
+	args := map[string]string{}
+	names := toolMentionRE.FindAllString(def.text(args), -1)
+	for _, a := range def.prompt.Arguments {
+		args[a.Name] = "value"
+	}
+	return append(names, toolMentionRE.FindAllString(def.text(args), -1)...)
+}
+
+// allShown reports whether the session is shown every one of the named tools.
+func allShown(names []string, allowWrites bool, scopes Scopes) bool {
+	for _, name := range names {
+		if !toolShown(name, allowWrites, scopes) {
+			return false
+		}
+	}
+	return true
 }
 
 func promptHandler(def promptDef) mcp.PromptHandler {

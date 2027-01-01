@@ -43,66 +43,19 @@ func Capabilities() *mcp.ServerCapabilities {
 	return caps
 }
 
-// skillDef pairs an embedded skill with the gating of the tools its body
-// names, mirroring promptDef: scopes is the union of the scopes of every tool
-// area the body references, and write withholds the skill from read-only
-// sessions because its workflow cannot be followed without write tools.
-type skillDef struct {
-	name   string
-	write  bool
-	scopes []string
+// skillNames are the embedded skills. The tools a skill's text names decide who
+// is offered it.
+var skillNames = []string{
+	"auth-incident-triage",
+	"enterprise-sso-rollout",
+	"keycloak-migration-doctor",
+	"keycloak-upgrade-readiness",
 }
 
-var skillDefs = []skillDef{
-	{
-		name: "auth-incident-triage",
-		scopes: []string{
-			"clusters:read", "clusters:logs:read", "clusters:events:read", "clusters:insights:read",
-			"clusters:security:read", "realms:read", "applications:read", "identity-providers:read",
-			"domains:read", "smtp:read", "themes:read", "realm-roles:read", "realm-groups:read",
-		},
-	},
-	{
-		name:  "enterprise-sso-rollout",
-		write: true,
-		scopes: []string{
-			"clusters:read", "realms:read", "applications:read", "identity-providers:read",
-			"domains:read", "clusters:logs:read", "clusters:events:read",
-			"identity-providers:write", "smtp:write", "clusters:write", "realms:write",
-			"realm-roles:write", "realm-groups:write", "realm-users:write", "domains:write",
-			"applications:write", "extensions:write", "themes:write", "branding:write",
-		},
-	},
-	{
-		name:  "keycloak-migration-doctor",
-		write: true,
-		scopes: []string{
-			"clusters:read", "realms:read", "applications:read", "identity-providers:read",
-			"domains:read", "clusters:logs:read", "clusters:events:read",
-			"clusters:exports:read", "clusters:imports:read", "themes:read",
-			"clusters:exports:write", "clusters:imports:write",
-		},
-	},
-	{
-		name:  "keycloak-upgrade-readiness",
-		write: true,
-		scopes: []string{
-			"clusters:read", "clusters:insights:read", "clusters:logs:read", "clusters:events:read",
-			"realms:read", "applications:read", "identity-providers:read", "domains:read",
-			"extensions:read", "clusters:extensions:read", "themes:read", "branding:read",
-			"clusters:exports:read", "realm-roles:read", "realm-groups:read",
-			"clusters:exports:write", "clusters:extensions:write", "clusters:write",
-			"realm-roles:write", "realm-groups:write", "realm-users:write", "domains:write",
-			"applications:write", "identity-providers:write", "extensions:write", "themes:write",
-			"smtp:write", "branding:write",
-		},
-	},
-}
-
-// A skill is a loaded skillDef: the embedded SKILL.md plus everything the
-// wire entry derives from it.
+// A skill is an embedded SKILL.md plus everything the wire entry derives from
+// it.
 type skill struct {
-	def         skillDef
+	name        string
 	uri         string
 	body        string
 	digest      string
@@ -148,28 +101,28 @@ var skills = loadSkills()
 // deliberate: a malformed embedded file is a build defect, caught by any test
 // run, never a runtime condition.
 func loadSkills() []skill {
-	out := make([]skill, 0, len(skillDefs))
-	for _, def := range skillDefs {
-		raw, err := skillFS.ReadFile("skills/" + def.name + "/SKILL.md")
+	out := make([]skill, 0, len(skillNames))
+	for _, name := range skillNames {
+		raw, err := skillFS.ReadFile("skills/" + name + "/SKILL.md")
 		if err != nil {
-			panic(fmt.Sprintf("skill %s: %v", def.name, err))
+			panic(fmt.Sprintf("skill %s: %v", name, err))
 		}
 		fm, err := parseFrontmatter(raw)
 		if err != nil {
-			panic(fmt.Sprintf("skill %s: %v", def.name, err))
+			panic(fmt.Sprintf("skill %s: %v", name, err))
 		}
 		// SEP-2640 requires the final URI segment to equal frontmatter.name.
-		if name, _ := fm["name"].(string); name != def.name {
-			panic(fmt.Sprintf("skill %s: frontmatter name %q does not match its directory", def.name, name))
+		if got, _ := fm["name"].(string); got != name {
+			panic(fmt.Sprintf("skill %s: frontmatter name %q does not match its directory", name, got))
 		}
 		desc, _ := fm["description"].(string)
 		if desc == "" {
-			panic(fmt.Sprintf("skill %s: frontmatter has no description", def.name))
+			panic(fmt.Sprintf("skill %s: frontmatter has no description", name))
 		}
 		sum := sha256.Sum256(raw)
 		out = append(out, skill{
-			def:         def,
-			uri:         "skill://" + def.name + "/SKILL.md",
+			name:        name,
+			uri:         "skill://" + name + "/SKILL.md",
 			body:        string(raw),
 			digest:      "sha256:" + hex.EncodeToString(sum[:]),
 			description: desc,
@@ -207,24 +160,21 @@ func (sk skill) entry() skillEntry {
 	}
 }
 
-// registerSkills adds the skills whose gating the session satisfies, under
-// the same rules as tools and prompts. The methods are registered even when
-// nothing is granted: a server declaring the extension must answer
-// skills/list, and an empty catalog is the answer, not method-not-found.
+// registerSkills adds the skills whose tools the session is all shown. The
+// methods are registered even when nothing is granted: a server declaring the
+// extension must answer skills/list, and an empty catalog is the answer, not
+// method-not-found.
 func registerSkills(s *mcp.Server, allowWrites bool, scopes Scopes) {
 	var entries []skillEntry
 	for _, sk := range skills {
-		if sk.def.write && !allowWrites {
-			continue
-		}
-		if !scopes.grants(sk.def.scopes...) {
+		if !allShown(toolMentionRE.FindAllString(sk.body, -1), allowWrites, scopes) {
 			continue
 		}
 		entries = append(entries, sk.entry())
 		body := sk.body
 		s.AddResource(&mcp.Resource{
 			URI:         sk.uri,
-			Name:        sk.def.name,
+			Name:        sk.name,
 			Description: sk.description,
 			MIMEType:    "text/markdown",
 		}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {

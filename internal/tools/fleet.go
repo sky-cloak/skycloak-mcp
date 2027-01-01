@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/sky-cloak/skycloak-mcp/internal/skycloak"
@@ -38,6 +39,9 @@ func fleetTargets(ctx context.Context, api API, clusterID string) ([]fleetTarget
 		return []fleetTarget{{id: clusterID}}, nil
 	}
 	clusters, err := api.ListClusters(ctx, skycloak.ListClustersParams{})
+	if isForbidden(err) {
+		return nil, fmt.Errorf("cluster_id was omitted, so every cluster in the workspace had to be listed, and that was refused: listing clusters needs the clusters:read scope. Pass cluster_id to name one cluster instead: %w", err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("cluster_id was omitted, so every cluster in the workspace had to be listed, and that failed: %w", err)
 	}
@@ -46,6 +50,12 @@ func fleetTargets(ctx context.Context, api API, clusterID string) ([]fleetTarget
 		out = append(out, fleetTarget{id: c.ID, name: c.Name})
 	}
 	return out, nil
+}
+
+// isForbidden reports whether the API refused a call for what the key may do.
+func isForbidden(err error) bool {
+	apiErr, ok := skycloak.AsAPIError(err)
+	return ok && apiErr.StatusCode == http.StatusForbidden
 }
 
 // fleetNote renders the incompleteness warning for a fan-out result. Empty when

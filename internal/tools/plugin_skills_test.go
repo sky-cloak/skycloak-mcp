@@ -13,19 +13,19 @@ import (
 // who install it receive only that folder, so the files cannot be symlinks and
 // an edit to one side is silently invisible to the other.
 func TestBundledPluginSkillsMatchTheEmbeddedSources(t *testing.T) {
-	for _, def := range skillDefs {
-		want, err := skillFS.ReadFile("skills/" + def.name + "/SKILL.md")
+	for _, name := range skillNames {
+		want, err := skillFS.ReadFile("skills/" + name + "/SKILL.md")
 		if err != nil {
-			t.Fatalf("embedded skill %s: %v", def.name, err)
+			t.Fatalf("embedded skill %s: %v", name, err)
 		}
-		path := filepath.Join("..", "..", "plugins", "skycloak", "skills", def.name, "SKILL.md")
+		path := filepath.Join("..", "..", "plugins", "skycloak", "skills", name, "SKILL.md")
 		got, err := os.ReadFile(path)
 		if err != nil {
-			t.Errorf("%s: %v; copy internal/tools/skills/%s/SKILL.md there", path, err, def.name)
+			t.Errorf("%s: %v; copy internal/tools/skills/%s/SKILL.md there", path, err, name)
 			continue
 		}
 		if !bytes.Equal(got, want) {
-			t.Errorf("%s differs from the embedded source; re-copy internal/tools/skills/%s/SKILL.md", path, def.name)
+			t.Errorf("%s differs from the embedded source; re-copy internal/tools/skills/%s/SKILL.md", path, name)
 		}
 	}
 }

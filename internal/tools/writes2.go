@@ -27,11 +27,8 @@ func registerWrites2Tools(s *mcp.Server, api API) {
 	addTool(s, &mcp.Tool{Name: "skycloak_delete_cluster_maintenance_window", Description: "Delete one cluster's own maintenance window, after which the cluster follows the workspace default. Set confirm=true to proceed. To change the window instead of removing it, use skycloak_set_cluster_maintenance_window.", Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, DestructiveHint: ptr(true), Title: "Delete maintenance window"}}, deleteClusterMaintenanceWindowHandler(api))
 }
 
-// registerBrandingUpsertTools is its own group because these two upserts read the
-// current branding before writing, so they need branding:read on top of
-// branding:write. Scopes are declared per group, so leaving them among the
-// other detail writes would force branding:read on unrelated tools like
-// skycloak_update_identity_provider.
+// registerBrandingUpsertTools holds the two upserts that read the current
+// branding before writing, so each needs branding:read on top of branding:write.
 func registerBrandingUpsertTools(s *mcp.Server, api API) {
 	addTool(s, &mcp.Tool{Name: "skycloak_upsert_login_branding", Description: "Create or update one realm's login-page branding: colors, logo, favicon, font, terms and privacy links, and the registration, remember-me, forgot-password and Powered by Skycloak toggles. Fields you omit keep their current value, and an empty string cannot clear one. This is the no-code layer over Keycloak's login page; a full custom theme goes through skycloak_set_theme_assignment, and skycloak_delete_login_branding resets everything here.", Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, IdempotentHint: true, DestructiveHint: ptr(false), Title: "Upsert login branding"}}, upsertLoginBrandingHandler(api))
 	addTool(s, &mcp.Tool{Name: "skycloak_upsert_email_branding", Description: "Create or update one realm's email-template branding: primary color, light and dark header logos, company URL, footer company name and footer text. Fields you omit keep their current value, and an empty string cannot clear one. Covers Keycloak's emails only; the login page is skycloak_upsert_login_branding and the mail server is skycloak_upsert_smtp.", Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false), ReadOnlyHint: false, IdempotentHint: true, DestructiveHint: ptr(false), Title: "Upsert email branding"}}, upsertEmailBrandingHandler(api))

@@ -12,6 +12,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The look tools report how well a project's logo reads on the dark sign-in page. The live look and the draft carry `dark_page_logo_contrast` next to `logo_url` and `logo_dark_url`: the ratio, the minimum and whether it passes, for the dark logo when there is one and the logo otherwise. It is left out when there is no logo or its colors cannot be worked out. `skycloak_set_look_image` and `skycloak_remove_look_image` return it too, so a new `logo_dark` is checked in the same call.
 
 ### Changed
+- With a key whose scopes are known, each Managed Keycloak tool is listed when the key holds the scopes that tool needs, prompts and skills are listed when every tool they name is, and a refused listing of clusters or realms says which scope it needs and what to pass instead.
 - `skycloak_set_look_image` and `skycloak_remove_look_image`, given `logo_dark` without `confirm=true`, no longer say that emails would change: the dark logo shows on the hosted sign-in pages only, and emails keep the logo.
 - The plugin bundle names its icon only in the Claude manifest, as the Claude plugin directory requires. The Antigravity manifest no longer sets a logo.
 
