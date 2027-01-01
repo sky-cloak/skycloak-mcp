@@ -19,6 +19,7 @@ type PlatformAPI interface {
 	SettingsAPI
 	SessionsAPI
 	MatchAPI
+	OrganizationAPI
 	ListRegions(ctx context.Context) ([]platform.Region, error)
 	ListProjects(ctx context.Context) ([]platform.Project, error)
 	CreateProject(ctx context.Context, displayName, region string) (platform.Project, error)
@@ -46,6 +47,7 @@ func RegisterPlatform(s *mcp.Server, api PlatformAPI, allowWrites bool, opts ...
 	registerPlatformApps(s, api, allowWrites)
 	registerPlatformSettings(s, api, allowWrites)
 	registerPlatformSessions(s, api, allowWrites)
+	registerPlatformOrganizations(s, api, allowWrites)
 	var o platformOptions
 	for _, opt := range opts {
 		opt(&o)

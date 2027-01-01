@@ -280,6 +280,9 @@ On the http transport nothing is configured per server: a caller presenting an `
 | `skycloak_list_regions` | lists the regions a project can be created in, each with its name and the country its data is kept in | no |
 | `skycloak_create_project` | creates a project from a name and a region code from `skycloak_list_regions` (which cannot change later) | yes |
 | `skycloak_list_project_apps` | lists a project's apps | no |
+| `skycloak_list_organizations` | lists a project's organizations (the companies that are its customers), with their domains and the state of company sign-in and user sync | no |
+| `skycloak_add_organization` | adds an organization to a project from a name and optional email domains | yes |
+| `skycloak_send_setup_link` | returns an organization's setup link and, given an email address, emails it to the IT admin; when there is a price to agree to, nothing is sent and the API's notice and amounts are shown, and it goes ahead only when called again with `confirm=true` and the `enterprise_customers` number from that notice, after the person agrees | yes |
 | `skycloak_create_app` | adds an app from a name, a type (`confidential` or `public`) and redirect URIs (and optionally post-logout redirect URIs), and prints a connection template with the issuer, client ID and redirect URIs; a confidential app's client secret is shown once | yes |
 | `skycloak_update_app` | changes an app's redirect URIs, post-logout redirect URIs or both; a list left out stays as it is | yes |
 | `skycloak_list_providers` | lists a project's sign-in providers; client secrets are never shown | no |

@@ -189,6 +189,47 @@ func TestTrimRefusesAnUnknownOperation(t *testing.T) {
 	}
 }
 
+func TestTrimCutsCommercialClausesAndKeepsTheRest(t *testing.T) {
+	const spec = `openapi: 3.0.0
+info:
+  title: T
+  version: '1'
+paths:
+  /a:
+    get:
+      operationId: A_read
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/A'
+components:
+  schemas:
+    A:
+      properties:
+        amount:
+          description: What it adds a month, and on a checkout what Plus costs a month, in the smallest unit.
+        from:
+          description: When it starts at the earliest, in a paid trial.
+`
+	out, err := trim([]byte(spec), map[string]bool{"A_read": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	for _, want := range []string{"What it adds a month, in the smallest unit.", "When it starts at the earliest."} {
+		if !strings.Contains(s, want) {
+			t.Errorf("trimmed spec lacks %q:\n%s", want, s)
+		}
+	}
+	for _, gone := range []string{"checkout", "paid trial"} {
+		if strings.Contains(s, gone) {
+			t.Errorf("trimmed spec still has %q", gone)
+		}
+	}
+}
+
 // The committed spec is already trimmed, so trimming it again must change
 // nothing. This keeps hand edits out of it without needing the full source.
 func TestCommittedSpecIsTrimmed(t *testing.T) {
