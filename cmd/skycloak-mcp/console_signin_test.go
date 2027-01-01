@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -79,7 +80,7 @@ func consoleToken(t *testing.T, issuer *fakeRealm, mutate func(jwt.MapClaims)) s
 	return issuer.tokenWithClaims(t, claims)
 }
 
-func TestConsoleMetadataNamesTheConsoleIssuerOnly(t *testing.T) {
+func TestConsoleMetadataNamesTheConsoleIssuerAndScopes(t *testing.T) {
 	st, earlier := newConsoleStack(t)
 	for _, path := range []string{resourceMetadataPath, resourceMetadataPath + "/mcp"} {
 		status, body, _ := get(t, st.ts.URL+path)
@@ -96,20 +97,20 @@ func TestConsoleMetadataNamesTheConsoleIssuerOnly(t *testing.T) {
 		if len(md.AuthorizationServers) != 1 || md.AuthorizationServers[0] != st.realm.srv.URL {
 			t.Errorf("%s authorization_servers = %v, want only %q (not %q)", path, md.AuthorizationServers, st.realm.srv.URL, earlier.srv.URL)
 		}
-		if len(md.ScopesSupported) != 0 {
-			t.Errorf("%s scopes_supported = %v, want none", path, md.ScopesSupported)
+		if want := []string{"platform:read", "platform:write", "platform:delete"}; !slices.Equal(md.ScopesSupported, want) {
+			t.Errorf("%s scopes_supported = %v, want %v", path, md.ScopesSupported, want)
 		}
 	}
 }
 
-func TestConsoleChallengeNamesNoScopes(t *testing.T) {
+func TestConsoleChallengeNamesTheConsoleScopes(t *testing.T) {
 	st, _ := newConsoleStack(t)
 	resp, err := http.Post(st.ts.URL+"/mcp", "application/json", strings.NewReader(initBody))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
-	want := `Bearer realm="skycloak-mcp", resource_metadata="` + consoleResource + resourceMetadataPath + `/mcp"`
+	want := `Bearer realm="skycloak-mcp", resource_metadata="` + consoleResource + resourceMetadataPath + `/mcp", scope="platform:read platform:write platform:delete"`
 	if got := resp.Header.Get("WWW-Authenticate"); resp.StatusCode != http.StatusUnauthorized || got != want {
 		t.Fatalf("/mcp = %d %q, want 401 %q", resp.StatusCode, got, want)
 	}

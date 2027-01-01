@@ -1963,6 +1963,9 @@ type ClientInterface interface {
 
 	ProjectsCreate(ctx context.Context, workspaceId Id, body ProjectsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ProjectsDelete request
+	ProjectsDelete(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ProjectsRead request
 	ProjectsRead(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -2099,6 +2102,9 @@ type ClientInterface interface {
 
 	ProjectBrokerSettingSet(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrokerSettingSetJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ProjectsRestore request
+	ProjectsRestore(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ProjectSessionsList request
 	ProjectSessionsList(ctx context.Context, workspaceId Id, projectId Id, params *ProjectSessionsListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -2170,6 +2176,18 @@ func (c *Client) ProjectsCreateWithBody(ctx context.Context, workspaceId Id, con
 
 func (c *Client) ProjectsCreate(ctx context.Context, workspaceId Id, body ProjectsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewProjectsCreateRequest(c.Server, workspaceId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProjectsDelete(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectsDeleteRequest(c.Server, workspaceId, projectId)
 	if err != nil {
 		return nil, err
 	}
@@ -2768,6 +2786,18 @@ func (c *Client) ProjectBrokerSettingSet(ctx context.Context, workspaceId Id, pr
 	return c.Client.Do(req)
 }
 
+func (c *Client) ProjectsRestore(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProjectsRestoreRequest(c.Server, workspaceId, projectId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ProjectSessionsList(ctx context.Context, workspaceId Id, projectId Id, params *ProjectSessionsListParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewProjectSessionsListRequest(c.Server, workspaceId, projectId, params)
 	if err != nil {
@@ -3085,6 +3115,47 @@ func NewProjectsCreateRequestWithBody(server string, workspaceId Id, contentType
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewProjectsDeleteRequest generates requests for ProjectsDelete
+func NewProjectsDeleteRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -4896,6 +4967,47 @@ func NewProjectBrokerSettingSetRequestWithBody(server string, workspaceId Id, pr
 	return req, nil
 }
 
+// NewProjectsRestoreRequest generates requests for ProjectsRestore
+func NewProjectsRestoreRequest(server string, workspaceId Id, projectId Id) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "workspaceId", runtime.ParamLocationPath, workspaceId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "projectId", runtime.ParamLocationPath, projectId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/workspaces/%s/projects/%s/restore", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewProjectSessionsListRequest generates requests for ProjectSessionsList
 func NewProjectSessionsListRequest(server string, workspaceId Id, projectId Id, params *ProjectSessionsListParams) (*http.Request, error) {
 	var err error
@@ -5315,6 +5427,9 @@ type ClientWithResponsesInterface interface {
 
 	ProjectsCreateWithResponse(ctx context.Context, workspaceId Id, body ProjectsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectsCreateResponse, error)
 
+	// ProjectsDeleteWithResponse request
+	ProjectsDeleteWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectsDeleteResponse, error)
+
 	// ProjectsReadWithResponse request
 	ProjectsReadWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectsReadResponse, error)
 
@@ -5451,6 +5566,9 @@ type ClientWithResponsesInterface interface {
 
 	ProjectBrokerSettingSetWithResponse(ctx context.Context, workspaceId Id, projectId Id, body ProjectBrokerSettingSetJSONRequestBody, reqEditors ...RequestEditorFn) (*ProjectBrokerSettingSetResponse, error)
 
+	// ProjectsRestoreWithResponse request
+	ProjectsRestoreWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectsRestoreResponse, error)
+
 	// ProjectSessionsListWithResponse request
 	ProjectSessionsListWithResponse(ctx context.Context, workspaceId Id, projectId Id, params *ProjectSessionsListParams, reqEditors ...RequestEditorFn) (*ProjectSessionsListResponse, error)
 
@@ -5575,6 +5693,33 @@ func (r ProjectsCreateResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r ProjectsCreateResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProjectsDeleteResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON409 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectsDeleteResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectsDeleteResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -6626,6 +6771,34 @@ func (r ProjectBrokerSettingSetResponse) StatusCode() int {
 	return 0
 }
 
+type ProjectsRestoreResponse struct {
+	Body                      []byte
+	HTTPResponse              *http.Response
+	JSON200                   *Project
+	ApplicationproblemJSON400 *Error
+	ApplicationproblemJSON401 *Error
+	ApplicationproblemJSON403 *Error
+	ApplicationproblemJSON404 *Error
+	ApplicationproblemJSON409 *Error
+	ApplicationproblemJSON429 *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ProjectsRestoreResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProjectsRestoreResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ProjectSessionsListResponse struct {
 	Body                      []byte
 	HTTPResponse              *http.Response
@@ -6828,6 +7001,15 @@ func (c *ClientWithResponses) ProjectsCreateWithResponse(ctx context.Context, wo
 		return nil, err
 	}
 	return ParseProjectsCreateResponse(rsp)
+}
+
+// ProjectsDeleteWithResponse request returning *ProjectsDeleteResponse
+func (c *ClientWithResponses) ProjectsDeleteWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectsDeleteResponse, error) {
+	rsp, err := c.ProjectsDelete(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectsDeleteResponse(rsp)
 }
 
 // ProjectsReadWithResponse request returning *ProjectsReadResponse
@@ -7260,6 +7442,15 @@ func (c *ClientWithResponses) ProjectBrokerSettingSetWithResponse(ctx context.Co
 	return ParseProjectBrokerSettingSetResponse(rsp)
 }
 
+// ProjectsRestoreWithResponse request returning *ProjectsRestoreResponse
+func (c *ClientWithResponses) ProjectsRestoreWithResponse(ctx context.Context, workspaceId Id, projectId Id, reqEditors ...RequestEditorFn) (*ProjectsRestoreResponse, error) {
+	rsp, err := c.ProjectsRestore(ctx, workspaceId, projectId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProjectsRestoreResponse(rsp)
+}
+
 // ProjectSessionsListWithResponse request returning *ProjectSessionsListResponse
 func (c *ClientWithResponses) ProjectSessionsListWithResponse(ctx context.Context, workspaceId Id, projectId Id, params *ProjectSessionsListParams, reqEditors ...RequestEditorFn) (*ProjectSessionsListResponse, error) {
 	rsp, err := c.ProjectSessionsList(ctx, workspaceId, projectId, params, reqEditors...)
@@ -7526,6 +7717,67 @@ func ParseProjectsCreateResponse(rsp *http.Response) (*ProjectsCreateResponse, e
 		}
 		response.JSON201 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectsDeleteResponse parses an HTTP response from a ProjectsDeleteWithResponse call
+func ParseProjectsDeleteResponse(rsp *http.Response) (*ProjectsDeleteResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectsDeleteResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -10011,6 +10263,74 @@ func ParseProjectBrokerSettingSetResponse(rsp *http.Response) (*ProjectBrokerSet
 			return nil, err
 		}
 		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProjectsRestoreResponse parses an HTTP response from a ProjectsRestoreWithResponse call
+func ParseProjectsRestoreResponse(rsp *http.Response) (*ProjectsRestoreResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProjectsRestoreResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Project
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
 		var dest Error
