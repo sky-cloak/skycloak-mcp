@@ -126,6 +126,8 @@ type Exchanger struct {
 	// mint coalesces concurrent misses for the same session, so a burst of
 	// requests creates one key rather than one each.
 	mint singleflight.Group
+	// renewals coalesces the replacements of one refused key: see Renew.
+	renewals singleflight.Group
 }
 
 // NewExchanger returns an Exchanger against the given dashboard base URL.

@@ -18,6 +18,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - `skycloak_update_cluster_security` keeps the stored `form_rpm`, `authorization_rpm` and `excluded_realms` when a `login_protection` leaves them out, and sends a limit of 0 or below to the API, which refuses it, instead of dropping it.
 - In broker mode, `/mcp` serves a sign-in that names both sides again, with the tools of both. 0.40.0 refused it with `403`.
+- On the hosted server, a signed-in client no longer keeps failing when the API refuses its Managed Keycloak session key before it lapses. The key is dropped, one new key is asked for with the client's own sign-in, and the refused call is repeated once. If no new key is given, it is for another workspace, or it is refused too, the client gets the `401` as before.
 
 ## [0.40.0] - 2026-12-23
 
