@@ -17,6 +17,7 @@ type PlatformAPI interface {
 	BrokerAPI
 	LookAPI
 	SettingsAPI
+	APIKeysAPI
 	SessionsAPI
 	MatchAPI
 	ListRegions(ctx context.Context) ([]platform.Region, error)
@@ -45,6 +46,7 @@ func RegisterPlatform(s *mcp.Server, api PlatformAPI, allowWrites bool, opts ...
 	registerPlatformProjects(s, api, allowWrites)
 	registerPlatformApps(s, api, allowWrites)
 	registerPlatformSettings(s, api, allowWrites)
+	registerPlatformAPIKeys(s, api, allowWrites)
 	registerPlatformSessions(s, api, allowWrites)
 	var o platformOptions
 	for _, opt := range opts {
