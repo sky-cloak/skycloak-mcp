@@ -19,13 +19,14 @@ const CallbackPath = "/broker/callback"
 // Provider is one sign-in provider of a project, as the tools show it. The
 // client secret is kept sealed by the API and never appears here.
 type Provider struct {
-	ID        string `json:"id,omitempty" jsonschema:"the provider ID"`
-	Name      string `json:"name,omitempty" jsonschema:"the provider's name for the project's admins"`
-	Type      string `json:"type,omitempty" jsonschema:"the kind of provider: oidc, google or github"`
-	ClientID  string `json:"client_id,omitempty" jsonschema:"the client ID the project holds at the provider"`
-	Issuer    string `json:"issuer,omitempty" jsonschema:"the provider's issuer"`
-	CreatedAt string `json:"created_at,omitempty" jsonschema:"when the provider was added"`
-	DevKeys   bool   `json:"dev_keys,omitempty" jsonschema:"whether the provider uses Skycloak dev keys instead of the project's own OAuth client"`
+	ID          string `json:"id,omitempty" jsonschema:"the provider ID"`
+	Name        string `json:"name,omitempty" jsonschema:"the provider's name for the project's admins"`
+	Type        string `json:"type,omitempty" jsonschema:"the kind of provider: oidc, google, microsoft or github"`
+	ClientID    string `json:"client_id,omitempty" jsonschema:"the client ID the project holds at the provider"`
+	Issuer      string `json:"issuer,omitempty" jsonschema:"the provider's issuer"`
+	DirectoryID string `json:"directory_id,omitempty" jsonschema:"only for a microsoft provider limited to one directory: the ID of that directory; without it, people of every organization may sign in"`
+	CreatedAt   string `json:"created_at,omitempty" jsonschema:"when the provider was added"`
+	DevKeys     bool   `json:"dev_keys,omitempty" jsonschema:"whether the provider uses Skycloak dev keys instead of the project's own OAuth client"`
 }
 
 // BrokerSetting is whether a project's sign-in uses its providers.
@@ -59,10 +60,11 @@ func CallbackURL(address string) string {
 
 func providerFromAPI(p *platformclient.BrokerProvider) Provider {
 	out := Provider{
-		Name:     deref(p.Name),
-		ClientID: deref(p.ClientId),
-		Issuer:   deref(p.Issuer),
-		DevKeys:  p.DevKeys != nil && *p.DevKeys,
+		Name:        deref(p.Name),
+		ClientID:    deref(p.ClientId),
+		Issuer:      deref(p.Issuer),
+		DirectoryID: deref(p.DirectoryId),
+		DevKeys:     p.DevKeys != nil && *p.DevKeys,
 	}
 	if p.Id != nil {
 		out.ID = p.Id.String()
@@ -108,21 +110,29 @@ func (c *Client) ListProviders(ctx context.Context, projectID string) ([]Provide
 	return nil, fmt.Errorf("providers list did not end after %d pages", maxPages)
 }
 
-// AddGoogleProvider adds the Google provider to a project and returns it with
-// the address to register at Google. The API does not answer that address, so
+// NewProvider is what a project sends to add a sign-in provider. Kind is one of
+// the API's provider kinds. A provider with its own keys carries OAuthID and
+// ClientSecret; DevKeys replaces both on the kinds and projects that allow it.
+// Issuer is for an oidc provider only. DirectoryID is for a microsoft provider
+// only: the one directory whose people may sign in. Empty, people of every
+// organization may.
+type NewProvider struct {
+	Kind         string
+	Name         string
+	Issuer       string
+	DirectoryID  string
+	OAuthID      string
+	ClientSecret string
+	DevKeys      bool
+}
+
+// AddProvider adds a sign-in provider to a project and returns it with the
+// address to register at the provider. The API does not answer that address, so
 // it is built from the project's sign-in address; the project is read first so
-// a project that does not exist is refused before a secret is sent.
-func (c *Client) AddGoogleProvider(ctx context.Context, projectID, clientID, clientSecret string) (Provider, string, error) {
-	return c.addProvider(ctx, projectID, platformclient.BrokerProviderTypeGoogle, clientID, clientSecret)
-}
-
-// AddGithubProvider adds the GitHub provider to a project and returns it with
-// the address to register at GitHub, built the same way as for Google.
-func (c *Client) AddGithubProvider(ctx context.Context, projectID, clientID, clientSecret string) (Provider, string, error) {
-	return c.addProvider(ctx, projectID, platformclient.BrokerProviderTypeGithub, clientID, clientSecret)
-}
-
-func (c *Client) addProvider(ctx context.Context, projectID string, typ platformclient.BrokerProviderType, clientID, clientSecret string) (Provider, string, error) {
+// a project that does not exist is refused before a secret is sent. With dev
+// keys nothing is registered at the provider, so no project is read and the
+// address is empty.
+func (c *Client) AddProvider(ctx context.Context, projectID string, p NewProvider) (Provider, string, error) {
 	pid, err := parseID("project_id", projectID)
 	if err != nil {
 		return Provider{}, "", err
@@ -131,64 +141,63 @@ func (c *Client) addProvider(ctx context.Context, projectID string, typ platform
 	if err != nil {
 		return Provider{}, "", err
 	}
-	proj, err := c.gen.ProjectsReadWithResponse(ctx, ws, pid)
-	if err != nil {
-		return Provider{}, "", err
+	address := ""
+	if !p.DevKeys {
+		proj, err := c.gen.ProjectsReadWithResponse(ctx, ws, pid)
+		if err != nil {
+			return Provider{}, "", err
+		}
+		if proj.JSON200 == nil {
+			return Provider{}, "", c.statusError(proj.HTTPResponse, proj.Body)
+		}
+		address = deref(proj.JSON200.Address)
+		if address == "" {
+			return Provider{}, "", fmt.Errorf("the project has no sign-in address yet")
+		}
 	}
-	if proj.JSON200 == nil {
-		return Provider{}, "", c.statusError(proj.HTTPResponse, proj.Body)
+	typ := platformclient.BrokerProviderType(p.Kind)
+	body := platformclient.BrokerProviderCreate{Type: &typ}
+	if p.Name != "" {
+		body.Name = &p.Name
 	}
-	address := deref(proj.JSON200.Address)
-	if address == "" {
-		return Provider{}, "", fmt.Errorf("the project has no sign-in address yet")
+	if p.Issuer != "" {
+		body.Issuer = &p.Issuer
 	}
-	resp, err := c.gen.BrokerProvidersCreateWithResponse(ctx, ws, pid, platformclient.BrokerProviderCreate{
-		Type:         &typ,
-		ClientId:     &clientID,
-		ClientSecret: &clientSecret,
-	})
+	if p.DirectoryID != "" {
+		body.DirectoryId = &p.DirectoryID
+	}
+	if p.DevKeys {
+		yes := true
+		body.DevKeys = &yes
+	} else {
+		body.ClientId = &p.OAuthID
+		body.ClientSecret = &p.ClientSecret
+	}
+	resp, err := c.gen.BrokerProvidersCreateWithResponse(ctx, ws, pid, body)
 	if err != nil {
 		return Provider{}, "", err
 	}
 	if resp.JSON201 == nil {
 		return Provider{}, "", c.statusError(resp.HTTPResponse, resp.Body)
 	}
-	return providerFromAPI(resp.JSON201), CallbackURL(address), nil
+	callback := ""
+	if address != "" {
+		callback = CallbackURL(address)
+	}
+	return providerFromAPI(resp.JSON201), callback, nil
 }
 
-// AddGoogleDevKeysProvider adds the Google provider with Skycloak dev keys, so
-// no OAuth client is needed. The API allows it on development projects only.
-func (c *Client) AddGoogleDevKeysProvider(ctx context.Context, projectID string) (Provider, error) {
-	return c.addDevKeysProvider(ctx, projectID, platformclient.BrokerProviderTypeGoogle)
+// AddGithubProvider adds the GitHub provider to a project and returns it with
+// the address to register at GitHub, the same way as AddProvider with kind github.
+func (c *Client) AddGithubProvider(ctx context.Context, projectID, clientID, clientSecret string) (Provider, string, error) {
+	return c.AddProvider(ctx, projectID, NewProvider{Kind: string(platformclient.BrokerProviderTypeGithub), OAuthID: clientID, ClientSecret: clientSecret})
 }
 
 // AddGithubDevKeysProvider adds the GitHub provider with Skycloak dev keys, so
 // no OAuth app is needed. The API allows it on development projects only.
 func (c *Client) AddGithubDevKeysProvider(ctx context.Context, projectID string) (Provider, error) {
-	return c.addDevKeysProvider(ctx, projectID, platformclient.BrokerProviderTypeGithub)
-}
-
-func (c *Client) addDevKeysProvider(ctx context.Context, projectID string, typ platformclient.BrokerProviderType) (Provider, error) {
-	pid, err := parseID("project_id", projectID)
-	if err != nil {
-		return Provider{}, err
-	}
-	ws, err := c.workspace(ctx)
-	if err != nil {
-		return Provider{}, err
-	}
-	yes := true
-	resp, err := c.gen.BrokerProvidersCreateWithResponse(ctx, ws, pid, platformclient.BrokerProviderCreate{
-		Type:    &typ,
-		DevKeys: &yes,
-	})
-	if err != nil {
-		return Provider{}, err
-	}
-	if resp.JSON201 == nil {
-		return Provider{}, c.statusError(resp.HTTPResponse, resp.Body)
-	}
-	return providerFromAPI(resp.JSON201), nil
+	p, _, err := c.AddProvider(ctx, projectID, NewProvider{Kind: string(platformclient.BrokerProviderTypeGithub), DevKeys: true})
+	return p, err
 }
 
 // DeleteProvider removes a provider from a project.
