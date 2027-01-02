@@ -55,10 +55,10 @@ func brokerHandler(onCreate func(body string)) http.HandlerFunc {
 	}
 }
 
-func TestAddGoogleProvider(t *testing.T) {
+func TestAddProviderGoogle(t *testing.T) {
 	var sent string
 	c := newTestClient(t, brokerHandler(func(b string) { sent = b }))
-	p, callback, err := c.AddGoogleProvider(context.Background(), projID, "cid", "csecret")
+	p, callback, err := c.AddProvider(context.Background(), projID, NewProvider{Kind: "google", OAuthID: "cid", ClientSecret: "csecret"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +85,12 @@ func TestAddGoogleProvider(t *testing.T) {
 	}
 }
 
-func TestAddGoogleDevKeysProvider(t *testing.T) {
+func TestAddProviderDevKeys(t *testing.T) {
 	var sent string
 	c := newTestClient(t, brokerHandler(func(b string) { sent = b }))
-	if _, err := c.AddGoogleDevKeysProvider(context.Background(), projID); err != nil {
-		t.Fatal(err)
+	_, callback, err := c.AddProvider(context.Background(), projID, NewProvider{Kind: "google", DevKeys: true})
+	if err != nil || callback != "" {
+		t.Fatalf("callback=%q err=%v", callback, err)
 	}
 	for _, want := range []string{`"type":"google"`, `"devKeys":true`} {
 		if !strings.Contains(sent, want) {
@@ -134,7 +135,7 @@ func TestAddGithubDevKeysProvider(t *testing.T) {
 	}
 }
 
-func TestAddGoogleDevKeysProviderConflict(t *testing.T) {
+func TestAddProviderDevKeysConflict(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/workspaces" {
 			writeJSON(w, 200, `{"items":[{"id":"`+wsID+`"}]}`)
@@ -142,7 +143,7 @@ func TestAddGoogleDevKeysProviderConflict(t *testing.T) {
 		}
 		writeProblem(w, 409, `{"code":"conflict","message":"Skycloak dev keys are for development projects only."}`)
 	})
-	_, err := c.AddGoogleDevKeysProvider(context.Background(), projID)
+	_, _, err := c.AddProvider(context.Background(), projID, NewProvider{Kind: "github", DevKeys: true})
 	apiErr, ok := AsAPIError(err)
 	if !ok || apiErr.StatusCode != 409 || apiErr.Code != "conflict" || !strings.Contains(apiErr.Message, "development projects only") {
 		t.Fatalf("err = %v", err)
@@ -156,7 +157,18 @@ func TestProviderShowsDevKeys(t *testing.T) {
 	}
 }
 
-func TestAddGoogleProviderRefusal(t *testing.T) {
+func TestProviderShowsItsDirectory(t *testing.T) {
+	dir := "44444444-4444-4444-4444-444444444444"
+	if keys := marshalledKeys(t, providerFromAPI(&platformclient.BrokerProvider{DirectoryId: &dir})); keys["directory_id"] != dir {
+		t.Errorf("tool output = %v, want directory_id %q", keys, dir)
+	}
+	keys := marshalledKeys(t, providerFromAPI(&platformclient.BrokerProvider{}))
+	if _, ok := keys["directory_id"]; ok {
+		t.Errorf("tool output = %v, want no directory_id for a provider without one", keys)
+	}
+}
+
+func TestAddProviderRefusal(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/v1/workspaces":
@@ -167,7 +179,7 @@ func TestAddGoogleProviderRefusal(t *testing.T) {
 			writeProblem(w, 409, `{"code":"provider_exists","message":"The project already has a google provider."}`)
 		}
 	})
-	_, _, err := c.AddGoogleProvider(context.Background(), projID, "cid", "csecret")
+	_, _, err := c.AddProvider(context.Background(), projID, NewProvider{Kind: "google", OAuthID: "cid", ClientSecret: "csecret"})
 	apiErr, ok := AsAPIError(err)
 	if !ok || apiErr.StatusCode != 409 || apiErr.Code != "provider_exists" {
 		t.Fatalf("err = %v", err)
@@ -207,6 +219,37 @@ func TestCallbackURL(t *testing.T) {
 	for _, in := range []string{"a.example.test", "a.example.test/", "https://a.example.test", "https://a.example.test/x/?q=1", " a.example.test "} {
 		if got := CallbackURL(in); got != "https://a.example.test/broker/callback" {
 			t.Fatalf("%q: %s", in, got)
+		}
+	}
+}
+
+func TestAddProviderSendsEachKind(t *testing.T) {
+	cases := []struct {
+		in   NewProvider
+		want []string
+		not  []string
+	}{
+		{NewProvider{Kind: "github", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"github"`, `"clientId":"cid"`, `"clientSecret":"csecret"`}, []string{"issuer", "devKeys", "directoryId"}},
+		{NewProvider{Kind: "microsoft", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"microsoft"`}, []string{"issuer", "devKeys", "directoryId"}},
+		{NewProvider{Kind: "microsoft", DirectoryID: "44444444-4444-4444-4444-444444444444", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"microsoft"`, `"directoryId":"44444444-4444-4444-4444-444444444444"`}, []string{"issuer", "devKeys"}},
+		{NewProvider{Kind: "oidc", Name: "Corp", Issuer: "https://idp.example.test", OAuthID: "cid", ClientSecret: "csecret"}, []string{`"type":"oidc"`, `"name":"Corp"`, `"issuer":"https://idp.example.test"`}, []string{"devKeys", "directoryId"}},
+	}
+	for _, tc := range cases {
+		var sent string
+		c := newTestClient(t, brokerHandler(func(b string) { sent = b }))
+		_, callback, err := c.AddProvider(context.Background(), projID, tc.in)
+		if err != nil || callback != "https://acme.example.test/broker/callback" {
+			t.Fatalf("%s: callback=%q err=%v", tc.in.Kind, callback, err)
+		}
+		for _, w := range tc.want {
+			if !strings.Contains(sent, w) {
+				t.Errorf("%s: request %s lacks %s", tc.in.Kind, sent, w)
+			}
+		}
+		for _, n := range tc.not {
+			if strings.Contains(sent, n) {
+				t.Errorf("%s: request %s has %s", tc.in.Kind, sent, n)
+			}
 		}
 	}
 }
